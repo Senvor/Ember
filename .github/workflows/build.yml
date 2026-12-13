@@ -1,0 +1,54 @@
+name: Build Windows
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Get libmpv
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          # plain x86_64 build (not v3) so it runs on old CPUs
+          gh release download -R zhongfly/mpv-winbuild -p "mpv-dev-x86_64-2*.7z" -O mpv.7z
+          7z e mpv.7z libmpv-2.dll -y
+
+      - name: Build
+        run: >
+          pyinstaller --noconsole --name Ember --icon assets/logo.ico
+          --add-binary "libmpv-2.dll;." --add-data "assets;assets" main.py
+
+      - name: Zip
+        run: Compress-Archive -Path dist/Ember -DestinationPath Ember-windows-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ember-windows-x64
+          path: Ember-windows-x64.zip
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Ember-windows-x64.zip
