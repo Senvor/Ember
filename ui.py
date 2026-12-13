@@ -193,11 +193,11 @@ class App:
         bar = ttk.Frame(r, style="Panel.TFrame", padding=(10, 8))
         bar.grid(row=1, column=0, columnspan=2, sticky="ew", padx=10, pady=(5, 10))
         bar.columnconfigure(4, weight=1)
-        ttk.Button(bar, text="\u23ee", width=3, command=self.prev).grid(row=0, column=0)
+        ttk.Button(bar, text="|\u25c0", width=3, command=self.prev).grid(row=0, column=0)
         self.play_btn = ttk.Button(bar, text="\u25b6", width=3, style="Accent.TButton",
                                    command=self.toggle)
         self.play_btn.grid(row=0, column=1, padx=6)
-        ttk.Button(bar, text="\u23ed", width=3, command=self.next).grid(row=0, column=2)
+        ttk.Button(bar, text="\u25b6|", width=3, command=self.next).grid(row=0, column=2)
         self.pos_lbl = ttk.Label(bar, text="0:00", style="Dim.TLabel", width=6, anchor="e")
         self.pos_lbl.grid(row=0, column=3, padx=(12, 6))
         self.seek_var = tk.DoubleVar()
@@ -207,7 +207,7 @@ class App:
         self.seek.bind("<ButtonRelease-1>", self._seek_release)
         self.dur_lbl = ttk.Label(bar, text="0:00", style="Dim.TLabel", width=6)
         self.dur_lbl.grid(row=0, column=5, padx=(6, 12))
-        ttk.Label(bar, text="\U0001f50a", style="Dim.TLabel").grid(row=0, column=6)
+        ttk.Label(bar, text="Vol", style="Dim.TLabel").grid(row=0, column=6)
         self.vol_var = tk.DoubleVar(value=self.settings["volume"])
         ttk.Scale(bar, from_=0, to=100, length=110, variable=self.vol_var,
                   command=lambda v: self.player.set_volume(float(v))).grid(row=0, column=7, padx=4)
@@ -225,7 +225,7 @@ class App:
         names = {"title": "Title", "artist": "Artist", "dur": "Time"}
         for c in cols:
             t.heading(c, text=names[c], anchor="w")
-            t.column(c, anchor="w", width=60 if c == "dur" else 160,
+            t.column(c, anchor="w", width=80 if c == "dur" else 160,
                      stretch=c != "dur")
         sb = ttk.Scrollbar(frame, orient="vertical", command=t.yview)
         t.configure(yscrollcommand=sb.set)
@@ -341,7 +341,7 @@ class App:
         self._refresh_queue()
         self.np_title.config(text=t["title"])
         self.np_artist.config(text=t["artist"])
-        self.play_btn.config(text="\u23f8")
+        self.play_btn.config(text="\u2016")
         self.status(f"Loading {t['title']}\u2026")
         self._load_art(t)
         tid = t["id"]
@@ -368,7 +368,7 @@ class App:
                 self.play_index(max(self.index, 0))
             return
         self.player.toggle()
-        self.play_btn.config(text="\u25b6" if self.player.paused else "\u23f8")
+        self.play_btn.config(text="\u25b6" if self.player.paused else "\u2016")
 
     def next(self):
         if self.index + 1 < len(self.queue):

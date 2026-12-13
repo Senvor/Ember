@@ -8,6 +8,8 @@
 
 A desktop music player that streams from YouTube Music without needing a browser, so it runs smoothly even on a Celeron dual core with 4 GB of DDR2.
 
+<img src="assets/screenshot.png" alt="Ember searching YouTube Music with songs in the queue" width="720" />
+
 </div>
 
 ---
@@ -40,6 +42,15 @@ Ember is a small music player made in Python. The YouTube Music website is way t
 | **Ctrl + F** | Jump to search |
 | **Enter / double click** | Play the selected song |
 
+## Requirements
+
+Ember is made for old hardware like this:
+
+- **CPU:** any dual core (made for an Intel Celeron)
+- **RAM:** 4 GB (Ember itself uses about 60-120 MB)
+- **OS:** Windows 10 or 11, 64-bit (Linux works from source)
+- **Internet:** about 1 MB per minute of music
+
 ## Getting Started
 
 ### Download
@@ -66,9 +77,22 @@ pip install -r requirements.txt
 
 On Linux, install `libmpv2` and `python3-tk`, then `python3 main.py`.
 
-### If songs stop playing
+### Building the exe yourself
 
-YouTube changes things a lot. Run `update.bat` to update yt-dlp, then reopen Ember.
+```
+pip install -r requirements.txt pyinstaller
+pyinstaller --noconsole --name Ember --icon assets/logo.ico --add-binary "libmpv-2.dll;." --add-data "assets;assets" main.py
+```
+
+The app ends up in `dist/Ember`. GitHub Actions does the same thing on every push.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| "YouTube blocked the stream" or songs stop playing | YouTube changes things a lot. From source, run `update.bat` to update yt-dlp. On the exe, download the newest build. |
+| Ember won't start from source (libmpv error) | `libmpv-2.dll` has to be next to `main.py`. Use the plain `x86_64` build, not `v3` |
+| Auto play stops | Related songs couldn't load. Pick another song and it starts again |
 
 ## Tech Stack
 
@@ -95,6 +119,15 @@ Ember/
 ├── requirements.txt     # Python packages
 └── .github/workflows/   # Windows build
 ```
+
+## Credits
+
+Ember wouldn't exist without these projects:
+
+- [ytmusicapi](https://github.com/sigma67/ytmusicapi) - YouTube Music search and related songs
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) - audio stream URLs
+- [mpv](https://mpv.io/) and [python-mpv](https://github.com/jaseg/python-mpv) - playback
+- [mpv-winbuild](https://github.com/zhongfly/mpv-winbuild) - Windows builds of libmpv
 
 ## License
 
