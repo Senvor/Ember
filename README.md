@@ -55,7 +55,9 @@ Ember is made for old hardware like this:
 
 ### Download
 
-Grab `Ember-windows-x64.zip` from the [Releases](https://github.com/Senvor/Ember/releases) page, extract it and run `Ember.exe`. Windows 10 or 11, 64-bit.
+Grab `Ember.exe` from the [Releases](https://github.com/Senvor/Ember/releases) page and run it. Windows 10 or 11, 64-bit.
+
+The single exe unpacks itself every time it starts, so it opens a bit slower. On a really old PC, grab `Ember-windows-x64.zip` instead, extract it and run `Ember.exe` from inside the folder.
 
 ### Running from source
 

@@ -23,7 +23,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
+          pip install -r requirements.txt pyinstaller zstandard
 
       - name: Get libmpv
         env:
@@ -34,10 +34,20 @@ jobs:
           gh release download -R zhongfly/mpv-winbuild -p "mpv-dev-x86_64-2*.7z" -O mpv.7z
           7z e mpv.7z libmpv-2.dll -y
 
-      - name: Build
+      - name: Get vulkan-1.dll
+        run: python scripts/get_vulkan.py
+
+      - name: Build (folder)
         run: >
           pyinstaller --noconsole --name Ember --icon assets/logo.ico
-          --add-binary "libmpv-2.dll;." --add-data "assets;assets" main.py
+          --add-binary "libmpv-2.dll;." --add-binary "vulkan-1.dll;."
+          --add-data "assets;assets" main.py
+
+      - name: Build (single exe)
+        run: >
+          pyinstaller --noconsole --onefile --name Ember --icon assets/logo.ico
+          --add-binary "libmpv-2.dll;." --add-binary "vulkan-1.dll;."
+          --add-data "assets;assets" --distpath onefile main.py
 
       - name: Zip
         run: Compress-Archive -Path dist/Ember -DestinationPath Ember-windows-x64.zip
@@ -47,8 +57,15 @@ jobs:
           name: Ember-windows-x64
           path: Ember-windows-x64.zip
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ember-exe
+          path: onefile/Ember.exe
+
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: Ember-windows-x64.zip
+          files: |
+            Ember-windows-x64.zip
+            onefile/Ember.exe
