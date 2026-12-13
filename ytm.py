@@ -1,0 +1,75 @@
+"""YouTube Music access: search, related songs, and stream URLs.
+
+ytmusicapi handles search/metadata. yt-dlp only resolves the direct audio URL.
+Everything here is blocking, so call it from a worker thread (see ui.run_bg).
+"""
+import time
+import threading
+
+from ytmusicapi import YTMusic
+import yt_dlp
+
+_STREAM_TTL = 5 * 60 * 60  # googlevideo URLs live ~6h; refresh a bit earlier
+
+
+class YTM:
+    def __init__(self):
+        self._api = None
+        self._lock = threading.Lock()
+        self._search_cache = {}
+        self._stream_cache = {}  # videoId -> (url, expires_at)
+        self._ydl = yt_dlp.YoutubeDL({
+            "format": "bestaudio[ext=m4a]/bestaudio[acodec=opus]/bestaudio",
+            "quiet": True,
+            "no_warnings": True,
+            "noplaylist": True,
+            "skip_download": True,
+        })
+
+    @property
+    def api(self):
+        # Created lazily so the window shows instantly on a slow PC.
+        if self._api is None:
+            self._api = YTMusic()
+        return self._api
+
+    @staticmethod
+    def _track(item):
+        """Normalise a ytmusicapi result into a small dict."""
+        artists = ", ".join(a["name"] for a in (item.get("artists") or []) if a.get("name"))
+        thumbs = item.get("thumbnails") or (item.get("thumbnail") or [])
+        thumb = thumbs[0]["url"] if thumbs else ""  # smallest one, cheap to load
+        return {
+            "id": item.get("videoId"),
+            "title": item.get("title") or "Unknown",
+            "artist": artists or "Unknown",
+            "duration": item.get("duration") or item.get("length") or "",
+            "thumb": thumb,
+        }
+
+    def search(self, query, limit=25):
+        key = query.strip().lower()
+        if key in self._search_cache:
+            return self._search_cache[key]
+        with self._lock:
+            res = self.api.search(query, filter="songs", limit=limit)
+        tracks = [self._track(r) for r in res if r.get("videoId")]
+        self._search_cache[key] = tracks
+        return tracks
+
+    def related(self, video_id, limit=15):
+        """Songs YouTube Music would play next after video_id."""
+        with self._lock:
+            wp = self.api.get_watch_playlist(videoId=video_id, limit=limit + 1)
+        out = [self._track(t) for t in wp.get("tracks", []) if t.get("videoId")]
+        return [t for t in out if t["id"] != video_id][:limit]
+
+    def stream_url(self, video_id, force=False):
+        hit = self._stream_cache.get(video_id)
+        if hit and not force and hit[1] > time.time():
+            return hit[0]
+        info = self._ydl.extract_info(
+            f"https://music.youtube.com/watch?v={video_id}", download=False)
+        url = info["url"]
+        self._stream_cache[video_id] = (url, time.time() + _STREAM_TTL)
+        return url
