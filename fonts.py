@@ -1,4 +1,4 @@
-"""Bundled fonts: Inter for the interface, JetBrains Mono for numbers.
+"""Bundled pixel fonts: Pixelify Sans for the interface, VT323 for numbers.
 
 Both are under the SIL Open Font License (see assets/fonts). On Windows they
 are loaded privately for Ember only, so nothing gets installed on the PC.
@@ -14,6 +14,7 @@ import storage
 
 UI, UI_SEMI = "Segoe UI", "Segoe UI Semibold"
 _SEMI_BOLD = False  # no separate SemiBold family: ask for bold of the UI font
+_MONO_UP = 0
 MONO, MONO_BOLD = "Consolas", "Consolas"
 
 
@@ -43,23 +44,29 @@ def _register():
 
 def load(root):
     """Call once after tk.Tk() exists. Sets UI, UI_SEMI, MONO, MONO_BOLD."""
-    global UI, UI_SEMI, MONO, MONO_BOLD, _SEMI_BOLD
+    global UI, UI_SEMI, MONO, MONO_BOLD, _SEMI_BOLD, _MONO_UP
     try:
         _register()
     except Exception:
         pass
     from tkinter import font
     have = set(font.families(root))
-    if "Inter" in have:
-        UI = "Inter"
-        if "Inter SemiBold" in have:      # Windows lists it as its own family
-            UI_SEMI = "Inter SemiBold"
-        else:                             # fontconfig picks SemiBold for bold
-            UI_SEMI, _SEMI_BOLD = "Inter", True
-    if "JetBrains Mono" in have:
-        MONO = MONO_BOLD = "JetBrains Mono"
+    if "Pixelify Sans" in have:
+        UI = "Pixelify Sans"
+        if "Pixelify Sans SemiBold" in have:  # Windows lists it as its own family
+            UI_SEMI = "Pixelify Sans SemiBold"
+        else:                                 # fontconfig picks SemiBold for bold
+            UI_SEMI, _SEMI_BOLD = "Pixelify Sans", True
+    if "VT323" in have:
+        MONO = MONO_BOLD = "VT323"
+        _MONO_UP = 4  # VT323 draws small, so ask for a bigger size
 
 
 def semi(size):
     """Font tuple for headings and buttons."""
     return (UI_SEMI, size, "bold") if _SEMI_BOLD else (UI_SEMI, size)
+
+
+def mono(size):
+    """Font tuple for times and small tags."""
+    return (MONO, size + _MONO_UP)

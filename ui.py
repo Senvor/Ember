@@ -149,10 +149,10 @@ class App:
         s.configure("Panel.TLabel", background=PANEL)
         s.configure("Card.TLabel", background=CARD)
         s.configure("Dim.TLabel", background=PANEL, foreground=DIM)
-        s.configure("Time.TLabel", background=PANEL, foreground=DIM, font=(fonts.MONO, 10))
+        s.configure("Time.TLabel", background=PANEL, foreground=DIM, font=fonts.mono(10))
         s.configure("CardDim.TLabel", background=CARD, foreground=DIM)
         s.configure("CardAccent.TLabel", background=CARD, foreground=ACCENT,
-                    font=(fonts.MONO_BOLD, 8))
+                    font=fonts.mono(8))
         s.configure("Title.TLabel", background=CARD, font=fonts.semi(14))
         s.configure("Head.TLabel", background=PANEL, foreground=FG,
                     font=fonts.semi(12))

@@ -35,7 +35,7 @@ Ember is a small music player made in Python. The YouTube Music website is way t
 - **Remembers stuff** - volume, last queue and window size are saved between launches
 - **Glass look** - the current song's cover is blurred behind frosted panels that take on its colour. The blur runs on a tiny image, so it stays light on old PCs, and the Glass button turns it off
 - **Dark theme** - with a fire orange accent
-- **Proper fonts** - Inter for the interface and JetBrains Mono for times, bundled and loaded just for Ember, so nothing gets installed on your PC
+- **Pixel fonts** - Pixelify Sans for the interface and VT323 for times, bundled and loaded just for Ember, so nothing gets installed on your PC
 - **Faster starts** - the next song's link is fetched while the current one plays, so skipping is quick
 - **Updates itself** - Ember checks for a new release on launch and shows an Update button. One click downloads the new installer, updates quietly and restarts
 - **Never freezes** - all network work runs in the background
@@ -130,7 +130,7 @@ Ember/
 ├── storage.py           # settings and playlists (JSON)
 ├── glass.py             # blurred backdrop and glass panel colours
 ├── updater.py           # checks GitHub Releases and installs updates
-├── fonts.py             # loads the bundled Inter and JetBrains Mono
+├── fonts.py             # loads the bundled pixel fonts
 ├── installer/ember.iss  # Inno Setup script for Ember-Setup-x64.exe
 ├── version.py           # app version
 ├── assets/              # logo and app icon
@@ -148,7 +148,7 @@ Ember wouldn't exist without these projects:
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) - audio stream URLs
 - [mpv](https://mpv.io/) and [python-mpv](https://github.com/jaseg/python-mpv) - playback
 - [mpv-winbuild](https://github.com/zhongfly/mpv-winbuild) - Windows builds of libmpv
-- [Inter](https://github.com/rsms/inter) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) - fonts, under the SIL Open Font License (in `assets/fonts`)
+- [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans) and VT323 by Peter Hull - pixel fonts, under the SIL Open Font License (in `assets/fonts`)
 
 ## License
 
