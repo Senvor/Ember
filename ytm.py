@@ -3,6 +3,9 @@
 ytmusicapi handles search/metadata. yt-dlp only resolves the direct audio URL.
 Everything here is blocking, so call it from a worker thread (see ui.run_bg).
 """
+import os
+import sys
+import shutil
 import time
 import threading
 
@@ -10,6 +13,29 @@ from ytmusicapi import YTMusic
 import yt_dlp
 
 _STREAM_TTL = 5 * 60 * 60  # googlevideo URLs live ~6h; refresh a bit earlier
+
+
+def _js_runtimes():
+    """YouTube now needs a JavaScript runtime to unlock audio URLs.
+
+    Use Deno or Node if they're installed, otherwise the tiny QuickJS
+    (qjs.exe) that ships inside Ember.exe.
+    """
+    rt = {}
+    for name in ("deno", "node", "bun"):
+        path = shutil.which(name)
+        if path:
+            rt[name] = {"path": path}
+    dirs = [os.path.dirname(os.path.abspath(sys.argv[0]))]
+    if hasattr(sys, "_MEIPASS"):
+        dirs.insert(0, sys._MEIPASS)
+    for d in dirs:
+        for exe in ("qjs.exe", "qjs"):
+            p = os.path.join(d, "bin", exe)
+            if os.path.isfile(p):
+                rt["quickjs"] = {"path": p}
+                break
+    return rt or None
 
 
 class YTM:
@@ -24,6 +50,7 @@ class YTM:
             "no_warnings": True,
             "noplaylist": True,
             "skip_download": True,
+            "js_runtimes": _js_runtimes(),
         })
 
     @property
@@ -99,6 +126,7 @@ class YTM:
             return hit[0]
         info = self._ydl.extract_info(
             f"https://music.youtube.com/watch?v={video_id}", download=False)
-        url = info["url"]
-        self._stream_cache[video_id] = (url, time.time() + _STREAM_TTL)
-        return url
+        # mpv must send the same headers yt-dlp used, or YouTube answers 403
+        hit = (info["url"], info.get("http_headers") or {})
+        self._stream_cache[video_id] = (hit, time.time() + _STREAM_TTL)
+        return hit

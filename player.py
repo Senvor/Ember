@@ -19,13 +19,14 @@ import mpv  # noqa: E402
 
 
 class Player:
-    def __init__(self, on_end=None):
+    def __init__(self, on_end=None, on_error=None):
         self.mpv = mpv.MPV(
             video=False, ytdl=False, vid="no",
             cache="yes", demuxer_max_bytes="8MiB",  # small buffer, low RAM
             audio_display="no", terminal=False,
         )
         self._on_end = on_end
+        self._on_error = on_error
 
         @self.mpv.event_callback("end-file")
         def _ended(event):
@@ -33,8 +34,13 @@ class Player:
             reason = getattr(event.data, "reason", None)
             if self._on_end and reason in (0, "eof", mpv.MpvEventEndFile.EOF):
                 self._on_end()
+            elif self._on_error and reason in (4, "error", mpv.MpvEventEndFile.ERROR):
+                self._on_error(getattr(event.data, "error", None))
 
-    def play(self, url):
+    def play(self, url, headers=None):
+        fields = [f"{k}: {v}" for k, v in (headers or {}).items()
+                  if k.lower() != "accept-encoding"]
+        self.mpv["http-header-fields"] = fields
         self.mpv.play(url)
         self.mpv.pause = False
 

@@ -1,4 +1,4 @@
 ytmusicapi>=1.8
-yt-dlp
+yt-dlp[default]
 python-mpv>=1.0
 Pillow

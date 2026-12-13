@@ -37,17 +37,28 @@ jobs:
       - name: Get vulkan-1.dll
         run: python scripts/get_vulkan.py
 
+      - name: Get QuickJS (lets yt-dlp unlock YouTube audio)
+        shell: bash
+        run: |
+          mkdir -p bin
+          curl -sL -o bin/qjs.exe https://github.com/quickjs-ng/quickjs/releases/download/v0.18.0/qjs-windows-x86_64.exe
+          bin/qjs.exe -e "print('qjs ok')"
+
+      - name: Check a stream URL resolves
+        continue-on-error: true  # YouTube often blocks GitHub's servers
+        run: python -c "import ytm; print(ytm._js_runtimes()); u,h=ytm.YTM().stream_url('BddP6PYo2gs'); print('stream ok', u[:60])"
+
       - name: Build (folder)
         run: >
           pyinstaller --noconsole --name Ember --icon assets/logo.ico
           --add-binary "libmpv-2.dll;." --add-binary "vulkan-1.dll;."
-          --add-data "assets;assets" --collect-data ytmusicapi main.py
+          --add-data "assets;assets" --add-binary "bin/qjs.exe;bin" --collect-data ytmusicapi --collect-data yt_dlp_ejs main.py
 
       - name: Build (single exe)
         run: >
           pyinstaller --noconsole --onefile --name Ember --icon assets/logo.ico
           --add-binary "libmpv-2.dll;." --add-binary "vulkan-1.dll;."
-          --add-data "assets;assets" --collect-data ytmusicapi --distpath onefile main.py
+          --add-data "assets;assets" --add-binary "bin/qjs.exe;bin" --collect-data ytmusicapi --collect-data yt_dlp_ejs --distpath onefile main.py
 
       - name: Zip
         run: Compress-Archive -Path dist/Ember -DestinationPath Ember-windows-x64.zip

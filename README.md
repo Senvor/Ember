@@ -88,8 +88,10 @@ On Linux, install `libmpv2` and `python3-tk`, then `python3 main.py`.
 
 ```
 pip install -r requirements.txt pyinstaller
-pyinstaller --noconsole --name Ember --icon assets/logo.ico --add-binary "libmpv-2.dll;." --add-data "assets;assets" --collect-data ytmusicapi main.py
+pyinstaller --noconsole --name Ember --icon assets/logo.ico --add-binary "libmpv-2.dll;." --add-binary "bin/qjs.exe;bin" --add-data "assets;assets" --collect-data ytmusicapi --collect-data yt_dlp_ejs main.py
 ```
+
+Put `qjs.exe` from [QuickJS](https://github.com/quickjs-ng/quickjs/releases) in a `bin` folder first. YouTube needs a JavaScript runtime to hand out audio links, and QuickJS is the smallest one. If Deno or Node is installed, Ember uses that instead.
 
 The app ends up in `dist/Ember`. GitHub Actions does the same thing on every push.
 

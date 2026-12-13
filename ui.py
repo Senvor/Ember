@@ -47,7 +47,8 @@ class App:
         self.taste = Taste(self.ytm)
         self.counted = False  # has the current song been counted as a play
         self.events = queue.Queue()
-        self.player = Player(on_end=lambda: self.events.put((self.next, ())))
+        self.player = Player(on_end=lambda: self.events.put((self.next, ())),
+                             on_error=lambda c: self.events.put((self._play_failed, (c,))))
         self.player.set_volume(self.settings["volume"])
 
         self.results = []
@@ -459,9 +460,11 @@ class App:
         self._load_art(t)
         tid = t["id"]
 
-        def done(url):
+        def done(hit):
             if self.current and self.current["id"] == tid:
-                self.player.play(url)
+                url, headers = hit
+                self._retried = retry
+                self.player.play(url, headers)
                 self.status(f"Playing {t['title']}")
 
         def fail(e):
@@ -474,6 +477,19 @@ class App:
             else:
                 self._error(e)
         self.run_bg(self.ytm.stream_url, (tid, retry), done=done, fail=fail)
+
+    def _play_failed(self, code):
+        """mpv couldn't open the stream (usually YouTube refused the URL)."""
+        if not self.current:
+            return
+        if not getattr(self, "_retried", False):
+            self.ytm._stream_cache.pop(self.current["id"], None)
+            self.status("Stream refused, trying again\u2026")
+            self.play_index(self.index, retry=True)
+        else:
+            self.play_btn.config(text="\u25b6")
+            self.status("YouTube refused the audio stream. Get the newest Ember "
+                        "from Releases")
 
     def _note_skip(self):
         """Leaving a song in its first 15 seconds counts as a skip."""
