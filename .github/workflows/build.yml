@@ -137,7 +137,10 @@ jobs:
           mkdir -p out && ditto -c -k --keepParent dist/Ember.app out/Ember-macos-arm64.zip
       - name: Smoke test
         run: |
-          timeout 15 dist/Ember.app/Contents/MacOS/Ember || [ $? -eq 124 ]
+          # macOS has no timeout command: start it, and pass if still running after 15 s
+          dist/Ember.app/Contents/MacOS/Ember & pid=$!
+          sleep 15
+          kill -0 $pid && kill $pid
       - uses: actions/upload-artifact@v4
         with:
           name: Ember-macos-arm64

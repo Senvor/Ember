@@ -66,6 +66,8 @@ Ember is made for old hardware like this:
 
 Grab `Ember-Setup-x64.exe` from the [Releases](https://github.com/Senvor/Ember/releases) page and run it. It installs for just you, so no admin password is needed, and it adds Ember to the Start menu. Windows 10 or 11, 64-bit.
 
+Ember isn't code-signed yet, so Windows may show a blue "Windows protected your PC" box. Click **More info**, then **Run anyway**.
+
 If the installer won't run on your PC, grab `Ember-portable-x64.zip` instead, extract it anywhere and run `Ember.exe` from inside the folder. The portable version doesn't update itself, so download new versions from Releases.
 
 **Linux:** grab `Ember-linux-x64.tar.gz`, extract it and run `Ember/Ember`.
@@ -109,6 +111,8 @@ The app ends up in `dist/Ember`. GitHub Actions does the same thing on every pus
 
 | Problem | Fix |
 |---|---|
+| "Windows protected your PC" when installing | Ember isn't code-signed, so Windows doesn't know the publisher. Click **More info**, then **Run anyway**. It's safe, and the code is all here |
+| macOS says Ember "can't be opened" | Right-click `Ember.app` and choose **Open**, then **Open** again |
 | "YouTube blocked the stream" or songs stop playing | YouTube changes things a lot. From source, run `update.bat` to update yt-dlp. On the installed app, press Update when it shows up. |
 | Ember won't start from source (libmpv error) | `libmpv-2.dll` has to be next to `main.py`. Use the plain `x86_64` build, not `v3` |
 | Auto play stops | Related songs couldn't load. Pick another song and it starts again |
