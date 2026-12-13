@@ -154,8 +154,10 @@ class App:
         s.configure("CardAccent.TLabel", background=CARD, foreground=ACCENT,
                     font=fonts.mono(8))
         s.configure("Title.TLabel", background=CARD, font=fonts.semi(14))
+        # Press Start 2P reports almost no descent, so pad the bottom or
+        # letters like p and y get cut off
         s.configure("Head.TLabel", background=PANEL, foreground=FG,
-                    font=fonts.display(12))
+                    font=fonts.display(12), padding=(0, 2, 0, 5))
         s.configure("Logo.TLabel", background=PANEL, foreground=FG,
                     font=fonts.display(16))
         s.configure("TButton", background=CARD, foreground=FG, padding=(10, 5),
@@ -473,7 +475,7 @@ class App:
         name = "Daily Mix" if kind == "daily" else "New Finds"
         sub = ("from your plays" if kind == "daily"
                else "artists new to you")
-        self.res_head.config(text=f"{name}  \u00b7  {sub}")
+        self.res_head.config(text=f"{name} \u00b7 {sub}")
         self.res_tree.delete(*self.res_tree.get_children())
         self.results = []           # so Play all never plays the old list
         self.status(f"Making your {name}\u2026")
@@ -502,7 +504,7 @@ class App:
     # ---------- downloads ----------
     def show_saved(self):
         self._tab_on("saved")
-        self.res_head.config(text="Saved  \u00b7  plays without internet")
+        self.res_head.config(text="Saved \u00b7 offline")
         tracks = [v["track"] for v in self.saved.values()]
         self._show_results(tracks)
         self.status(f"{len(tracks)} saved songs in {storage.music_dir()}" if tracks
@@ -680,34 +682,33 @@ class App:
 
     # ---------- updates ----------
     def _got_update(self, found):
+        """Like VS Code: the installed app fetches the update in the background,
+        then one click on "Restart to update" installs it."""
         if not found:
             return
         self.update_info = found
-        self.update_btn.config(text=f"Update to {found[0]}")
-        self.update_btn.pack(side="right", padx=(0, 10))
+        tag, url = found
+        if not url or not updater.can_self_update():
+            self.update_btn.config(text=f"Get {tag}")
+            self.update_btn.pack(side="right", padx=(0, 10))
+            return
+
+        def ready(new):
+            self.update_file = new
+            self.update_btn.config(state="normal", text=f"Restart to update")
+            self.update_btn.pack(side="right", padx=(0, 10))
+            self.status(f"Ember {tag} is ready. Click Restart to update.")
+        self.run_bg(updater.download, (url, None), done=ready, fail=lambda e: None)
 
     def do_update(self):
         tag, url = self.update_info
-        if not url or not updater.can_self_update():
+        new = getattr(self, "update_file", None)
+        if not new:
             webbrowser.open(updater.PAGE)
             return
-        if not messagebox.askyesno("Update Ember", f"Download Ember {tag} and restart?",
-                                   parent=self.root):
-            return
-        self.update_btn.config(state="disabled", text="Downloading\u2026")
-
-        def progress(p):
-            self.events.put((lambda: self.update_btn.config(text=f"Downloading {p}%"), ()))
-
-        def ready(new):
-            self.status("Restarting into the new version\u2026")
-            updater.install(new)
-            self.quit()
-
-        def failed(e):
-            self.update_btn.config(state="normal", text=f"Update to {tag}")
-            self.status(f"Update failed: {str(e)[:80]}")
-        self.run_bg(updater.download, (url, progress), done=ready, fail=failed)
+        self.update_btn.config(state="disabled", text="Restarting\u2026")
+        updater.install(new)
+        self.quit()
 
     def _play_failed(self, code):
         """mpv couldn't open the stream (usually YouTube refused the URL)."""
