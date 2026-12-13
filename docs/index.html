@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>if(location.protocol==="http:"&&location.hostname!=="localhost")location.replace("https://"+location.host+location.pathname+location.search+location.hash)</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ember - a free, lightweight YouTube Music player for old PCs</title>
 <meta name="description" content="Ember is a free, open-source desktop music player that streams YouTube Music without a browser. Runs smoothly on old PCs with 4 GB of RAM. Windows, Linux, macOS and Android.">
@@ -68,6 +69,7 @@ h2{font-size:34px;font-weight:700;letter-spacing:-.01em;margin-bottom:10px}
 .dl .card.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
 .dl .card p{flex:1;margin-bottom:16px}
 .dl .btn{justify-content:center;padding:12px 18px;font-size:15px}
+.btn.soon{opacity:.45;pointer-events:none;cursor:default}
 .dl .alt{font-size:14px;margin-top:10px;color:var(--dim)}
 .note{background:var(--panel);border-left:3px solid var(--accent);padding:16px 20px;margin-top:18px;color:var(--dim);font-size:15px}
 .note b{color:var(--fg)}
@@ -239,6 +241,14 @@ footer a{color:var(--dim);text-decoration:underline}
   var n=document.querySelector('.note[data-for="'+os+'"]'); if(n) n.classList.add("on");
   fetch("https://api.github.com/repos/Senvor/Ember/releases/latest").then(function(r){return r.json()}).then(function(d){
     if(d&&d.tag_name) document.getElementById("ver").textContent=d.tag_name.toUpperCase();
+    if(!d||!d.assets) return;
+    var have={}; d.assets.forEach(function(x){have[x.name]=1});
+    document.querySelectorAll('a[href*="/releases/latest/download/"]').forEach(function(el){
+      var f=el.getAttribute("href").split("/").pop(); if(have[f]) return;
+      el.removeAttribute("href"); el.classList.add("soon");
+      el.textContent=el.id==="main-dl"?"Coming in the next release":"Coming soon";
+      el.title="This build isn't in "+d.tag_name+" yet";
+    });
   }).catch(function(){});
 })();
 </script>
