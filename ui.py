@@ -31,7 +31,7 @@ class App:
         self.root = tk.Tk()
         self.root.title("Ember")
         try:
-            icon = os.path.join(storage.BASE, "assets", "logo-64.png")
+            icon = os.path.join(storage.RES, "assets", "logo-64.png")
             self._icon = tk.PhotoImage(file=icon)
             self.root.iconphoto(True, self._icon)
         except tk.TclError:

@@ -3,7 +3,8 @@ import json
 import os
 import sys
 
-BASE = os.path.dirname(os.path.abspath(sys.argv[0]))
+BASE = os.path.dirname(os.path.abspath(sys.argv[0]))  # where settings are saved
+RES = getattr(sys, "_MEIPASS", BASE)  # bundled files (assets) in the built exe
 SETTINGS = os.path.join(BASE, "settings.json")
 PLAYLISTS = os.path.join(BASE, "playlists.json")
 

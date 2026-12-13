@@ -2,10 +2,18 @@
 import os
 import sys
 
-# On Windows, let python-mpv find libmpv-2.dll sitting next to the app.
-_here = os.path.dirname(os.path.abspath(sys.argv[0]))
+# On Windows, let python-mpv find libmpv-2.dll next to the app, or inside
+# the PyInstaller bundle when running the built Ember.exe.
+_dirs = [os.path.dirname(os.path.abspath(sys.argv[0]))]
+if hasattr(sys, "_MEIPASS"):
+    _dirs.insert(0, sys._MEIPASS)
 if os.name == "nt":
-    os.environ["PATH"] = _here + os.pathsep + os.environ.get("PATH", "")
+    os.environ["PATH"] = os.pathsep.join(_dirs + [os.environ.get("PATH", "")])
+    for _d in _dirs:
+        try:
+            os.add_dll_directory(_d)
+        except (AttributeError, OSError):
+            pass
 
 import mpv  # noqa: E402
 
