@@ -1,0 +1,351 @@
+package dev.senvor.ember.ui
+
+import android.app.Application
+import android.content.ComponentName
+import android.os.Bundle
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionToken
+import dev.senvor.ember.data.Downloads
+import dev.senvor.ember.data.Py
+import dev.senvor.ember.data.Store
+import dev.senvor.ember.data.Track
+import dev.senvor.ember.data.Updater
+import dev.senvor.ember.playback.PlaybackService
+import dev.senvor.ember.playback.toMediaItem
+import dev.senvor.ember.playback.track
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.launch
+
+data class PlayerState(
+    val queue: List<Track> = emptyList(),
+    val index: Int = -1,
+    val isPlaying: Boolean = false,
+    val buffering: Boolean = false,
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
+    val bufferedMs: Long = 0,
+    val shuffle: Boolean = false,
+    val repeat: Int = Player.REPEAT_MODE_OFF,
+    val error: String? = null,
+) {
+    val current: Track? get() = queue.getOrNull(index)
+}
+
+data class Shelf(
+    val tracks: List<Track> = emptyList(),
+    val loading: Boolean = false,
+    val failed: Boolean = false,
+)
+
+data class HomeState(
+    val daily: Shelf = Shelf(),
+    val finds: Shelf = Shelf(),
+    val repeat: Shelf = Shelf(),
+)
+
+data class SearchState(
+    val query: String = "",
+    val results: List<Track> = emptyList(),
+    val loading: Boolean = false,
+    val error: String? = null,
+    val searched: Boolean = false,
+)
+
+@UnstableApi
+class EmberViewModel(app: Application) : AndroidViewModel(app) {
+
+    private var controller: MediaController? = null
+    private val pending = mutableListOf<(MediaController) -> Unit>()
+
+    private val _player = MutableStateFlow(PlayerState())
+    val player = _player.asStateFlow()
+
+    private val _home = MutableStateFlow(HomeState())
+    val home = _home.asStateFlow()
+
+    private val _search = MutableStateFlow(SearchState())
+    val search = _search.asStateFlow()
+
+    private val _update = MutableStateFlow<Updater.Update?>(null)
+    val update = _update.asStateFlow()
+
+    /** Sleep timer: wall-clock end time, -1 for end of song, 0 for off. */
+    private val _sleep = MutableStateFlow(0L)
+    val sleep = _sleep.asStateFlow()
+
+    private val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val toasts = _toasts.asSharedFlow()
+
+    val saved = Downloads.saved
+    val downloading = Downloads.active
+    val playlists = Store.playlists
+    val settings = Store.settings
+
+    private var searchJob: Job? = null
+
+    init {
+        connect()
+        loadHome()
+        viewModelScope.launch { _update.value = Updater.check() }
+        viewModelScope.launch {
+            Downloads.errors.collect { it?.let { msg -> _toasts.tryEmit(msg); Downloads.clearError() } }
+        }
+        viewModelScope.launch {
+            while (true) {
+                controller?.let { c ->
+                    _player.update {
+                        it.copy(
+                            positionMs = c.currentPosition.coerceAtLeast(0),
+                            durationMs = c.duration.takeIf { d -> d > 0 } ?: it.durationMs,
+                            bufferedMs = c.bufferedPosition,
+                        )
+                    }
+                }
+                val s = _sleep.value
+                if (s > 0 && System.currentTimeMillis() >= s) _sleep.value = 0
+                delay(500)
+            }
+        }
+    }
+
+    private fun connect() {
+        val ctx = getApplication<Application>()
+        val token = SessionToken(ctx, ComponentName(ctx, PlaybackService::class.java))
+        viewModelScope.launch {
+            val c = runCatching { MediaController.Builder(ctx, token).buildAsync().await() }
+                .getOrNull() ?: return@launch
+            controller = c
+            c.addListener(object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) = sync()
+                override fun onPlayerError(error: PlaybackException) {
+                    _player.update { it.copy(error = friendly(error)) }
+                }
+            })
+            sync()
+            pending.forEach { it(c) }
+            pending.clear()
+        }
+    }
+
+    private fun friendly(e: PlaybackException): String {
+        val msg = (e.cause?.message ?: e.message ?: "").lowercase()
+        return when {
+            "bot" in msg || "sign in" in msg -> "YouTube wants a sign-in for this song. Try another."
+            "unavailable" in msg || "private" in msg -> "This song isn't available."
+            e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ->
+                "Couldn't reach YouTube. Check your connection."
+            else -> "Couldn't play this song."
+        }
+    }
+
+    private fun withPlayer(block: (MediaController) -> Unit) {
+        controller?.let(block) ?: pending.add(block)
+    }
+
+    private fun sync() {
+        val c = controller ?: return
+        val items = (0 until c.mediaItemCount).mapNotNull { c.getMediaItemAt(it).track() }
+        _player.update {
+            it.copy(
+                queue = items,
+                index = if (items.isEmpty()) -1 else c.currentMediaItemIndex,
+                isPlaying = c.isPlaying,
+                buffering = c.playbackState == Player.STATE_BUFFERING,
+                positionMs = c.currentPosition.coerceAtLeast(0),
+                durationMs = c.duration.takeIf { d -> d > 0 } ?: 0,
+                shuffle = c.shuffleModeEnabled,
+                repeat = c.repeatMode,
+                error = if (c.playerError == null) null else it.error,
+            )
+        }
+    }
+
+    // ---------- home ----------
+    fun loadHome(force: Boolean = false) {
+        fun shelf(get: () -> Shelf, set: (Shelf) -> Unit, fetch: suspend () -> List<Track>) {
+            val cur = get()
+            if (cur.loading || (!force && cur.tracks.isNotEmpty())) return
+            set(cur.copy(loading = true, failed = false))
+            viewModelScope.launch {
+                val r = runCatching { fetch() }
+                set(Shelf(tracks = r.getOrDefault(cur.tracks), loading = false,
+                    failed = r.isFailure || r.getOrNull().isNullOrEmpty()))
+            }
+        }
+        shelf({ _home.value.daily }, { s -> _home.update { it.copy(daily = s) } }) { Py.dailyMix() }
+        shelf({ _home.value.finds }, { s -> _home.update { it.copy(finds = s) } }) { Py.newFinds() }
+        shelf({ _home.value.repeat }, { s -> _home.update { it.copy(repeat = s) } }) { Py.topSongs() }
+    }
+
+    // ---------- search ----------
+    fun setQuery(q: String) = _search.update { it.copy(query = q) }
+
+    fun runSearch(q: String = _search.value.query) {
+        val query = q.trim()
+        if (query.isEmpty()) return
+        searchJob?.cancel()
+        _search.update { it.copy(query = q, loading = true, error = null) }
+        searchJob = viewModelScope.launch {
+            val r = runCatching { Py.search(query) }
+            _search.update {
+                it.copy(
+                    results = r.getOrDefault(emptyList()),
+                    loading = false,
+                    searched = true,
+                    error = if (r.isFailure) "Search didn't go through. Check your connection." else null,
+                )
+            }
+        }
+    }
+
+    // ---------- playback ----------
+    fun playAll(tracks: List<Track>, start: Int = 0, shuffle: Boolean = false) {
+        if (tracks.isEmpty()) return
+        withPlayer { c ->
+            c.shuffleModeEnabled = shuffle
+            c.setMediaItems(tracks.map { it.toMediaItem() }, if (shuffle) start else start, 0)
+            c.prepare()
+            c.play()
+        }
+    }
+
+    /** Play now, keeping the rest of the queue. */
+    fun play(track: Track) = withPlayer { c ->
+        val existing = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == track.id }
+        if (existing != null) {
+            c.seekTo(existing, 0)
+        } else {
+            val at = if (c.mediaItemCount == 0) 0 else c.currentMediaItemIndex + 1
+            c.addMediaItem(at, track.toMediaItem())
+            c.seekTo(at, 0)
+        }
+        c.prepare()
+        c.play()
+    }
+
+    fun playNext(track: Track) = withPlayer { c ->
+        val at = if (c.mediaItemCount == 0) 0 else c.currentMediaItemIndex + 1
+        c.addMediaItem(at, track.toMediaItem())
+        if (c.mediaItemCount == 1) c.prepare()
+        _toasts.tryEmit("Playing next: ${track.title}")
+    }
+
+    fun enqueue(track: Track) = withPlayer { c ->
+        c.addMediaItem(track.toMediaItem())
+        if (c.mediaItemCount == 1) c.prepare()
+        _toasts.tryEmit("Added to queue")
+    }
+
+    fun startRadio(track: Track) {
+        _toasts.tryEmit("Starting a radio from ${track.title}")
+        viewModelScope.launch {
+            val more = runCatching { Py.radio(track.id) }.getOrDefault(emptyList())
+            val list = listOf(track) + more.filter { it.id != track.id }
+            playAll(list)
+        }
+    }
+
+    fun toggle() = withPlayer { c ->
+        if (c.isPlaying) c.pause() else {
+            if (c.playbackState == Player.STATE_IDLE) c.prepare()
+            if (c.playbackState == Player.STATE_ENDED) c.seekTo(c.currentMediaItemIndex, 0)
+            c.play()
+        }
+    }
+
+    fun next() = withPlayer { c -> if (c.hasNextMediaItem()) { c.seekToNextMediaItem(); c.prepare(); c.play() } }
+    fun previous() = withPlayer { c -> c.seekToPrevious(); c.prepare() }
+    fun seekTo(ms: Long) = withPlayer { it.seekTo(ms) }
+    fun jumpTo(index: Int) = withPlayer { c -> c.seekTo(index, 0); c.prepare(); c.play() }
+    fun removeAt(index: Int) = withPlayer { it.removeMediaItem(index) }
+    fun move(from: Int, to: Int) = withPlayer { c ->
+        if (to in 0 until c.mediaItemCount) c.moveMediaItem(from, to)
+    }
+
+    fun clearUpcoming() = withPlayer { c ->
+        val i = c.currentMediaItemIndex
+        if (i + 1 < c.mediaItemCount) c.removeMediaItems(i + 1, c.mediaItemCount)
+    }
+
+    fun toggleShuffle() = withPlayer { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+    fun cycleRepeat() = withPlayer { c ->
+        c.repeatMode = when (c.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+    }
+
+    fun dismissError() = _player.update { it.copy(error = null) }
+
+    /** minutes > 0, -1 for end of song, 0 to turn off. */
+    fun setSleep(minutes: Int) = withPlayer { c ->
+        c.sendCustomCommand(
+            SessionCommand(PlaybackService.CMD_SLEEP, Bundle.EMPTY),
+            Bundle().apply { putInt(PlaybackService.ARG_MINUTES, minutes) }
+        )
+        _sleep.value = when {
+            minutes > 0 -> System.currentTimeMillis() + minutes * 60_000L
+            minutes == -1 -> -1
+            else -> 0
+        }
+        _toasts.tryEmit(
+            when {
+                minutes > 0 -> "Music stops in $minutes min"
+                minutes == -1 -> "Music stops after this song"
+                else -> "Sleep timer off"
+            }
+        )
+    }
+
+    // ---------- library ----------
+    fun download(track: Track) {
+        Downloads.download(track)
+        _toasts.tryEmit("Downloading ${track.title}")
+    }
+
+    fun deleteDownload(id: String) = Downloads.delete(id)
+
+    fun saveQueueAs(name: String) {
+        val q = _player.value.queue
+        if (name.isBlank() || q.isEmpty()) return
+        Store.savePlaylist(name, q)
+        _toasts.tryEmit("Saved playlist \"${name.trim()}\"")
+    }
+
+    fun deletePlaylist(name: String) = Store.deletePlaylist(name)
+
+    fun setDataSaver(on: Boolean) = Store.update { it.copy(dataSaver = on) }
+    fun setAutoplay(on: Boolean) = Store.update { it.copy(autoplay = on) }
+    fun setGlass(on: Boolean) = Store.update { it.copy(glass = on) }
+
+    /** A YouTube / YouTube Music link shared into the app. */
+    fun openShared(videoId: String) {
+        _toasts.tryEmit("Opening shared song")
+        viewModelScope.launch {
+            val t = runCatching { Py.song(videoId) }.getOrNull()
+                ?: Track(id = videoId, title = "Shared song", artist = "YouTube")
+            play(t)
+        }
+    }
+
+    override fun onCleared() {
+        controller?.release()
+        controller = null
+        super.onCleared()
+    }
+}

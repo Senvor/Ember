@@ -1,0 +1,75 @@
+name: Android test
+
+# Builds the Android app and walks through it on an emulator, saving a
+# screenshot of every screen. Run it by hand from the Actions tab.
+on:
+  workflow_dispatch:
+  push:
+    branches: [android-dev]
+
+permissions:
+  contents: write
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest assembleRelease
+      - name: Walk through on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          working-directory: android
+          script: |
+            mkdir -p ../ci-out
+            adb logcat -c || true
+            ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true || echo "TESTS FAILED" > ../ci-out/FAILED
+            adb pull /sdcard/Android/data/dev.senvor.ember.debug/files/shots ../ci-out/ || true
+            adb logcat -d > ../ci-out/logcat.txt || true
+      - name: Collect
+        if: always()
+        run: |
+          mkdir -p ci-out
+          cp -r android/app/build/reports/androidTests ci-out/reports 2>/dev/null || true
+          cp android/app/build/outputs/apk/release/*.apk ci-out/ 2>/dev/null || true
+          ls -laR ci-out | head -50
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-test
+          path: ci-out
+      - name: Publish results to the android-ci branch
+        if: always()
+        run: |
+          cd ci-out
+          rm -f *.apk
+          git init -q
+          git config user.name "ember-ci"
+          git config user.email "ember-ci@users.noreply.github.com"
+          echo "${{ github.sha }}" > SHA
+          git add -A
+          git commit -qm "CI results for ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:android-ci
+      - name: Fail if tests failed
+        run: test ! -f ci-out/FAILED

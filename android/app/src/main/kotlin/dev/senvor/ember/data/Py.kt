@@ -1,0 +1,75 @@
+package dev.senvor.ember.data
+
+import android.content.Context
+import com.chaquo.python.PyObject
+import com.chaquo.python.Python
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+/**
+ * Calls into ember_bridge.py, which wraps the desktop app's ytm.py and taste.py.
+ * Every call is blocking Python, so it always runs on the IO dispatcher.
+ */
+object Py {
+    private val initLock = Mutex()
+    @Volatile private var ready = false
+    private lateinit var dataDir: String
+
+    private val bridge: PyObject by lazy { Python.getInstance().getModule("ember_bridge") }
+
+    /** Call once from Application.onCreate, before anything else uses Python. */
+    fun setup(context: Context) {
+        dataDir = context.filesDir.resolve("ember").apply { mkdirs() }.absolutePath
+    }
+
+    suspend fun warmUp() = withContext(Dispatchers.IO) { runCatching { ensure() } }
+
+    private suspend fun ensure() {
+        if (ready) return
+        initLock.withLock {
+            if (!ready) {
+                bridge.callAttr("init", dataDir)
+                ready = true
+            }
+        }
+    }
+
+    private suspend fun call(name: String, vararg args: Any?): PyObject? =
+        withContext(Dispatchers.IO) {
+            ensure()
+            bridge.callAttr(name, *args)
+        }
+
+    private suspend fun tracks(name: String, vararg args: Any?): List<Track> =
+        Track.listFrom(call(name, *args)?.toString())
+
+    suspend fun search(query: String) = tracks("search", query, 30)
+    suspend fun related(id: String) = tracks("related", id, 15)
+    suspend fun radio(id: String) = tracks("radio", id, 30)
+    suspend fun dailyMix() = tracks("daily_mix", 30)
+    suspend fun newFinds() = tracks("new_finds", 25)
+    suspend fun topSongs() = tracks("top_songs", 20)
+
+    suspend fun song(id: String): Track? {
+        val s = call("song", id)?.toString()
+        if (s.isNullOrBlank() || s == "null") return null
+        return Track.fromJson(JSONObject(s))
+    }
+
+    suspend fun artist(id: String): Pair<List<Track>, List<Pair<String, String>>> {
+        val o = JSONObject(call("artist", id).toString())
+        val songs = Track.listFrom(o.optJSONArray("songs")?.toString())
+        val rel = o.optJSONArray("related")
+        val related = (0 until (rel?.length() ?: 0)).map {
+            val r = rel!!.getJSONObject(it)
+            r.optString("id") to r.optString("name")
+        }
+        return songs to related
+    }
+
+    suspend fun played(t: Track) { runCatching { call("played", t.toJson().toString()) } }
+    suspend fun skipped(t: Track) { runCatching { call("skipped", t.toJson().toString()) } }
+}

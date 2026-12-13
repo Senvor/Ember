@@ -1,0 +1,204 @@
+package dev.senvor.ember.ui
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.util.UnstableApi
+import dev.senvor.ember.data.Track
+import dev.senvor.ember.ui.screens.HomeScreen
+import dev.senvor.ember.ui.screens.LibraryScreen
+import dev.senvor.ember.ui.screens.MiniPlayer
+import dev.senvor.ember.ui.screens.NowPlaying
+import dev.senvor.ember.ui.screens.SearchScreen
+import dev.senvor.ember.ui.screens.SettingsSheet
+import dev.senvor.ember.ui.theme.Accent
+import dev.senvor.ember.ui.theme.Dim
+import dev.senvor.ember.ui.theme.EmberTheme
+import dev.senvor.ember.ui.theme.Panel
+
+@UnstableApi
+class MainActivity : ComponentActivity() {
+    private val vm: EmberViewModel by viewModels()
+
+    private val askNotifications =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) handleIntent(intent)
+        setContent { EmberTheme { EmberApp(vm, ::share, ::openUrl, ::askForNotifications) } }
+    }
+
+    /** Asked the first time something plays, when the lock-screen controls start to matter,
+     *  instead of greeting a new user with a system dialog. */
+    private fun askForNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    /** A song shared from YouTube / YouTube Music, or a link opened in Ember. */
+    private fun handleIntent(intent: Intent?) {
+        val text = when (intent?.action) {
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_VIEW -> intent.dataString
+            else -> null
+        } ?: return
+        videoIdFrom(text)?.let(vm::openShared)
+    }
+
+    private fun share(t: Track) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, t.title)
+            putExtra(Intent.EXTRA_TEXT, "${t.title} by ${t.artist}\n${t.shareUrl}")
+        }
+        startActivity(Intent.createChooser(send, "Share song"))
+    }
+
+    private fun openUrl(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
+
+    companion object {
+        private val ID = Regex("(?:v=|youtu\\.be/|/shorts/|/embed/)([A-Za-z0-9_-]{11})")
+        fun videoIdFrom(text: String): String? = ID.find(text)?.groupValues?.get(1)
+    }
+}
+
+@UnstableApi
+@Composable
+private fun EmberApp(
+    vm: EmberViewModel,
+    share: (Track) -> Unit,
+    openUrl: (String) -> Unit,
+    askForNotifications: () -> Unit,
+) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var libraryTab by rememberSaveable { mutableIntStateOf(0) }
+    var nowPlaying by rememberSaveable { mutableStateOf(false) }
+    var settings by rememberSaveable { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val searchFocus = remember { FocusRequester() }
+    val player by vm.player.collectAsStateWithLifecycle()
+
+    val somethingPlaying = player.current != null
+    LaunchedEffect(somethingPlaying) { if (somethingPlaying) askForNotifications() }
+    LaunchedEffect(Unit) { vm.toasts.collect { snackbar.currentSnackbarDismiss(); snackbar.showSnackbar(it) } }
+
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbar) },
+            bottomBar = {
+                Column {
+                    MiniPlayer(vm, onOpen = { nowPlaying = true })
+                    NavigationBar(containerColor = Panel, tonalElevation = 0.dp) {
+                        val items = listOf(
+                            Triple("Home", Icons.Rounded.Home, "navHome"),
+                            Triple("Search", Icons.Rounded.Search, "navSearch"),
+                            Triple("Library", Icons.Rounded.LibraryMusic, "navLibrary"),
+                        )
+                        items.forEachIndexed { i, (label, icon, tag) ->
+                            NavigationBarItem(
+                                selected = tab == i,
+                                onClick = { tab = i },
+                                icon = { Icon(icon, label) },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag(tag),
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = Color.Black,
+                                    indicatorColor = Accent,
+                                    selectedTextColor = Accent,
+                                    unselectedIconColor = Dim,
+                                    unselectedTextColor = Dim,
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        ) { inner ->
+            val pad = PaddingValues(bottom = inner.calculateBottomPadding() + 8.dp)
+            Box(Modifier.fillMaxSize().padding(top = 0.dp)) {
+                when (tab) {
+                    0 -> HomeScreen(vm, pad, onSettings = { settings = true },
+                        onUpdate = { openUrl(it.apkUrl) }, share = share)
+                    1 -> SearchScreen(vm, pad, searchFocus, share)
+                    else -> LibraryScreen(vm, pad, libraryTab, { libraryTab = it }, share)
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = nowPlaying && player.current != null,
+            enter = slideInVertically(tween(320)) { it },
+            exit = slideOutVertically(tween(260)) { it },
+        ) {
+            NowPlaying(
+                vm,
+                onClose = { nowPlaying = false },
+                onQueue = { nowPlaying = false; tab = 2; libraryTab = 0 },
+                share = share,
+            )
+        }
+    }
+    if (settings) SettingsSheet(vm, onDismiss = { settings = false }, openUrl = openUrl)
+}
+
+private fun SnackbarHostState.currentSnackbarDismiss() { currentSnackbarData?.dismiss() }

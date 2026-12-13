@@ -10,3 +10,7 @@ dist/
 history.json
 saved.json
 out/
+
+# Android signing key: never commit
+android/keystore/
+*.jks

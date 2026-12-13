@@ -1,0 +1,278 @@
+package dev.senvor.ember.ui
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toBitmap
+import androidx.palette.graphics.Palette
+import coil.compose.SubcomposeAsyncImage
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import dev.senvor.ember.R
+import dev.senvor.ember.data.Track
+import dev.senvor.ember.ui.theme.Accent
+import dev.senvor.ember.ui.theme.Card
+import dev.senvor.ember.ui.theme.Dim
+import dev.senvor.ember.ui.theme.Mono
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** A cover with a soft flame placeholder while it loads (or when there's no net). */
+@Composable
+fun Art(url: String, modifier: Modifier = Modifier, corner: Dp = 8.dp) {
+    SubcomposeAsyncImage(
+        model = ImageRequest.Builder(LocalContext.current).data(url).crossfade(250).build(),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier.clip(RoundedCornerShape(corner)).background(Card),
+        loading = { ArtPlaceholder() },
+        error = { ArtPlaceholder() },
+    )
+}
+
+@Composable
+private fun ArtPlaceholder() {
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.linearGradient(listOf(Color(0xFF2A2A2A), Color(0xFF1E1E1E)))
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painterResource(R.drawable.ic_notification), null,
+            modifier = Modifier.fillMaxSize(0.38f).alpha(0.18f)
+        )
+    }
+}
+
+/** The cover's most vivid colour, for tinting Now Playing. */
+@Composable
+fun rememberArtColor(url: String?, fallback: Color = Accent): Color {
+    val ctx = LocalContext.current
+    var color by remember { mutableStateOf(fallback) }
+    LaunchedEffect(url) {
+        if (url == null) { color = fallback; return@LaunchedEffect }
+        val c = withContext(Dispatchers.IO) {
+            runCatching {
+                val req = ImageRequest.Builder(ctx).data(url).size(96).allowHardware(false).build()
+                val res = ctx.imageLoader.execute(req) as? SuccessResult ?: return@runCatching null
+                val p = Palette.from(res.drawable.toBitmap()).generate()
+                (p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.dominantSwatch)?.rgb?.let { Color(it) }
+            }.getOrNull()
+        }
+        color = c ?: fallback
+    }
+    return animateColorAsState(color, tween(600), label = "artColor").value
+}
+
+data class TrackAction(val label: String, val icon: ImageVector, val onClick: () -> Unit)
+
+@Composable
+fun TrackRow(
+    track: Track,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    playing: Boolean = false,
+    saved: Boolean = false,
+    progress: Float? = null,
+    actions: List<TrackAction> = emptyList(),
+    leading: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        leading?.invoke()
+        Box {
+            Art(track.smallArt, Modifier.size(52.dp), corner = 6.dp)
+            if (playing) {
+                Box(
+                    Modifier.size(52.dp).clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.55f)),
+                    contentAlignment = Alignment.Center
+                ) { PlayingBars() }
+            }
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(
+                track.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (playing) Accent else MaterialTheme.colorScheme.onSurface
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (saved) {
+                    Icon(Icons.Rounded.DownloadDone, "Saved", tint = Accent, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall, color = Dim,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (track.duration.isNotBlank()) {
+                    Text(
+                        "  ·  ${track.duration}", style = MaterialTheme.typography.bodySmall,
+                        color = Dim, fontFamily = Mono, fontSize = 11.sp, maxLines = 1
+                    )
+                }
+            }
+        }
+        if (progress != null) {
+            CircularProgressIndicator(
+                progress = { progress }, strokeWidth = 2.dp,
+                modifier = Modifier.padding(horizontal = 12.dp).size(18.dp), color = Accent
+            )
+        }
+        if (actions.isNotEmpty()) {
+            var open by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { open = true }) {
+                    Icon(Icons.Rounded.MoreVert, "More", tint = Dim)
+                }
+                DropdownMenu(open, onDismissRequest = { open = false }) {
+                    actions.forEach { a ->
+                        DropdownMenuItem(
+                            text = { Text(a.label) },
+                            leadingIcon = { Icon(a.icon, null) },
+                            onClick = { open = false; a.onClick() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The usual menu for a song anywhere in the app. */
+@Composable
+fun songActions(
+    vm: EmberViewModel,
+    track: Track,
+    saved: Boolean,
+    share: (Track) -> Unit,
+): List<TrackAction> = buildList {
+    add(TrackAction("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { vm.playNext(track) })
+    add(TrackAction("Add to queue", Icons.AutoMirrored.Rounded.PlaylistAdd) { vm.enqueue(track) })
+    add(TrackAction("Start radio", Icons.Rounded.Radio) { vm.startRadio(track) })
+    if (saved) add(TrackAction("Remove download", Icons.Rounded.Delete) { vm.deleteDownload(track.id) })
+    else add(TrackAction("Download", Icons.Rounded.Download) { vm.download(track) })
+    add(TrackAction("Share", Icons.Rounded.Share) { share(track) })
+}
+
+/** Three bouncing bars, the "now playing" mark. */
+@Composable
+fun PlayingBars(color: Color = Accent, height: Dp = 16.dp) {
+    val t = rememberInfiniteTransition(label = "bars")
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom,
+        modifier = Modifier.height(height)) {
+        listOf(380, 520, 440).forEachIndexed { i, ms ->
+            val h by t.animateFloat(
+                initialValue = 0.25f, targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(ms), RepeatMode.Reverse), label = "bar$i"
+            )
+            Box(
+                Modifier.width(3.dp).fillMaxHeightFraction(h, height)
+                    .clip(RoundedCornerShape(2.dp)).background(color)
+            )
+        }
+    }
+}
+
+private fun Modifier.fillMaxHeightFraction(f: Float, max: Dp) = this.height(max * f)
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
+    Row(
+        modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 22.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        trailing?.invoke()
+    }
+}
+
+@Composable
+fun EmptyNote(icon: ImageVector, title: String, body: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, null, tint = Accent.copy(alpha = 0.8f), modifier = Modifier.size(44.dp))
+        Spacer(Modifier.height(14.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(6.dp))
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = Dim,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+/** A grey pulsing block shown while something loads. */
+@Composable
+fun Skeleton(modifier: Modifier) {
+    val t = rememberInfiniteTransition(label = "sk")
+    val a by t.animateFloat(0.35f, 0.7f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "a")
+    Box(modifier.clip(RoundedCornerShape(8.dp)).background(Card.copy(alpha = a)))
+}
+
+val QueueIcon = Icons.AutoMirrored.Rounded.QueueMusic
