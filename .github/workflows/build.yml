@@ -54,29 +54,32 @@ jobs:
           --add-binary "libmpv-2.dll;." --add-binary "vulkan-1.dll;."
           --add-data "assets;assets" --add-binary "bin/qjs.exe;bin" --collect-data ytmusicapi --collect-data yt_dlp_ejs main.py
 
-      - name: Build (single exe)
-        run: >
-          pyinstaller --noconsole --onefile --name Ember --icon assets/logo.ico
-          --add-binary "libmpv-2.dll;." --add-binary "vulkan-1.dll;."
-          --add-data "assets;assets" --add-binary "bin/qjs.exe;bin" --collect-data ytmusicapi --collect-data yt_dlp_ejs --distpath onefile main.py
+      - name: Installer
+        shell: pwsh
+        run: |
+          $v = (python -c "from version import VERSION; print(VERSION)").Trim()
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Qp "/DVersion=$v" installer\ember.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
-      - name: Zip
-        run: Compress-Archive -Path dist/Ember -DestinationPath Ember-windows-x64.zip
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Ember-windows-x64
-          path: Ember-windows-x64.zip
+      - name: Zip (portable)
+        run: Compress-Archive -Path dist/Ember -DestinationPath out/Ember-portable-x64.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Ember-exe
-          path: onefile/Ember.exe
+          name: Ember-Setup-x64
+          path: out/Ember-Setup-x64.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ember-portable-x64
+          path: out/Ember-portable-x64.zip
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            Ember-windows-x64.zip
-            onefile/Ember.exe
+            out/Ember-Setup-x64.exe
+            out/Ember-portable-x64.zip

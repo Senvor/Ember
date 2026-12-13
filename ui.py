@@ -13,6 +13,7 @@ from tkinter import ttk, simpledialog, messagebox
 from PIL import Image, ImageTk
 
 import glass
+from widgets import Equalizer, NeonSlider
 import storage
 import updater
 from player import Player
@@ -62,6 +63,8 @@ class App:
         self.current = None
         self.art_cache = {}
         self.seeking = False
+        self.saved = storage.load_saved()   # downloaded songs, play offline
+        self.downloading = set()
 
         self.glass_on = self.settings.get("glass", True)
         self._bd_small = glass.default_backdrop()
@@ -132,7 +135,7 @@ class App:
         s = ttk.Style(self.root)
         if s.theme_use() != "clam":
             s.theme_use("clam")
-        self._row = ROW
+        self._row, self._edge, self._card = ROW, EDGE if EDGE != PANEL else "#3a3a3a", CARD
         flat = dict(bordercolor=PANEL, lightcolor=PANEL, darkcolor=PANEL)
         s.configure(".", background=BG, foreground=FG, font=FONT, borderwidth=0,
                     focuscolor=PANEL)
@@ -145,6 +148,7 @@ class App:
         s.configure("Panel.TLabel", background=PANEL)
         s.configure("Card.TLabel", background=CARD)
         s.configure("Dim.TLabel", background=PANEL, foreground=DIM)
+        s.configure("Time.TLabel", background=PANEL, foreground=DIM, font=("Consolas", 10))
         s.configure("CardDim.TLabel", background=CARD, foreground=DIM)
         s.configure("CardAccent.TLabel", background=CARD, foreground=ACCENT,
                     font=("Segoe UI Semibold", 8))
@@ -243,6 +247,9 @@ class App:
                 t.tag_configure("odd", background=self._row)
         if hasattr(self, "status_lbl"):
             self.status_lbl.config(bg=self._panel)
+            self.seek.recolor(self._panel, self._edge)
+            self.vol.recolor(self._panel, self._edge)
+            self.eq.config(bg=self._card)
 
     def _build(self):
         r = self.root
@@ -263,7 +270,7 @@ class App:
         top.grid(row=0, column=0, columnspan=2, sticky="ew", padx=14, pady=(14, 0))
         try:
             img = Image.open(os.path.join(storage.RES, "assets", "logo-256.png"))
-            self._logo = ImageTk.PhotoImage(img.resize((28, 28), Image.LANCZOS))
+            self._logo = ImageTk.PhotoImage(img.resize((24, 24), Image.LANCZOS))
             ttk.Label(top, image=self._logo, style="Panel.TLabel").pack(side="left")
         except Exception:
             pass
@@ -271,7 +278,8 @@ class App:
         self.tabs = {}
         self.tab = "search"
         self._mix_req = None
-        for key, txt in (("search", "Search"), ("daily", "Daily Mix"), ("new", "New Finds")):
+        for key, txt in (("search", "Search"), ("daily", "Daily Mix"), ("new", "New Finds"),
+                         ("saved", "Saved")):
             b = ttk.Button(top, text=txt, style="Tab.TButton",
                            command=lambda k=key: self.show_tab(k))
             b.pack(side="left", padx=(0, 4))
@@ -292,7 +300,7 @@ class App:
                                      command=self.search)
         self.search_btn.grid(row=0, column=1, padx=(6, 0))
         self.res_head = ttk.Label(left, text="Results", style="Head.TLabel")
-        self.res_head.grid(row=1, column=0, columnspan=2, sticky="w", pady=(12, 4))
+        self.res_head.grid(row=1, column=0, sticky="w", pady=(12, 4))
         res_frame, self.res_tree = self._tree(left, ("title", "artist", "dur"))
         res_frame.grid(row=2, column=0, columnspan=2, sticky="nsew")
         self.res_tree.bind("<Double-1>", lambda e: self.play_result())
@@ -306,6 +314,10 @@ class App:
                 ("+ Playlist", "Small.TButton", self.add_to_playlist)]):
             ttk.Button(btns, text=txt, style=sty, width=len(txt) + 2,
                        command=cmd).pack(side="left", padx=(0 if i == 0 else 6, 0))
+        # Beside the heading so it never gets cut off on a narrow window.
+        self.dl_btn = ttk.Button(left, text="Download", style="Small.TButton",
+                                 width=10, command=self.download_selected)
+        self.dl_btn.grid(row=1, column=1, sticky="e", pady=(12, 4))
 
         # Right: now playing + queue
         right = ttk.Frame(r, style="Glass.TFrame", padding=10)
@@ -319,8 +331,11 @@ class App:
         self.blank_art = tk.PhotoImage(width=ART, height=ART)
         self.art_label = tk.Label(card, bg="#333333", image=self.blank_art, bd=0)
         self.art_label.grid(row=0, column=0, rowspan=3)
-        ttk.Label(card, text="NOW PLAYING", style="CardAccent.TLabel").grid(
-            row=0, column=1, sticky="sw", padx=12)
+        np_row = ttk.Frame(card, style="Card.TFrame")
+        np_row.grid(row=0, column=1, sticky="sw", padx=12)
+        ttk.Label(np_row, text="NOW PLAYING", style="CardAccent.TLabel").pack(side="left")
+        self.eq = Equalizer(np_row, ACCENT, CARD)
+        self.eq.pack(side="left", padx=(8, 0))
         self.np_title = ttk.Label(card, text="Nothing playing", style="Title.TLabel",
                                   wraplength=220)
         self.np_title.grid(row=1, column=1, sticky="w", padx=12, pady=(2, 0))
@@ -354,19 +369,23 @@ class App:
                                    command=self.toggle)
         self.play_btn.grid(row=0, column=1, padx=6)
         ttk.Button(bar, text="\u25b6|", width=3, command=self.next).grid(row=0, column=2)
-        self.pos_lbl = ttk.Label(bar, text="0:00", style="Dim.TLabel", width=6, anchor="e")
+        self.pos_lbl = ttk.Label(bar, text="0:00", style="Time.TLabel", width=6, anchor="e")
         self.pos_lbl.grid(row=0, column=3, padx=(12, 6))
         self.seek_var = tk.DoubleVar()
-        self.seek = ttk.Scale(bar, from_=0, to=100, variable=self.seek_var)
+        self.seek = NeonSlider(bar, self.seek_var, ACCENT, "#3a3a3a", PANEL,
+                               on_press=lambda: setattr(self, "seeking", True),
+                               on_release=self._seek_release)
         self.seek.grid(row=0, column=4, sticky="ew")
-        self.seek.bind("<ButtonPress-1>", lambda e: setattr(self, "seeking", True))
-        self.seek.bind("<ButtonRelease-1>", self._seek_release)
-        self.dur_lbl = ttk.Label(bar, text="0:00", style="Dim.TLabel", width=6)
+        self.dur_lbl = ttk.Label(bar, text="0:00", style="Time.TLabel", width=6)
         self.dur_lbl.grid(row=0, column=5, padx=(6, 12))
-        ttk.Label(bar, text="Vol", style="Dim.TLabel").grid(row=0, column=6)
+        ttk.Label(bar, text="VOL", style="Time.TLabel").grid(row=0, column=6)
         self.vol_var = tk.DoubleVar(value=self.settings["volume"])
-        ttk.Scale(bar, from_=0, to=100, length=110, variable=self.vol_var,
-                  command=lambda v: self.player.set_volume(float(v))).grid(row=0, column=7, padx=4)
+        self.vol = NeonSlider(bar, self.vol_var, ACCENT, "#3a3a3a", PANEL, length=110,
+                              command=lambda v: self.player.set_volume(v))
+        self.vol.grid(row=0, column=7, padx=4)
+        # thin neon line along the top of the player bar
+        self.neon = tk.Frame(bar, height=1, bg=ACCENT)
+        self.neon.place(x=0, y=0, relwidth=1)
 
         self.status_var = tk.StringVar(value="Ready")
         self.status_lbl = tk.Label(bar, textvariable=self.status_var, bg=PANEL, fg=DIM,
@@ -425,8 +444,9 @@ class App:
         self.results = tracks
         self.res_tree.delete(*self.res_tree.get_children())
         for i, t in enumerate(tracks):
+            mark = "\u2713 " if t["id"] in self.saved else ""
             self.res_tree.insert("", "end", iid=str(i), tags=("odd",) if i % 2 else (),
-                                 values=(t["title"], t["artist"], t["duration"]))
+                                 values=(mark + t["title"], t["artist"], t["duration"]))
         if tracks:
             self.res_tree.selection_set("0")
             self.res_tree.focus_set()
@@ -436,19 +456,22 @@ class App:
         self.tab = key
         for k, b in self.tabs.items():
             b.config(style="TabOn.TButton" if k == key else "Tab.TButton")
+        self.dl_btn.config(text="Delete" if key == "saved" else "Download")
 
     def show_tab(self, key):
         if key == "search":
             self._tab_on("search")
             self.search_entry.focus_set()
+        elif key == "saved":
+            self.show_saved()
         else:
             self.show_mix(key)
 
     def show_mix(self, kind):
         self._tab_on(kind)
         name = "Daily Mix" if kind == "daily" else "New Finds"
-        sub = ("made from what you play" if kind == "daily"
-               else "artists you haven't heard yet")
+        sub = ("from your plays" if kind == "daily"
+               else "artists new to you")
         self.res_head.config(text=f"{name}  \u00b7  {sub}")
         self.res_tree.delete(*self.res_tree.get_children())
         self.results = []           # so Play all never plays the old list
@@ -474,6 +497,64 @@ class App:
     def _selected_result(self):
         sel = self.res_tree.selection()
         return self.results[int(sel[0])] if sel else None
+
+    # ---------- downloads ----------
+    def show_saved(self):
+        self._tab_on("saved")
+        self.res_head.config(text="Saved  \u00b7  plays without internet")
+        tracks = [v["track"] for v in self.saved.values()]
+        self._show_results(tracks)
+        self.status(f"{len(tracks)} saved songs in {storage.music_dir()}" if tracks
+                    else "Nothing saved yet. Pick a song and press Download")
+
+    def download_selected(self):
+        t = self._selected_result()
+        if not t:
+            return
+        if self.tab == "saved":
+            return self.delete_saved(t)
+        tid = t["id"]
+        if tid in self.saved:
+            return self.status(f"Already saved: {t['title']}")
+        if tid in self.downloading:
+            return self.status(f"Already downloading: {t['title']}")
+        self.downloading.add(tid)
+        self.status(f"Downloading {t['title']}\u2026")
+        last = [0]
+
+        def progress(p):  # called on the worker thread
+            pct = int(p * 100)
+            if pct >= last[0] + 10:
+                last[0] = pct
+                self.events.put((self.status, (f"Downloading {t['title']}  {pct}%",)))
+
+        def done(path):
+            self.downloading.discard(tid)
+            self.saved[tid] = {"track": dict(t), "file": path}
+            storage.save_saved(self.saved)
+            self.status(f"Saved: {t['title']}")
+            if self.tab in ("search", "daily", "new"):
+                self._show_results(self.results)  # show the tick
+
+        def fail(e):
+            self.downloading.discard(tid)
+            self._error(e)
+        self.run_bg(self.ytm.download, (tid, storage.music_dir(), progress),
+                    done=done, fail=fail)
+
+    def delete_saved(self, t):
+        if not messagebox.askyesno("Delete download",
+                                   f"Delete {t['title']} from this PC?", parent=self.root):
+            return
+        hit = self.saved.pop(t["id"], None)
+        if hit:
+            try:
+                os.remove(hit["file"])
+            except OSError:
+                pass
+            storage.save_saved(self.saved)
+        self.show_saved()
+        self.status(f"Deleted: {t['title']}")
 
     # ---------- queue ----------
     def _refresh_queue(self):
@@ -551,6 +632,13 @@ class App:
         self.status(f"Loading {t['title']}\u2026")
         self._load_art(t)
         tid = t["id"]
+        local = self.saved.get(tid)
+        if local and os.path.isfile(local["file"]):  # downloaded: no internet needed
+            self._retried = True
+            self.player.play(local["file"])
+            self.status(f"Playing {t['title']}  (saved)")
+            self.root.after(5000, lambda: self._prefetch_next(tid))
+            return
 
         def done(hit):
             if self.current and self.current["id"] == tid:
@@ -585,7 +673,8 @@ class App:
         if not self.current or self.current["id"] != tid:
             return
         nxt = self.index + 1
-        if nxt < len(self.queue) and not self.ytm.has_stream(self.queue[nxt]["id"]):
+        if (nxt < len(self.queue) and self.queue[nxt]["id"] not in self.saved
+                and not self.ytm.has_stream(self.queue[nxt]["id"])):
             self.run_bg(self.ytm.stream_url, (self.queue[nxt]["id"],), fail=lambda e: None)
 
     # ---------- updates ----------
@@ -676,7 +765,7 @@ class App:
         else:
             self.play_index(self.index - 1)
 
-    def _seek_release(self, e):
+    def _seek_release(self, e=None):
         dur = self.player.duration()
         if dur:
             self.player.seek(self.seek_var.get() / 100 * dur)
@@ -686,6 +775,7 @@ class App:
         # Two updates a second keeps CPU near zero.
         try:
             pos, dur = self.player.position(), self.player.duration()
+            self.eq.step(bool(self.current) and bool(pos) and not self.player.paused)
             p, d = fmt(pos), fmt(dur)
             if p != self.pos_lbl.cget("text"):  # skip redraws when nothing changed
                 self.pos_lbl.config(text=p)

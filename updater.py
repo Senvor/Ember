@@ -1,7 +1,8 @@
-"""Checks GitHub for a newer Ember and swaps in the new Ember.exe.
+"""Checks GitHub for a newer Ember and installs it.
 
-Only the single-file Ember.exe can replace itself. The folder build and
-running from source just open the Releases page instead.
+The installed Ember downloads the new Ember-Setup-x64.exe, runs it silently
+and starts again. The portable zip and running from source just open the
+Releases page instead.
 """
 import json
 import os
@@ -25,7 +26,7 @@ def _ver(tag):
 
 
 def check(timeout=8):
-    """Returns (tag, exe_url) if a newer release exists, else None."""
+    """Returns (tag, setup_url) if a newer release exists, else None."""
     req = urllib.request.Request(API, headers={"User-Agent": f"Ember/{VERSION}",
                                                "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -33,24 +34,23 @@ def check(timeout=8):
     tag = rel.get("tag_name", "")
     if _ver(tag) <= _ver(VERSION):
         return None
-    exe = next((a["browser_download_url"] for a in rel.get("assets", [])
-                if a.get("name", "").lower() == "ember.exe"), None)
-    return tag, exe
+    setup = next((a["browser_download_url"] for a in rel.get("assets", [])
+                  if a.get("name", "").lower().startswith("ember-setup")
+                  and a["name"].lower().endswith(".exe")), None)
+    return tag, setup
 
 
 def can_self_update():
-    """True when running as the one-file Ember.exe on Windows."""
+    """True when this Ember was put on the PC by the installer."""
     if os.name != "nt" or not getattr(sys, "frozen", False):
         return False
     exe_dir = os.path.dirname(os.path.abspath(sys.executable))
-    onefile = os.path.abspath(getattr(sys, "_MEIPASS", exe_dir)) != exe_dir
-    return onefile and os.access(exe_dir, os.W_OK)
+    return os.path.isfile(os.path.join(exe_dir, "unins000.exe"))
 
 
 def download(url, progress=None):
-    """Downloads the new exe next to the current one. Returns its path."""
-    exe = os.path.abspath(sys.executable)
-    new = exe + ".new"
+    """Downloads the new installer to the temp folder. Returns its path."""
+    new = os.path.join(tempfile.gettempdir(), "Ember-Setup-update.exe")
     req = urllib.request.Request(url, headers={"User-Agent": f"Ember/{VERSION}"})
     with urllib.request.urlopen(req, timeout=30) as r, open(new, "wb") as f:
         total = int(r.headers.get("Content-Length") or 0)
@@ -69,20 +69,16 @@ def download(url, progress=None):
     return new
 
 
-def install(new):
-    """Once Ember closes, a tiny script moves the new exe in and starts it."""
+def install(setup):
+    """Once Ember closes, run the installer silently, then start Ember again."""
     exe = os.path.abspath(sys.executable)
     bat = os.path.join(tempfile.gettempdir(), "ember_update.bat")
     with open(bat, "w") as f:
         f.write(
             "@echo off\r\n"
-            "set n=0\r\n"
-            ":wait\r\n"
-            "timeout /t 1 /nobreak >nul\r\n"
-            f'move /y "{new}" "{exe}" >nul 2>&1 && goto start\r\n'
-            "set /a n+=1\r\n"
-            "if %n% lss 30 goto wait\r\n"
-            ":start\r\n"
+            "timeout /t 2 /nobreak >nul\r\n"
+            f'start "" /wait "{setup}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-\r\n'
+            f'del "{setup}" >nul 2>&1\r\n'
             f'start "" "{exe}"\r\n'
             'del "%~f0"\r\n')
     subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000 | 0x00000008,

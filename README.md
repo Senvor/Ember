@@ -29,14 +29,16 @@ Ember is a small music player made in Python. The YouTube Music website is way t
 - **New Finds** - artists similar to your taste that you haven't listened to yet
 - **Learns your taste** - a song counts as liked once you play past 30 seconds, and skips in the first 15 seconds count against it. Old plays slowly fade, so the mixes follow what you're into now. Everything stays on your PC in `history.json`
 - **Auto play** - when the queue runs out, it pulls related songs from YouTube Music
+- **Download and save** - press Download on any song to keep it. The Saved tab lists your downloads, and saved songs play from disk with no internet. The audio is saved as YouTube sends it, so nothing is re-encoded
 - **Playlists** - save the queue as a playlist and load it later (saved as JSON)
 - **Album art** - small cached thumbnails
 - **Remembers stuff** - volume, last queue and window size are saved between launches
 - **Glass look** - the current song's cover is blurred behind frosted panels that take on its colour. The blur runs on a tiny image, so it stays light on old PCs, and the Glass button turns it off
 - **Dark theme** - with a fire orange accent
 - **Faster starts** - the next song's link is fetched while the current one plays, so skipping is quick
-- **Updates itself** - Ember checks for a new release on launch and shows an Update button. One click downloads the new `Ember.exe` and restarts
+- **Updates itself** - Ember checks for a new release on launch and shows an Update button. One click downloads the new installer, updates quietly and restarts
 - **Never freezes** - all network work runs in the background
+- **Keeps your data in AppData** - settings, playlists and history go in `%APPDATA%\Ember`, and downloaded songs go in `%LOCALAPPDATA%\Ember\Songs`, so updating Ember never touches them. On macOS that's `~/Library/Application Support/Ember`, and on Linux it's `~/.local/share/Ember`. Files from older versions move over on first launch
 
 ## Controls
 
@@ -63,9 +65,9 @@ Ember is made for old hardware like this:
 
 ### Download
 
-Grab `Ember.exe` from the [Releases](https://github.com/Senvor/Ember/releases) page and run it. Windows 10 or 11, 64-bit.
+Grab `Ember-Setup-x64.exe` from the [Releases](https://github.com/Senvor/Ember/releases) page and run it. It installs for just you, so no admin password is needed, and it adds Ember to the Start menu. Windows 10 or 11, 64-bit.
 
-The single exe unpacks itself every time it starts, so it opens a bit slower. On a really old PC, grab `Ember-windows-x64.zip` instead, extract it and run `Ember.exe` from inside the folder.
+If the installer won't run on your PC, grab `Ember-portable-x64.zip` instead, extract it anywhere and run `Ember.exe` from inside the folder. The portable version doesn't update itself, so download new versions from Releases.
 
 ### Running from source
 
@@ -102,7 +104,7 @@ The app ends up in `dist/Ember`. GitHub Actions does the same thing on every pus
 
 | Problem | Fix |
 |---|---|
-| "YouTube blocked the stream" or songs stop playing | YouTube changes things a lot. From source, run `update.bat` to update yt-dlp. On the exe, download the newest build. |
+| "YouTube blocked the stream" or songs stop playing | YouTube changes things a lot. From source, run `update.bat` to update yt-dlp. On the installed app, press Update when it shows up. |
 | Ember won't start from source (libmpv error) | `libmpv-2.dll` has to be next to `main.py`. Use the plain `x86_64` build, not `v3` |
 | Auto play stops | Related songs couldn't load. Pick another song and it starts again |
 
@@ -127,6 +129,7 @@ Ember/
 ├── storage.py           # settings and playlists (JSON)
 ├── glass.py             # blurred backdrop and glass panel colours
 ├── updater.py           # checks GitHub Releases and installs updates
+├── installer/ember.iss  # Inno Setup script for Ember-Setup-x64.exe
 ├── version.py           # app version
 ├── assets/              # logo and app icon
 ├── run.bat              # runs Ember without a console window

@@ -7,3 +7,6 @@ libmpv-2.dll
 build/
 dist/
 *.spec
+history.json
+saved.json
+out/

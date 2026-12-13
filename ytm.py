@@ -138,3 +138,33 @@ class YTM:
             hit = (info["url"], info.get("http_headers") or {})
             self._stream_cache[video_id] = (hit, time.time() + _STREAM_TTL)
             return hit
+
+    def download(self, video_id, folder, progress=None):
+        """Save a song's audio to folder and return the file path.
+
+        Takes the audio exactly as YouTube sends it (m4a or webm), so no
+        ffmpeg is needed and nothing is re-encoded.
+        """
+        def hook(d):
+            if progress and d.get("status") == "downloading":
+                total = d.get("total_bytes") or d.get("total_bytes_estimate")
+                if total:
+                    progress(d.get("downloaded_bytes", 0) / total)
+        opts = {
+            "format": "bestaudio[ext=m4a]/bestaudio[acodec=opus]/bestaudio",
+            "quiet": True,
+            "no_warnings": True,
+            "noplaylist": True,
+            "outtmpl": os.path.join(folder, "%(title).80B [%(id)s].%(ext)s"),
+            "windowsfilenames": True,
+            "progress_hooks": [hook],
+            "js_runtimes": _js_runtimes(),
+        }
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(
+                f"https://music.youtube.com/watch?v={video_id}", download=True)
+            path = info.get("requested_downloads", [{}])[0].get("filepath") \
+                or ydl.prepare_filename(info)
+        if not os.path.isfile(path):
+            raise RuntimeError("Download finished but the file is missing")
+        return path

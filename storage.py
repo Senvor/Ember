@@ -1,13 +1,54 @@
-"""Settings and playlists saved as small JSON files next to the app."""
+"""Settings, playlists, history and downloads, kept in the OS app data folder."""
 import json
 import os
+import shutil
 import sys
 
-BASE = os.path.dirname(os.path.abspath(sys.argv[0]))  # where settings are saved
+BASE = os.path.dirname(os.path.abspath(sys.argv[0]))  # where the app lives
 RES = getattr(sys, "_MEIPASS", BASE)  # bundled files (assets) in the built exe
-SETTINGS = os.path.join(BASE, "settings.json")
-PLAYLISTS = os.path.join(BASE, "playlists.json")
-HISTORY = os.path.join(BASE, "history.json")
+
+
+def _data_dir():
+    """Where Ember keeps your stuff, the normal place for each OS.
+
+    Windows: %APPDATA%\\Ember   macOS: ~/Library/Application Support/Ember
+    Linux: ~/.local/share/Ember   (EMBER_DATA overrides, used by the tests)
+    """
+    if os.environ.get("EMBER_DATA"):
+        return os.environ["EMBER_DATA"]
+    home = os.path.expanduser("~")
+    if sys.platform == "win32":
+        root = os.environ.get("APPDATA") or os.path.join(home, "AppData", "Roaming")
+    elif sys.platform == "darwin":
+        root = os.path.join(home, "Library", "Application Support")
+    else:
+        root = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
+    return os.path.join(root, "Ember")
+
+
+def _songs_dir():
+    # Songs are big, so on Windows they go in Local (it doesn't roam).
+    if sys.platform == "win32" and os.environ.get("LOCALAPPDATA") \
+            and not os.environ.get("EMBER_DATA"):
+        return os.path.join(os.environ["LOCALAPPDATA"], "Ember", "Songs")
+    return os.path.join(DATA, "Songs")
+
+
+DATA = _data_dir()
+os.makedirs(DATA, exist_ok=True)
+SETTINGS = os.path.join(DATA, "settings.json")
+PLAYLISTS = os.path.join(DATA, "playlists.json")
+HISTORY = os.path.join(DATA, "history.json")
+SAVED = os.path.join(DATA, "saved.json")  # downloaded songs: id -> track + file
+
+# Older versions saved these next to Ember.exe. Move them over once.
+for _p in (SETTINGS, PLAYLISTS, HISTORY):
+    _old = os.path.join(BASE, os.path.basename(_p))
+    if _old != _p and os.path.isfile(_old) and not os.path.isfile(_p):
+        try:
+            shutil.move(_old, _p)
+        except OSError:
+            pass
 
 
 def _load(path, default):
@@ -51,3 +92,20 @@ def load_history():
 
 def save_history(h):
     _save(HISTORY, h)
+
+
+def music_dir():
+    """Downloaded songs live in the app data folder (see _songs_dir)."""
+    d = _songs_dir()
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def load_saved():
+    saved = _load(SAVED, {})
+    # Forget songs whose file was deleted or moved outside the app.
+    return {k: v for k, v in saved.items() if os.path.isfile(v.get("file", ""))}
+
+
+def save_saved(s):
+    _save(SAVED, s)
