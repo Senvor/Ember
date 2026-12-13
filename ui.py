@@ -155,9 +155,9 @@ class App:
                     font=fonts.mono(8))
         s.configure("Title.TLabel", background=CARD, font=fonts.semi(14))
         s.configure("Head.TLabel", background=PANEL, foreground=FG,
-                    font=fonts.semi(12))
+                    font=fonts.display(12))
         s.configure("Logo.TLabel", background=PANEL, foreground=FG,
-                    font=fonts.semi(14))
+                    font=fonts.display(16))
         s.configure("TButton", background=CARD, foreground=FG, padding=(10, 5),
                     relief="flat", bordercolor=CARD, lightcolor=CARD, darkcolor=CARD)
         s.map("TButton", background=[("active", SEL)],

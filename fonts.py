@@ -1,4 +1,5 @@
-"""Bundled pixel fonts: Pixelify Sans for the interface, VT323 for numbers.
+"""Bundled pixel fonts: Pixelify Sans for the interface, VT323 for numbers,
+Press Start 2P for the logo and headings.
 
 Both are under the SIL Open Font License (see assets/fonts). On Windows they
 are loaded privately for Ember only, so nothing gets installed on the PC.
@@ -16,6 +17,7 @@ UI, UI_SEMI = "Segoe UI", "Segoe UI Semibold"
 _SEMI_BOLD = False  # no separate SemiBold family: ask for bold of the UI font
 _MONO_UP = 0
 MONO, MONO_BOLD = "Consolas", "Consolas"
+DISPLAY = None  # Press Start 2P for the logo and headings
 
 
 def _files():
@@ -44,7 +46,7 @@ def _register():
 
 def load(root):
     """Call once after tk.Tk() exists. Sets UI, UI_SEMI, MONO, MONO_BOLD."""
-    global UI, UI_SEMI, MONO, MONO_BOLD, _SEMI_BOLD, _MONO_UP
+    global UI, UI_SEMI, MONO, MONO_BOLD, _SEMI_BOLD, _MONO_UP, DISPLAY
     try:
         _register()
     except Exception:
@@ -60,6 +62,8 @@ def load(root):
     if "VT323" in have:
         MONO = MONO_BOLD = "VT323"
         _MONO_UP = 4  # VT323 draws small, so ask for a bigger size
+    if "Press Start 2P" in have:
+        DISPLAY = "Press Start 2P"
 
 
 def semi(size):
@@ -70,3 +74,8 @@ def semi(size):
 def mono(size):
     """Font tuple for times and small tags."""
     return (MONO, size + _MONO_UP)
+
+
+def display(size):
+    """Font tuple for the logo and headings (wide, so it is drawn smaller)."""
+    return (DISPLAY, max(6, size - 4)) if DISPLAY else semi(size)

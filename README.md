@@ -35,7 +35,7 @@ Ember is a small music player made in Python. The YouTube Music website is way t
 - **Remembers stuff** - volume, last queue and window size are saved between launches
 - **Glass look** - the current song's cover is blurred behind frosted panels that take on its colour. The blur runs on a tiny image, so it stays light on old PCs, and the Glass button turns it off
 - **Dark theme** - with a fire orange accent
-- **Pixel fonts** - Pixelify Sans for the interface and VT323 for times, bundled and loaded just for Ember, so nothing gets installed on your PC
+- **Pixel fonts** - Pixelify Sans for the interface, VT323 for times and Press Start 2P for the logo and headings, bundled and loaded just for Ember, so nothing gets installed on your PC
 - **Faster starts** - the next song's link is fetched while the current one plays, so skipping is quick
 - **Updates itself** - Ember checks for a new release on launch and shows an Update button. One click downloads the new installer, updates quietly and restarts
 - **Never freezes** - all network work runs in the background
@@ -148,7 +148,7 @@ Ember wouldn't exist without these projects:
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) - audio stream URLs
 - [mpv](https://mpv.io/) and [python-mpv](https://github.com/jaseg/python-mpv) - playback
 - [mpv-winbuild](https://github.com/zhongfly/mpv-winbuild) - Windows builds of libmpv
-- [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans) and VT323 by Peter Hull - pixel fonts, under the SIL Open Font License (in `assets/fonts`)
+- [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans), VT323 by Peter Hull and Press Start 2P by CodeMan38 - pixel fonts, under the SIL Open Font License (in `assets/fonts`)
 
 ## License
 
