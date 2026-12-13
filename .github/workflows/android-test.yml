@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [android-dev]
+    paths: ["android/**"]
 
 permissions:
   contents: write

@@ -100,7 +100,10 @@ fun HomeScreen(
             }
         }
         update?.let { u ->
-            item { UpdateBanner(u) { onUpdate(u) } }
+            item {
+                val step by vm.updateStep.collectAsStateWithLifecycle()
+                UpdateBanner(u, step) { vm.installUpdate() }
+            }
         }
         item { DailyMixCard(home.daily, onPlay = { vm.playAll(home.daily.tracks) },
             onShuffle = { vm.playAll(home.daily.tracks, start = 0, shuffle = true) },
@@ -131,7 +134,7 @@ private fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_
 }
 
 @Composable
-private fun UpdateBanner(u: Updater.Update, onClick: () -> Unit) {
+private fun UpdateBanner(u: Updater.Update, step: EmberViewModel.UpdateStep, onClick: () -> Unit) {
     Surface(
         color = Accent.copy(alpha = 0.12f), shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
@@ -140,8 +143,21 @@ private fun UpdateBanner(u: Updater.Update, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.SystemUpdate, null, tint = Accent)
             Spacer(Modifier.width(10.dp))
-            Text("Ember ${u.tag} is out", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            TextButton(onClick = onClick) { Text("Update") }
+            Column(Modifier.weight(1f)) {
+                Text("Ember ${u.tag} is out", style = MaterialTheme.typography.titleSmall)
+                when (step) {
+                    is EmberViewModel.UpdateStep.Downloading -> {
+                        Text("Downloading ${(step.progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = Dim)
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { step.progress }, color = Accent,
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, end = 8.dp))
+                    }
+                    is EmberViewModel.UpdateStep.Failed ->
+                        Text(step.why, style = MaterialTheme.typography.bodySmall, color = Dim)
+                    else -> Text("Tap Update to install it.", style = MaterialTheme.typography.bodySmall, color = Dim)
+                }
+            }
+            TextButton(onClick = onClick, enabled = step !is EmberViewModel.UpdateStep.Downloading) { Text("Update") }
         }
     }
 }

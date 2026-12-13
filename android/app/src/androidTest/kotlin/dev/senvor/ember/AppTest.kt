@@ -126,6 +126,10 @@ class AppTest {
         runCatching {
             rule.onNode(androidx.compose.ui.test.hasContentDescription("Settings")).performClick()
             shot("08-settings")
+            rule.onNodeWithText("Check").performClick()
+            waitFor(20_000) { rule.onAllNodes(hasText("Checking…")).fetchSemanticsNodes().isEmpty() }
+            shot("09-update-check")
+            log("update check: ${if (rule.onAllNodes(hasText("latest version", substring = true)).fetchSemanticsNodes().isNotEmpty()) "up to date" else "update offered or failed"}")
         }
         log("done")
     }

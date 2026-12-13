@@ -83,6 +83,45 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
     private val _update = MutableStateFlow<Updater.Update?>(null)
     val update = _update.asStateFlow()
 
+    /** Where the in-app update is: idle, checking, up to date, downloading (0..1), failed. */
+    sealed interface UpdateStep {
+        data object Idle : UpdateStep
+        data object Checking : UpdateStep
+        data object UpToDate : UpdateStep
+        data class Downloading(val progress: Float) : UpdateStep
+        data class Failed(val why: String) : UpdateStep
+    }
+    private val _updateStep = MutableStateFlow<UpdateStep>(UpdateStep.Idle)
+    val updateStep = _updateStep.asStateFlow()
+
+    fun checkForUpdates() {
+        if (_updateStep.value is UpdateStep.Checking || _updateStep.value is UpdateStep.Downloading) return
+        viewModelScope.launch {
+            _updateStep.value = UpdateStep.Checking
+            val u = Updater.check()
+            _update.value = u
+            _updateStep.value = if (u == null) UpdateStep.UpToDate else UpdateStep.Idle
+        }
+    }
+
+    /** Downloads the new APK and hands it to Android's installer. */
+    fun installUpdate() {
+        val u = _update.value ?: return
+        val ctx = getApplication<Application>()
+        if (_updateStep.value is UpdateStep.Downloading) return
+        if (!Updater.canInstall(ctx)) {
+            _toasts.tryEmit("Allow Ember to install updates, then tap Update again.")
+            Updater.openInstallPermission(ctx)
+            return
+        }
+        viewModelScope.launch {
+            _updateStep.value = UpdateStep.Downloading(0f)
+            runCatching { Updater.download(ctx, u) { p -> _updateStep.value = UpdateStep.Downloading(p) } }
+                .onSuccess { apk -> _updateStep.value = UpdateStep.Idle; Updater.install(ctx, apk) }
+                .onFailure { _updateStep.value = UpdateStep.Failed("Couldn't download the update. Try again.") }
+        }
+    }
+
     /** Sleep timer: wall-clock end time, -1 for end of song, 0 for off. */
     private val _sleep = MutableStateFlow(0L)
     val sleep = _sleep.asStateFlow()

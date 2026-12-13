@@ -15,6 +15,9 @@ import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.DataSaverOn
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +55,7 @@ fun SettingsSheet(vm: EmberViewModel, onDismiss: () -> Unit, openUrl: (String) -
                 "When the queue runs out, keep going with related songs.", s.autoplay, vm::setAutoplay)
             Toggle(Icons.Rounded.BlurOn, "Glass",
                 "Blur the cover behind Now Playing.", s.glass, vm::setGlass)
+            UpdateRow(vm)
             Row(
                 Modifier.fillMaxWidth().clickable { openUrl("https://github.com/Senvor/Ember/issues/new/choose") }
                     .padding(horizontal = 24.dp, vertical = 14.dp),
@@ -93,5 +97,40 @@ private fun Toggle(icon: ImageVector, title: String, body: String, on: Boolean, 
         Spacer(Modifier.width(12.dp))
         Switch(on, set, colors = SwitchDefaults.colors(
             checkedThumbColor = Color.Black, checkedTrackColor = Accent))
+    }
+}
+
+@UnstableApi
+@Composable
+private fun UpdateRow(vm: EmberViewModel) {
+    val update by vm.update.collectAsStateWithLifecycle()
+    val step by vm.updateStep.collectAsStateWithLifecycle()
+    val u = update
+    Row(
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Rounded.SystemUpdate, null, tint = if (u != null) Accent else Dim)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(if (u != null) "Ember ${u.tag} is ready" else "Updates", style = MaterialTheme.typography.titleSmall)
+            val line = when (val st = step) {
+                is EmberViewModel.UpdateStep.Checking -> "Checking…"
+                is EmberViewModel.UpdateStep.Downloading -> "Downloading ${(st.progress * 100).toInt()}%"
+                is EmberViewModel.UpdateStep.Failed -> st.why
+                is EmberViewModel.UpdateStep.UpToDate -> "You're on the latest version (${BuildConfig.VERSION_NAME})."
+                else -> "You have ${BuildConfig.VERSION_NAME}."
+            }
+            Text(line, style = MaterialTheme.typography.bodySmall, color = Dim)
+            (step as? EmberViewModel.UpdateStep.Downloading)?.let {
+                LinearProgressIndicator(progress = { it.progress }, color = Accent,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        if (u != null) TextButton(onClick = vm::installUpdate,
+            enabled = step !is EmberViewModel.UpdateStep.Downloading) { Text("Update") }
+        else TextButton(onClick = vm::checkForUpdates,
+            enabled = step !is EmberViewModel.UpdateStep.Checking) { Text("Check") }
     }
 }
