@@ -146,9 +146,47 @@ jobs:
           name: Ember-macos-arm64
           path: out/Ember-macos-arm64.zip
 
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unlock the signing key
+        env:
+          EMBER_KEY_PASSWORD: ${{ secrets.EMBER_KEY_PASSWORD }}
+        run: |
+          if [ -z "$EMBER_KEY_PASSWORD" ]; then echo "No EMBER_KEY_PASSWORD secret: the APK will be unsigned"; exit 0; fi
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in ember-release.jks.enc -out ember-release.jks -pass env:EMBER_KEY_PASSWORD
+          {
+            echo "EMBER_KEYSTORE=ember-release.jks"
+            echo "EMBER_KEYSTORE_PASSWORD=$EMBER_KEY_PASSWORD"
+            echo "EMBER_KEY_ALIAS=ember"
+            echo "EMBER_KEY_PASSWORD=$EMBER_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          mkdir -p ../out
+          cp app/build/outputs/apk/release/*.apk ../out/Ember-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ember-android
+          path: out/Ember-android.apk
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, linux, macos]
+    needs: [windows, linux, macos, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -162,3 +200,4 @@ jobs:
             out/Ember-portable-x64.zip
             out/Ember-linux-x64.tar.gz
             out/Ember-macos-arm64.zip
+            out/Ember-android.apk
