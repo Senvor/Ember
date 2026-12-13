@@ -1,38 +1,101 @@
-<p align="center"><img src="assets/logo-256.png" width="128" alt="Ember logo"></p>
+<div align="center">
 
-<h1 align="center">Ember</h1>
+<img src="assets/logo-256.png" alt="Ember logo" width="128" />
 
-A lightweight YouTube Music player for old PCs (made for a Celeron dual core with 4 GB DDR2).
-Python + Tkinter + mpv. No Electron, no browser. Uses around 60-120 MB of RAM while playing.
+# Ember
 
-## Setup on Windows 10
+**A lightweight YouTube Music player for old PCs.**
 
-1. **Python**: install Python 3.12 from python.org.
-   - 32-bit Windows: get the "Windows installer (32-bit)".
-   - 64-bit Windows: get the "Windows installer (64-bit)".
-   - Tick **"Add python.exe to PATH"** during install.
-2. **Packages**: open Command Prompt in this folder and run
-   `python -m pip install -r requirements.txt`
-3. **mpv**: download libmpv from https://sourceforge.net/projects/mpv-player-windows/files/libmpv/
-   - 64-bit: `mpv-dev-x86_64-...7z`. 32-bit: `mpv-dev-i686-...7z`.
-     (Use the plain x86_64 build, not "v3", since an old Celeron doesn't support it.)
-   - Extract it and copy **libmpv-2.dll** into this folder, next to main.py.
-4. **Run**: double-click `run.bat`, or use `python main.py`.
+A desktop music player that streams from YouTube Music without needing a browser, so it runs smoothly even on a Celeron dual core with 4 GB of DDR2.
 
-On Linux, install mpv with `sudo apt install libmpv2 python3-tk`, then run step 2 and `python3 main.py`.
+</div>
 
-## Shortcuts
-- Space: play/pause
-- Ctrl + Right / Left: next / previous
-- Ctrl + F: search
-- Enter or double-click: play
+---
 
-## If songs stop playing
-YouTube changes things often. Run `update.bat` (it updates yt-dlp), then reopen the app.
+> **Status: in progress.** The core player works: search, play, queue, playlists and auto play. Still testing it on real old hardware.
 
-## Make a single .exe
+## What is it?
+
+Ember is a small music player made in Python. The YouTube Music website is way too heavy for a low-end PC, so Ember skips the browser completely. It searches YouTube Music, grabs just the audio stream, and plays it with mpv. It uses about 60-120 MB of RAM while playing.
+
+## Features
+
+- **Search YouTube Music** - songs with title, artist and length
+- **Audio only streaming** - no video is ever downloaded, so it's light on CPU and data
+- **Queue** - add, remove, reorder and clear songs
+- **Auto play** - when the queue runs out, it pulls related songs from YouTube Music
+- **Playlists** - save the queue as a playlist and load it later (saved as JSON)
+- **Album art** - small cached thumbnails
+- **Remembers stuff** - volume, last queue and window size are saved between launches
+- **Dark theme** - with a fire orange accent
+- **Never freezes** - all network work runs in the background
+
+## Controls
+
+| Key | Action |
+|---|---|
+| **Space** | Play / pause |
+| **Ctrl + Right** | Next song |
+| **Ctrl + Left** | Previous song |
+| **Ctrl + F** | Jump to search |
+| **Enter / double click** | Play the selected song |
+
+## Getting Started
+
+### Download
+
+Grab `Ember-windows-x64.zip` from the [Releases](https://github.com/Senvor/Ember/releases) page, extract it and run `Ember.exe`. Windows 10 or 11, 64-bit.
+
+### Running from source
+
+#### Dependencies
+
+- [Python](https://www.python.org/) 3.12 (tick **"Add python.exe to PATH"** when installing)
+- libmpv (`libmpv-2.dll`) from [mpv-winbuild](https://github.com/zhongfly/mpv-winbuild/releases). Use the plain `mpv-dev-x86_64` build, not `v3`, since old CPUs don't support it
+
+#### Running it
+
 ```
-python -m pip install pyinstaller
-pyinstaller --noconsole --onefile --name Ember --icon assets/logo.ico --add-binary "libmpv-2.dll;." --add-data "assets;assets" main.py
+git clone https://github.com/Senvor/Ember.git
+cd Ember
+pip install -r requirements.txt
 ```
-Copy `libmpv-2.dll` next to `dist\Ember.exe` too. Settings and playlists save next to the exe.
+
+1. Put `libmpv-2.dll` in the Ember folder, next to `main.py`
+2. Double click `run.bat`, or run `python main.py`
+
+On Linux, install `libmpv2` and `python3-tk`, then `python3 main.py`.
+
+### If songs stop playing
+
+YouTube changes things a lot. Run `update.bat` to update yt-dlp, then reopen Ember.
+
+## Tech Stack
+
+- **Python** - the whole app
+- **Tkinter (ttk)** - the UI, light and built into Python
+- **ytmusicapi** - search, song info and related songs
+- **yt-dlp** - gets the audio stream URL
+- **mpv (libmpv)** - plays the audio
+- **Pillow** - album art thumbnails
+- **PyInstaller + GitHub Actions** - builds the Windows release
+
+## Project Structure
+
+```
+Ember/
+├── main.py              # starts the app
+├── ui.py                # Tkinter UI: search, queue, now playing, player bar
+├── player.py            # audio playback with mpv
+├── ytm.py               # YouTube Music search, related songs, stream URLs
+├── storage.py           # settings and playlists (JSON)
+├── assets/              # logo and app icon
+├── run.bat              # runs Ember without a console window
+├── update.bat           # updates yt-dlp
+├── requirements.txt     # Python packages
+└── .github/workflows/   # Windows build
+```
+
+## License
+
+This project is licensed under the [MIT License](LICENSE). You're free to use, modify, and share it, as long as the original copyright notice is kept.
