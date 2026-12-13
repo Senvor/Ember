@@ -73,7 +73,7 @@ Ember is made for old hardware like this:
 
 ### Download
 
-Grab `Ember-Setup-x64.exe` from the [Releases](https://github.com/Senvor/Ember/releases) page and run it. It installs for just you, so no admin password is needed, and it adds Ember to the Start menu. Windows 10 or 11, 64-bit.
+Download Ember from **[ember.senvor.dev](https://ember.senvor.dev)**, or grab `Ember-Setup-x64.exe` from the [Releases](https://github.com/Senvor/Ember/releases) page and run it. It installs for just you, so no admin password is needed, and it adds Ember to the Start menu. Windows 10 or 11, 64-bit.
 
 Ember isn't code-signed yet, so Windows may show a blue "Windows protected your PC" box. Click **More info**, then **Run anyway**.
 
