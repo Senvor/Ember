@@ -113,13 +113,13 @@ class YTM:
                    (a.get("related") or {}).get("results", []) if r.get("browseId")]
         return songs, related
 
-    def trending_artists(self, country="IN"):
+    def trending_artists(self, country="GB"):
         with self._lock:
             charts = self.api.get_charts(country)
         arts = charts.get("artists") or []
         if isinstance(arts, dict):
             arts = arts.get("items", [])
-        return [a["browseId"] for a in arts if a.get("browseId")]
+        return [a["browseId"] for a in arts if (a.get("browseId") or "").startswith("UC")]
 
     def has_stream(self, video_id):
         hit = self._stream_cache.get(video_id)

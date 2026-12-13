@@ -76,6 +76,8 @@ class Taste:
         m = self.h["mixes"].get(name)
         if not m or m.get("date") != _today() or not m.get("tracks"):
             return None
+        if m.get("starter") and m.get("region") != "GB":
+            return None  # older starter mix from the India charts
         if m.get("starter") and self.has_history():
             return None  # you've played stuff since, make a real one
         return m["tracks"]
@@ -83,7 +85,7 @@ class Taste:
     def _store(self, name, tracks):
         if tracks:  # don't cache an empty mix (e.g. no internet)
             self.h["mixes"][name] = {"date": _today(), "tracks": tracks,
-                                     "starter": not self.has_history()}
+                                     "starter": not self.has_history(), "region": "GB"}
             self._save()
         return tracks
 
@@ -152,10 +154,10 @@ class Taste:
         return self._store("new", self._dedupe(pool)[:size])
 
     def _trending(self, rnd, size):
-        """No history yet: start from what's popular in India."""
+        """No history yet: start from what's popular worldwide in English (UK charts; the US chart lists albums, not artists)."""
         pool = []
         try:
-            ids = self.ytm.trending_artists("IN")[:8]
+            ids = self.ytm.trending_artists("GB")[:8]
         except Exception:
             ids = []
         for aid in ids:
