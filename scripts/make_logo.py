@@ -44,16 +44,25 @@ def render(size, core=True):
     box=img.getbbox(); w=box[2]-box[0]; h=box[3]-box[1]; side=int(max(w,h)*1.06)
     sq=Image.new("RGBA",(side,side),(0,0,0,0))
     sq.alpha_composite(img.crop(box),((side-w)//2,(side-h)//2))
-    return sq.resize((size,size),Image.LANCZOS)
+    out=sq.resize((size,size),Image.LANCZOS)
+    if size<=64:  # small icons go soft when shrunk; sharpen the edges back up
+        rgb=out.convert("RGB").filter(ImageFilter.UnsharpMask(radius=1,percent=160,threshold=0))
+        a=out.getchannel("A").point(lambda v:0 if v<40 else (255 if v>200 else v))
+        out=rgb.convert("RGBA");out.putalpha(a)
+    return out
 if __name__ == "__main__":
     import os; os.chdir(os.path.join(os.path.dirname(__file__), "..", "assets"))
+    os.makedirs("icons",exist_ok=True)
     big=render(1024); big.save("logo.png")
     render(256).save("logo-256.png"); render(64).save("logo-64.png")
-    ims=[render(s, core=s>=32) for s in (16,24,32,48,64,128,256)]
-    ims[-1].save("logo.ico",sizes=[(s,s) for s in (16,24,32,48,64,128,256)],append_images=ims[:-1])
+    # every size Windows asks for at 100-200% scaling, so it never rescales
+    SIZES=(16,20,24,32,40,48,64,96,128,256)
+    for s in SIZES: render(s, core=s>=24).save(f"icons/icon-{s}.png")
+    ims=[render(s, core=s>=24) for s in SIZES]
+    ims[-1].save("logo.ico",sizes=[(s,s) for s in SIZES],append_images=ims[:-1])
     sheet=Image.new("RGBA",(900,300),(27,27,27,255))
     sheet.alpha_composite(render(256),(10,20))
     x=300
     for s in (128,64,32,24,16):
-        r=render(s,core=s>=32); sheet.alpha_composite(r,(x,150-s//2)); x+=s+30
+        r=render(s,core=s>=24); sheet.alpha_composite(r,(x,150-s//2)); x+=s+30
     sheet.save("sheet.png")

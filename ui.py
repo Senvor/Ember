@@ -88,12 +88,21 @@ class App:
 
     def _set_icon(self):
         assets = os.path.join(storage.RES, "assets")
-        try:
-            if os.name == "nt":  # .ico has every size, so it's sharp everywhere
+        if os.name == "nt":
+            # Only the .ico: it holds every size Windows asks for (16-256 px),
+            # so the taskbar never stretches a small one. Adding iconphoto on
+            # top would replace it with resized copies and look blurry.
+            try:
                 self.root.iconbitmap(default=os.path.join(assets, "logo.ico"))
-            big = Image.open(os.path.join(assets, "logo-256.png"))
-            self._icons = [ImageTk.PhotoImage(big.resize((n, n), Image.LANCZOS))
-                           for n in (64, 32, 16)]
+                return
+            except Exception:
+                pass
+        try:
+            self._icons = []
+            for n in (256, 128, 64, 48, 32, 16):
+                p = os.path.join(assets, "icons", f"icon-{n}.png")
+                if os.path.exists(p):
+                    self._icons.append(ImageTk.PhotoImage(Image.open(p)))
             self.root.iconphoto(True, *self._icons)
         except Exception:
             pass  # missing icon is fine
