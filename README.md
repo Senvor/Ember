@@ -83,7 +83,7 @@ On Linux, install `libmpv2` and `python3-tk`, then `python3 main.py`.
 
 ```
 pip install -r requirements.txt pyinstaller
-pyinstaller --noconsole --name Ember --icon assets/logo.ico --add-binary "libmpv-2.dll;." --add-data "assets;assets" main.py
+pyinstaller --noconsole --name Ember --icon assets/logo.ico --add-binary "libmpv-2.dll;." --add-data "assets;assets" --collect-data ytmusicapi main.py
 ```
 
 The app ends up in `dist/Ember`. GitHub Actions does the same thing on every push.

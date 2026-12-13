@@ -41,13 +41,13 @@ jobs:
         run: >
           pyinstaller --noconsole --name Ember --icon assets/logo.ico
           --add-binary "libmpv-2.dll;." --add-binary "vulkan-1.dll;."
-          --add-data "assets;assets" main.py
+          --add-data "assets;assets" --collect-data ytmusicapi main.py
 
       - name: Build (single exe)
         run: >
           pyinstaller --noconsole --onefile --name Ember --icon assets/logo.ico
           --add-binary "libmpv-2.dll;." --add-binary "vulkan-1.dll;."
-          --add-data "assets;assets" --distpath onefile main.py
+          --add-data "assets;assets" --collect-data ytmusicapi --distpath onefile main.py
 
       - name: Zip
         run: Compress-Archive -Path dist/Ember -DestinationPath Ember-windows-x64.zip
