@@ -12,6 +12,7 @@ from tkinter import ttk, simpledialog, messagebox
 
 from PIL import Image, ImageTk
 
+import fonts
 import glass
 from widgets import Equalizer, NeonSlider
 import storage
@@ -23,7 +24,6 @@ from ytm import YTM
 
 BG, PANEL, CARD = "#121212", "#1b1b1b", "#242424"
 FG, DIM, ACCENT = "#eaeaea", "#9a9a9a", "#ff6a1a"
-FONT = ("Segoe UI", 10)
 ART = 120
 
 
@@ -42,6 +42,7 @@ class App:
                 pass
         self.root = tk.Tk()
         self.root.title("Ember")
+        fonts.load(self.root)
         self._set_icon()
         self.settings = storage.load_settings()
         self.playlists = storage.load_playlists()
@@ -137,7 +138,7 @@ class App:
             s.theme_use("clam")
         self._row, self._edge, self._card = ROW, EDGE if EDGE != PANEL else "#3a3a3a", CARD
         flat = dict(bordercolor=PANEL, lightcolor=PANEL, darkcolor=PANEL)
-        s.configure(".", background=BG, foreground=FG, font=FONT, borderwidth=0,
+        s.configure(".", background=BG, foreground=FG, font=(fonts.UI, 10), borderwidth=0,
                     focuscolor=PANEL)
         s.configure("TFrame", background=BG)
         s.configure("Panel.TFrame", background=PANEL)
@@ -148,37 +149,37 @@ class App:
         s.configure("Panel.TLabel", background=PANEL)
         s.configure("Card.TLabel", background=CARD)
         s.configure("Dim.TLabel", background=PANEL, foreground=DIM)
-        s.configure("Time.TLabel", background=PANEL, foreground=DIM, font=("Consolas", 10))
+        s.configure("Time.TLabel", background=PANEL, foreground=DIM, font=(fonts.MONO, 10))
         s.configure("CardDim.TLabel", background=CARD, foreground=DIM)
         s.configure("CardAccent.TLabel", background=CARD, foreground=ACCENT,
-                    font=("Segoe UI Semibold", 8))
-        s.configure("Title.TLabel", background=CARD, font=("Segoe UI Semibold", 13))
+                    font=(fonts.MONO_BOLD, 8))
+        s.configure("Title.TLabel", background=CARD, font=fonts.semi(14))
         s.configure("Head.TLabel", background=PANEL, foreground=FG,
-                    font=("Segoe UI Semibold", 12))
+                    font=fonts.semi(12))
         s.configure("Logo.TLabel", background=PANEL, foreground=FG,
-                    font=("Segoe UI Semibold", 13))
+                    font=fonts.semi(14))
         s.configure("TButton", background=CARD, foreground=FG, padding=(10, 5),
                     relief="flat", bordercolor=CARD, lightcolor=CARD, darkcolor=CARD)
         s.map("TButton", background=[("active", SEL)],
               lightcolor=[("active", SEL)], darkcolor=[("active", SEL)])
-        s.configure("Small.TButton", padding=(8, 3), font=("Segoe UI", 9))
+        s.configure("Small.TButton", padding=(8, 3), font=(fonts.UI, 9))
         s.configure("Big.TButton", background=ACCENT, foreground="#000000",
-                    font=("Segoe UI Semibold", 11), padding=(14, 6),
+                    font=fonts.semi(11), padding=(14, 6),
                     bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT)
         s.map("Big.TButton", background=[("active", "#ff8a3d")],
               lightcolor=[("active", "#ff8a3d")], darkcolor=[("active", "#ff8a3d")])
         s.configure("Accent.TButton", background=ACCENT, foreground="#000000",
-                    font=("Segoe UI Semibold", 10), padding=(12, 5),
+                    font=fonts.semi(10), padding=(12, 5),
                     bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT)
         s.map("Accent.TButton", background=[("active", "#ff8a3d")],
               lightcolor=[("active", "#ff8a3d")], darkcolor=[("active", "#ff8a3d")])
         # Pill tabs: Search / Daily Mix / New Finds
         s.configure("Tab.TButton", background=PANEL, foreground=DIM, padding=(12, 4),
-                    font=("Segoe UI Semibold", 9), **flat)
+                    font=fonts.semi(9), **flat)
         s.map("Tab.TButton", background=[("active", CARD)], foreground=[("active", FG)],
               lightcolor=[("active", CARD)], darkcolor=[("active", CARD)])
         s.configure("TabOn.TButton", background=ACCENT, foreground="#000000",
-                    padding=(12, 4), font=("Segoe UI Semibold", 9),
+                    padding=(12, 4), font=fonts.semi(9),
                     bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT)
         s.map("TabOn.TButton", background=[("active", "#ff8a3d")])
         s.configure("TEntry", fieldbackground=CARD, foreground=FG, insertcolor=FG,
@@ -190,7 +191,7 @@ class App:
         s.map("Treeview", background=[("selected", SEL)],
               foreground=[("selected", ACCENT)])
         s.configure("Treeview.Heading", background=PANEL, foreground=DIM,
-                    relief="flat", font=("Segoe UI Semibold", 9), padding=(4, 4), **flat)
+                    relief="flat", font=fonts.semi(9), padding=(4, 4), **flat)
         s.map("Treeview.Heading", background=[("active", PANEL)])
         s.configure("Horizontal.TScale", background=ACCENT, troughcolor="#3a3a3a",
                     sliderthickness=10, sliderlength=10, borderwidth=0,
@@ -389,7 +390,7 @@ class App:
 
         self.status_var = tk.StringVar(value="Ready")
         self.status_lbl = tk.Label(bar, textvariable=self.status_var, bg=PANEL, fg=DIM,
-                                   anchor="w", font=("Segoe UI", 9))
+                                   anchor="w", font=(fonts.UI, 9))
         self.status_lbl.grid(row=1, column=0, columnspan=8, sticky="ew", pady=(6, 0))
 
     def _tree(self, parent, cols):
@@ -852,7 +853,7 @@ class App:
         win.geometry("280x320")
         lb = tk.Listbox(win, bg=PANEL, fg=FG, selectbackground="#2e2e2e",
                         selectforeground=ACCENT, borderwidth=0, highlightthickness=0,
-                        font=FONT)
+                        font=(fonts.UI, 10))
         for n in self.playlists:
             lb.insert("end", f"{n}  ({len(self.playlists[n])})")
         lb.pack(fill="both", expand=True, padx=8, pady=8)
