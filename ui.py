@@ -154,10 +154,9 @@ class App:
         s.configure("CardAccent.TLabel", background=CARD, foreground=ACCENT,
                     font=fonts.mono(8))
         s.configure("Title.TLabel", background=CARD, font=fonts.semi(14))
-        # Press Start 2P reports almost no descent, so pad the bottom or
-        # letters like p and y get cut off
+        # a little room under headings so p, g and y never get clipped
         s.configure("Head.TLabel", background=PANEL, foreground=FG,
-                    font=fonts.display(12), padding=(0, 2, 0, 5))
+                    font=fonts.display(12), padding=(0, 1, 0, 3))
         s.configure("Logo.TLabel", background=PANEL, foreground=FG,
                     font=fonts.display(16))
         s.configure("TButton", background=CARD, foreground=FG, padding=(10, 5),

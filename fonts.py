@@ -1,5 +1,5 @@
-"""Bundled pixel fonts: Pixelify Sans for the interface, VT323 for numbers,
-Press Start 2P for the logo and headings.
+"""Bundled fonts: Space Grotesk for the interface, headings and logo, and
+JetBrains Mono for times and small tags.
 
 Both are under the SIL Open Font License (see assets/fonts). On Windows they
 are loaded privately for Ember only, so nothing gets installed on the PC.
@@ -17,7 +17,7 @@ UI, UI_SEMI = "Segoe UI", "Segoe UI Semibold"
 _SEMI_BOLD = False  # no separate SemiBold family: ask for bold of the UI font
 _MONO_UP = 0
 MONO, MONO_BOLD = "Consolas", "Consolas"
-DISPLAY = None  # Press Start 2P for the logo and headings
+DISPLAY = None  # bold Space Grotesk for the logo and headings
 
 
 def _files():
@@ -60,7 +60,7 @@ def _register():
 
 
 def load(root):
-    """Call once after tk.Tk() exists. Sets UI, UI_SEMI, MONO, MONO_BOLD."""
+    """Call once after tk.Tk() exists. Picks the bundled fonts if they loaded."""
     global UI, UI_SEMI, MONO, MONO_BOLD, _SEMI_BOLD, _MONO_UP, DISPLAY
     try:
         _register()
@@ -68,17 +68,15 @@ def load(root):
         pass
     from tkinter import font
     have = set(font.families(root))
-    if "Pixelify Sans" in have:
-        UI = "Pixelify Sans"
-        if "Pixelify Sans SemiBold" in have:  # Windows lists it as its own family
-            UI_SEMI = "Pixelify Sans SemiBold"
-        else:                                 # fontconfig picks SemiBold for bold
-            UI_SEMI, _SEMI_BOLD = "Pixelify Sans", True
-    if "VT323" in have:
-        MONO = MONO_BOLD = "VT323"
-        _MONO_UP = 4  # VT323 draws small, so ask for a bigger size
-    if "Press Start 2P" in have:
-        DISPLAY = "Press Start 2P"
+    if "Space Grotesk" in have:
+        # Medium for body text, Bold for headings, buttons and the logo
+        UI = "Space Grotesk Medium" if "Space Grotesk Medium" in have else "Space Grotesk"
+        UI_SEMI, _SEMI_BOLD = "Space Grotesk", True
+        DISPLAY = "Space Grotesk"
+    for name in ("JetBrains Mono Medium", "JetBrains Mono"):
+        if name in have:
+            MONO = MONO_BOLD = name
+            break
 
 
 def semi(size):
@@ -92,5 +90,5 @@ def mono(size):
 
 
 def display(size):
-    """Font tuple for the logo and headings (wide, so it is drawn smaller)."""
-    return (DISPLAY, max(6, size - 4)) if DISPLAY else semi(size)
+    """Font tuple for the logo and headings."""
+    return (DISPLAY, size, "bold") if DISPLAY else semi(size)
