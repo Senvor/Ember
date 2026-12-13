@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+settings.json
+playlists.json
+*.tmp
+libmpv-2.dll
+build/
+dist/
+*.spec
