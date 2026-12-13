@@ -27,6 +27,8 @@ def _wait_for_update():
 
 
 if __name__ == "__main__":
+    import crashlog
+    crashlog.setup()
     if updater.updating():
         _wait_for_update()
     else:

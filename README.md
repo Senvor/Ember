@@ -23,6 +23,8 @@ Ember is a small music player made in Python. The YouTube Music website is way t
 - **Search YouTube Music** - songs with title, artist and length
 - **Audio only streaming** - no video is ever downloaded, so it's light on CPU and data
 - **Queue** - add, remove, reorder and clear songs
+- **Shuffle and repeat** - shuffle mixes up what's next in the queue, and repeat goes through the queue again or loops one song
+- **Media keys** - the play/pause, next and previous keys on your keyboard work even when Ember is in the background (Windows)
 - **Daily Mix** - a fresh mix every day, built from the songs and artists you play the most
 - **New Finds** - artists similar to your taste that you haven't listened to yet
 - **Learns your taste** - a song counts as liked once you play past 30 seconds, and skips in the first 15 seconds count against it. Old plays slowly fade, so the mixes follow what you're into now. Everything stays on your PC in `history.json`
@@ -37,6 +39,8 @@ Ember is a small music player made in Python. The YouTube Music website is way t
 - **Faster starts** - the next song's link is fetched while the current one plays, so skipping is quick
 - **Updates itself** - Ember checks for a new release on launch and shows an Update button. One click downloads the new installer, updates quietly and restarts
 - **Never freezes** - all network work runs in the background
+- **Sharp on any screen** - text stays crisp at 125%, 150% and higher display scaling
+- **Help built in** - press **Help** (or F1) for shortcuts, a Report a problem button and your log file
 - **Keeps your data in AppData** - settings, playlists and history go in `%APPDATA%\Ember`, and downloaded songs go in `%LOCALAPPDATA%\Ember\Songs`, so updating Ember never touches them. On macOS that's `~/Library/Application Support/Ember`, and on Linux it's `~/.local/share/Ember`. Files from older versions move over on first launch
 
 ## Controls
@@ -46,7 +50,12 @@ Ember is a small music player made in Python. The YouTube Music website is way t
 | **Space** | Play / pause |
 | **Ctrl + Right** | Next song |
 | **Ctrl + Left** | Previous song |
+| **Ctrl + Up / Down** | Volume up / down |
+| **Ctrl + S** | Shuffle on / off |
+| **Ctrl + R** | Repeat: off, all, one |
 | **Ctrl + F** | Jump to search |
+| **F1** | Help |
+| **Media keys** | Play / pause, next, previous |
 | **Enter / double click** | Play the selected song |
 
 The tabs at the top switch between **Search**, **Daily Mix** and **New Finds**. **Play all** puts the whole list into the queue. Before you've played anything, the mixes start from the India charts.
@@ -117,6 +126,24 @@ The app ends up in `dist/Ember`. GitHub Actions does the same thing on every pus
 | Ember won't start from source (libmpv error) | `libmpv-2.dll` has to be next to `main.py`. Use the plain `x86_64` build, not `v3` |
 | Auto play stops | Related songs couldn't load. Pick another song and it starts again |
 
+## FAQ
+
+**Is Ember free?** Yes, completely. No ads, no account, no subscription.
+
+**Do I need a YouTube or Google account?** No. Ember plays without signing in.
+
+**Is it safe?** The whole source code is in this repo, and every download on the Releases page is built from it by GitHub Actions. Windows warns about it only because it isn't code-signed.
+
+**Does it work offline?** Songs you've downloaded play with no internet. Everything else streams.
+
+**How do I uninstall it?** Windows: Settings > Apps > Installed apps > Ember > Uninstall. Your settings stay in `%APPDATA%\Ember` and songs in `%LOCALAPPDATA%\Ember\Songs`, so delete those folders too if you want everything gone. Portable, Linux and macOS: just delete the folder or app.
+
+**Something broke. What do I do?** Open **Help** in Ember and press **Report a problem**. Attach your log (Help > Open log) so it can be fixed quickly. You can also [open an issue](https://github.com/Senvor/Ember/issues/new/choose) here.
+
+## Privacy
+
+Ember has no account, no analytics and no tracking. Your listening history, playlists and settings are saved only on your PC. Ember talks to YouTube Music to search and play songs, and to GitHub once per launch to check for updates. Nothing else is sent anywhere. The log file (`ember.log`) stays on your PC unless you choose to share it.
+
 ## Tech Stack
 
 - **Python** - the whole app
@@ -139,6 +166,8 @@ Ember/
 ├── glass.py             # blurred backdrop and glass panel colours
 ├── updater.py           # checks GitHub Releases and installs updates
 ├── fonts.py             # loads the bundled fonts
+├── mediakeys.py         # keyboard media keys on Windows
+├── crashlog.py          # writes errors to ember.log
 ├── dpi.py               # sharp text on scaled Windows displays
 ├── installer/ember.iss  # Inno Setup script for Ember-Setup-x64.exe
 ├── version.py           # app version
@@ -158,6 +187,10 @@ Ember wouldn't exist without these projects:
 - [mpv](https://mpv.io/) and [python-mpv](https://github.com/jaseg/python-mpv) - playback
 - [mpv-winbuild](https://github.com/zhongfly/mpv-winbuild) - Windows builds of libmpv
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) - fonts, under the SIL Open Font License (in `assets/fonts`)
+
+## Disclaimer
+
+Ember isn't affiliated with, endorsed by or connected to YouTube or Google. YouTube and YouTube Music are trademarks of Google LLC. Ember is a personal project made for learning, and you're responsible for following YouTube's terms where you live.
 
 ## License
 

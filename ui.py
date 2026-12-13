@@ -12,7 +12,12 @@ from tkinter import ttk, simpledialog, messagebox
 
 from PIL import Image, ImageTk
 
+import crashlog
 import dpi
+import mediakeys
+import random
+import sys
+import subprocess
 import fonts
 from dpi import px
 import glass
@@ -27,6 +32,7 @@ from ytm import YTM
 BG, PANEL, CARD = "#121212", "#1b1b1b", "#242424"
 FG, DIM, ACCENT = "#eaeaea", "#9a9a9a", "#ff6a1a"
 ART = 120
+ISSUES = "https://github.com/Senvor/Ember/issues/new/choose"
 
 
 def fmt(sec):
@@ -45,6 +51,7 @@ class App:
         dpi.enable()
         self.root = tk.Tk()
         self.root.title("Ember")
+        crashlog.tk_errors(self.root)
         global ART
         ART = px(120) if dpi.init(self.root) else 120
         fonts.load(self.root)
@@ -64,7 +71,7 @@ class App:
         self.taste = Taste(self.ytm)
         self.counted = False  # has the current song been counted as a play
         self.events = queue.Queue()
-        self.player = Player(on_end=lambda: self.events.put((self.next, ())),
+        self.player = Player(on_end=lambda: self.events.put((self._track_ended, ())),
                              on_error=lambda c: self.events.put((self._play_failed, (c,))))
         self.player.set_volume(self.settings["volume"])
 
@@ -77,6 +84,8 @@ class App:
         self.saved = storage.load_saved()   # downloaded songs, play offline
         self.downloading = set()
 
+        self.shuffle = self.settings.get("shuffle", False)
+        self.repeat = self.settings.get("repeat", "off")  # off / all / one
         self.glass_on = self.settings.get("glass", True)
         self._bd_small = glass.default_backdrop()
         self._bd_size = None
@@ -88,6 +97,7 @@ class App:
         self._apply_glass()
         self.root.bind("<Configure>", self._on_resize)
         self._keys()
+        mediakeys.start(lambda name: self.events.put((self._media_key, (name,))))
         self._refresh_queue()
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
         self.root.after(50, self._pump)
@@ -183,6 +193,8 @@ class App:
         s.map("TButton", background=[("active", SEL)],
               lightcolor=[("active", SEL)], darkcolor=[("active", SEL)])
         s.configure("Small.TButton", padding=px((8, 3)), font=(fonts.UI, 9))
+        s.configure("SmallOn.TButton", padding=px((8, 3)), font=fonts.semi(9),
+                    foreground=ACCENT)
         s.configure("Big.TButton", background=ACCENT, foreground="#000000",
                     font=fonts.semi(11), padding=px((14, 6)),
                     bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT)
@@ -308,7 +320,10 @@ class App:
         self.tabs["search"].config(style="TabOn.TButton")
         self.update_btn = ttk.Button(top, text="", style="Accent.TButton",
                                      command=self.do_update)
-        ttk.Label(top, text=f"v{VERSION}", style="Dim.TLabel").pack(side="right")
+        ttk.Button(top, text="Help", style="Tab.TButton",
+                   command=self.show_help).pack(side="right")
+        ttk.Label(top, text=f"v{VERSION}", style="Dim.TLabel").pack(side="right",
+                                                                    padx=px((0, 4)))
         self.glass_btn = ttk.Button(top, text="Glass", style="Tab.TButton",
                                     command=self.toggle_glass)
         self.glass_btn.pack(side="right", padx=px((0, 8)))
@@ -384,34 +399,41 @@ class App:
         # Bottom: player bar
         bar = ttk.Frame(r, style="Glass.TFrame", padding=px((10, 8)))
         bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=px(14), pady=px((6, 14)))
-        bar.columnconfigure(4, weight=1)
+        bar.columnconfigure(6, weight=1)
         ttk.Button(bar, text="|\u25c0", width=3, command=self.prev).grid(row=0, column=0)
         self.play_btn = ttk.Button(bar, text="\u25b6", width=3, style="Big.TButton",
                                    command=self.toggle)
         self.play_btn.grid(row=0, column=1, padx=px(6))
         ttk.Button(bar, text="\u25b6|", width=3, command=self.next).grid(row=0, column=2)
+        self.shuffle_btn = ttk.Button(bar, text="Shuffle", style="Small.TButton", width=10,
+                                      command=self.toggle_shuffle)
+        self.shuffle_btn.grid(row=0, column=3, padx=px((10, 0)))
+        self.repeat_btn = ttk.Button(bar, text="Repeat", style="Small.TButton", width=10,
+                                     command=self.cycle_repeat)
+        self.repeat_btn.grid(row=0, column=4, padx=px((4, 0)))
         self.pos_lbl = ttk.Label(bar, text="0:00", style="Time.TLabel", width=6, anchor="e")
-        self.pos_lbl.grid(row=0, column=3, padx=px((12, 6)))
+        self.pos_lbl.grid(row=0, column=5, padx=px((12, 6)))
         self.seek_var = tk.DoubleVar()
         self.seek = NeonSlider(bar, self.seek_var, ACCENT, "#3a3a3a", PANEL,
                                on_press=lambda: setattr(self, "seeking", True),
                                on_release=self._seek_release)
-        self.seek.grid(row=0, column=4, sticky="ew")
+        self.seek.grid(row=0, column=6, sticky="ew")
         self.dur_lbl = ttk.Label(bar, text="0:00", style="Time.TLabel", width=6)
-        self.dur_lbl.grid(row=0, column=5, padx=px((6, 12)))
-        ttk.Label(bar, text="VOL", style="Time.TLabel").grid(row=0, column=6)
+        self.dur_lbl.grid(row=0, column=7, padx=px((6, 12)))
+        ttk.Label(bar, text="VOL", style="Time.TLabel").grid(row=0, column=8)
         self.vol_var = tk.DoubleVar(value=self.settings["volume"])
         self.vol = NeonSlider(bar, self.vol_var, ACCENT, "#3a3a3a", PANEL, length=110,
                               command=lambda v: self.player.set_volume(v))
-        self.vol.grid(row=0, column=7, padx=px(4))
+        self.vol.grid(row=0, column=9, padx=px(4))
         # thin neon line along the top of the player bar
         self.neon = tk.Frame(bar, height=1, bg=ACCENT)
         self.neon.place(x=0, y=0, relwidth=1)
+        self._mode_buttons()
 
         self.status_var = tk.StringVar(value="Ready")
         self.status_lbl = tk.Label(bar, textvariable=self.status_var, bg=PANEL, fg=DIM,
                                    anchor="w", font=(fonts.UI, 9))
-        self.status_lbl.grid(row=1, column=0, columnspan=8, sticky="ew", pady=px((6, 0)))
+        self.status_lbl.grid(row=1, column=0, columnspan=10, sticky="ew", pady=px((6, 0)))
 
     def _tree(self, parent, cols):
         frame = ttk.Frame(parent, style="Panel.TFrame")
@@ -443,6 +465,17 @@ class App:
         r.bind("<space>", not_typing(self.toggle))
         r.bind("<Control-Right>", lambda e: self.next())
         r.bind("<Control-Left>", lambda e: self.prev())
+        r.bind("<Control-s>", lambda e: self.toggle_shuffle())
+        r.bind("<Control-r>", lambda e: self.cycle_repeat())
+        r.bind("<Control-Up>", lambda e: self._nudge_volume(5))
+        r.bind("<Control-Down>", lambda e: self._nudge_volume(-5))
+        r.bind("<F1>", lambda e: self.show_help())
+        for key, fn in (("<XF86AudioPlay>", self.toggle), ("<XF86AudioNext>", self.next),
+                        ("<XF86AudioPrev>", self.prev)):
+            try:
+                r.bind(key, lambda e, f=fn: f())
+            except tk.TclError:
+                pass  # this system has no such key
         r.bind("<Control-f>", lambda e: (self.search_entry.focus_set(),
                                          self.search_entry.select_range(0, "end")))
 
@@ -763,6 +796,8 @@ class App:
     def next(self):
         if self.index + 1 < len(self.queue):
             self.play_index(self.index + 1)
+        elif self.repeat == "all" and self.queue:
+            self.play_index(0)
         elif self.current:
             # Queue ran out: ask YouTube Music for related songs.
             self.status("Finding more songs\u2026")
@@ -778,6 +813,107 @@ class App:
             return
         self.queue.extend(new)
         self.play_index(self.index + 1)
+
+    def _track_ended(self):
+        if self.repeat == "one" and self.current:
+            self.play_index(self.index)
+        else:
+            self.next()
+
+    def _media_key(self, name):
+        if name == "toggle":
+            self.toggle()
+        elif name == "next":
+            self.next()
+        elif name == "prev":
+            self.prev()
+        elif name == "stop" and self.current and not self.player.paused:
+            self.toggle()
+
+    def _nudge_volume(self, d):
+        v = max(0, min(100, int(self.vol_var.get()) + d))
+        self.vol_var.set(v)
+        self.player.set_volume(v)
+
+    def _mode_buttons(self):
+        self.shuffle_btn.config(text="Shuffle on" if self.shuffle else "Shuffle",
+                                style="SmallOn.TButton" if self.shuffle else "Small.TButton")
+        label = {"off": "Repeat", "all": "Repeat all", "one": "Repeat one"}[self.repeat]
+        self.repeat_btn.config(text=label, style="Small.TButton" if self.repeat == "off"
+                               else "SmallOn.TButton")
+
+    def toggle_shuffle(self):
+        """Shuffle mixes up the songs after the current one, so you can see
+        what's coming in Up next."""
+        self.shuffle = not self.shuffle
+        if self.shuffle and self.index + 2 < len(self.queue):
+            rest = self.queue[self.index + 1:]
+            random.shuffle(rest)
+            self.queue[self.index + 1:] = rest
+            self._refresh_queue()
+        self._mode_buttons()
+        self.status("Shuffle on" if self.shuffle else "Shuffle off")
+
+    def cycle_repeat(self):
+        self.repeat = {"off": "all", "all": "one", "one": "off"}[self.repeat]
+        self._mode_buttons()
+        self.status({"off": "Repeat off", "all": "Repeating the queue",
+                     "one": "Repeating this song"}[self.repeat])
+
+    # ---------- help ----------
+    def _open_path(self, path):
+        try:
+            if os.name == "nt":
+                os.startfile(path)
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", path])
+            else:
+                subprocess.Popen(["xdg-open", path])
+        except Exception as e:
+            self.status(f"Couldn't open it: {str(e)[:60]}")
+
+    def show_help(self):
+        if getattr(self, "_help", None) and self._help.winfo_exists():
+            self._help.lift()
+            return
+        win = self._help = tk.Toplevel(self.root, bg=BG)
+        win.title("About Ember")
+        win.transient(self.root)
+        win.resizable(False, False)
+        body = ttk.Frame(win, style="Panel.TFrame", padding=px(18))
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text="Ember", style="Logo.TLabel").pack(anchor="w")
+        ttk.Label(body, text=f"Version {VERSION}  \u00b7  free and open source (MIT)",
+                  style="Dim.TLabel").pack(anchor="w", pady=px((2, 12)))
+        keys = (("Space", "play / pause"), ("Ctrl + \u2192 / \u2190", "next / previous"),
+                ("Ctrl + \u2191 / \u2193", "volume"), ("Ctrl + S", "shuffle"),
+                ("Ctrl + R", "repeat"), ("Ctrl + F", "search"),
+                ("Media keys", "play / pause, next, previous"))
+        grid = tk.Frame(body, bg=self._panel)
+        grid.pack(anchor="w")
+        for i, (k, what) in enumerate(keys):
+            tk.Label(grid, text=k, bg=self._panel, fg=ACCENT, font=fonts.mono(10)
+                     ).grid(row=i, column=0, sticky="w", padx=px((0, 14)))
+            tk.Label(grid, text=what, bg=self._panel, fg=FG, font=(fonts.UI, 10)
+                     ).grid(row=i, column=1, sticky="w")
+        ttk.Label(body, text="Your settings, playlists and history stay on this PC.",
+                  style="Dim.TLabel").pack(anchor="w", pady=px((12, 10)))
+        row = ttk.Frame(body, style="Panel.TFrame")
+        row.pack(anchor="w")
+        ttk.Button(row, text="Report a problem", style="Accent.TButton",
+                   command=lambda: webbrowser.open(ISSUES)).pack(side="left")
+        ttk.Button(row, text="Open log", command=lambda: self._open_path(
+            crashlog.LOG if os.path.exists(crashlog.LOG) else storage.DATA)
+        ).pack(side="left", padx=px(6))
+        ttk.Button(row, text="Data folder", command=lambda: self._open_path(storage.DATA)
+                   ).pack(side="left")
+        ttk.Label(body, text="Not affiliated with YouTube or Google.",
+                  style="Dim.TLabel").pack(anchor="w", pady=px((12, 0)))
+        win.bind("<Escape>", lambda e: win.destroy())
+        win.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - win.winfo_width()) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - win.winfo_height()) // 3
+        win.geometry(f"+{max(x, 0)}+{max(y, 0)}")
 
     def prev(self):
         if self.player.position() > 3 or self.index <= 0:
@@ -906,6 +1042,7 @@ class App:
     def quit(self):
         self.settings.update(volume=int(self.vol_var.get()), glass=self.glass_on,
                              geometry=self.root.geometry(), scale=dpi.SCALE,
+                             shuffle=self.shuffle, repeat=self.repeat,
                              queue=self.queue[-200:])
         try:
             storage.save_settings(self.settings)
