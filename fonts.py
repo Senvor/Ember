@@ -31,6 +31,21 @@ def _register():
         add = ctypes.windll.gdi32.AddFontResourceExW
         for f in files:
             add(f, 0x10, 0)  # FR_PRIVATE: only this process sees it
+    elif sys.platform == "darwin":
+        import ctypes
+        cf = ctypes.cdll.LoadLibrary(
+            "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        ct = ctypes.cdll.LoadLibrary(
+            "/System/Library/Frameworks/CoreText.framework/CoreText")
+        cf.CFURLCreateFromFileSystemRepresentation.restype = ctypes.c_void_p
+        cf.CFURLCreateFromFileSystemRepresentation.argtypes = [
+            ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_bool]
+        ct.CTFontManagerRegisterFontsForURL.argtypes = [
+            ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+        for f in files:
+            b = f.encode()
+            url = cf.CFURLCreateFromFileSystemRepresentation(None, b, len(b), False)
+            ct.CTFontManagerRegisterFontsForURL(url, 1, None)  # 1 = this process only
     elif sys.platform.startswith("linux"):
         d = os.path.join(os.path.expanduser("~"), ".local", "share", "fonts", "ember")
         os.makedirs(d, exist_ok=True)

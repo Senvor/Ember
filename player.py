@@ -15,6 +15,19 @@ if os.name == "nt":
         except (AttributeError, OSError):
             pass
 
+if os.name != "nt":
+    # Linux and macOS builds carry their own libmpv; use it before any
+    # system copy. Running from source still finds the system libmpv.
+    import ctypes.util
+    import glob
+    _own = []
+    for _d in _dirs:
+        _own += sorted(glob.glob(os.path.join(_d, "libmpv*.dylib")))
+        _own += sorted(glob.glob(os.path.join(_d, "libmpv.so*")))
+    if _own:
+        _find = ctypes.util.find_library
+        ctypes.util.find_library = lambda n: _own[0] if n == "mpv" else _find(n)
+
 import mpv  # noqa: E402
 
 

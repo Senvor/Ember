@@ -14,8 +14,6 @@ A desktop music player that streams from YouTube Music without needing a browser
 
 ---
 
-> **Status: in progress.** The core player works: search, play, queue, playlists, auto play, Daily Mix and New Finds. Still testing it on real old hardware.
-
 ## What is it?
 
 Ember is a small music player made in Python. The YouTube Music website is way too heavy for a low-end PC, so Ember skips the browser completely. It searches YouTube Music, grabs just the audio stream, and plays it with mpv. It uses about 60-120 MB of RAM while playing.
@@ -59,7 +57,7 @@ Ember is made for old hardware like this:
 
 - **CPU:** any dual core (made for an Intel Celeron)
 - **RAM:** 4 GB (Ember itself uses about 60-120 MB)
-- **OS:** Windows 10 or 11, 64-bit (Linux works from source)
+- **OS:** Windows 10 or 11 (64-bit), Linux (64-bit) or macOS on Apple Silicon
 - **Internet:** about 1 MB per minute of music
 
 ## Getting Started
@@ -69,6 +67,12 @@ Ember is made for old hardware like this:
 Grab `Ember-Setup-x64.exe` from the [Releases](https://github.com/Senvor/Ember/releases) page and run it. It installs for just you, so no admin password is needed, and it adds Ember to the Start menu. Windows 10 or 11, 64-bit.
 
 If the installer won't run on your PC, grab `Ember-portable-x64.zip` instead, extract it anywhere and run `Ember.exe` from inside the folder. The portable version doesn't update itself, so download new versions from Releases.
+
+**Linux:** grab `Ember-linux-x64.tar.gz`, extract it and run `Ember/Ember`.
+
+**macOS (Apple Silicon):** grab `Ember-macos-arm64.zip`, unzip it and move `Ember.app` to Applications. The app isn't signed, so the first time, right-click it and choose **Open**.
+
+On Linux and macOS, Ember tells you when there's a new version and opens the Releases page.
 
 ### Running from source
 
