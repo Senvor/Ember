@@ -36,7 +36,9 @@ class YTM:
     @staticmethod
     def _track(item):
         """Normalise a ytmusicapi result into a small dict."""
-        artists = ", ".join(a["name"] for a in (item.get("artists") or []) if a.get("name"))
+        people = item.get("artists") or []
+        artists = ", ".join(a["name"] for a in people if a.get("name"))
+        artist_id = next((a["id"] for a in people if a.get("id")), "")
         thumbs = item.get("thumbnails") or (item.get("thumbnail") or [])
         thumb = thumbs[0]["url"] if thumbs else ""  # smallest one, cheap to load
         return {
@@ -45,6 +47,7 @@ class YTM:
             "artist": artists or "Unknown",
             "duration": item.get("duration") or item.get("length") or "",
             "thumb": thumb,
+            "artist_id": artist_id,
         }
 
     def search(self, query, limit=25):
@@ -63,6 +66,32 @@ class YTM:
             wp = self.api.get_watch_playlist(videoId=video_id, limit=limit + 1)
         out = [self._track(t) for t in wp.get("tracks", []) if t.get("videoId")]
         return [t for t in out if t["id"] != video_id][:limit]
+
+    def radio(self, video_id, limit=25):
+        """A YouTube Music radio started from one song."""
+        with self._lock:
+            wp = self.api.get_watch_playlist(videoId=video_id, radio=True, limit=limit)
+        return [self._track(t) for t in wp.get("tracks", []) if t.get("videoId")]
+
+    def artist(self, artist_id):
+        """An artist's top songs and the artists YouTube Music links to them."""
+        with self._lock:
+            a = self.api.get_artist(artist_id)
+        songs = [self._track(s) for s in (a.get("songs") or {}).get("results", [])
+                 if s.get("videoId")]
+        for t in songs:  # featured songs can list someone else first
+            t["artist_id"] = artist_id
+        related = [(r["browseId"], r.get("title", "")) for r in
+                   (a.get("related") or {}).get("results", []) if r.get("browseId")]
+        return songs, related
+
+    def trending_artists(self, country="IN"):
+        with self._lock:
+            charts = self.api.get_charts(country)
+        arts = charts.get("artists") or []
+        if isinstance(arts, dict):
+            arts = arts.get("items", [])
+        return [a["browseId"] for a in arts if a.get("browseId")]
 
     def stream_url(self, video_id, force=False):
         hit = self._stream_cache.get(video_id)

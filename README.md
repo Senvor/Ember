@@ -14,7 +14,7 @@ A desktop music player that streams from YouTube Music without needing a browser
 
 ---
 
-> **Status: in progress.** The core player works: search, play, queue, playlists and auto play. Still testing it on real old hardware.
+> **Status: in progress.** The core player works: search, play, queue, playlists, auto play, Daily Mix and New Finds. Still testing it on real old hardware.
 
 ## What is it?
 
@@ -25,6 +25,9 @@ Ember is a small music player made in Python. The YouTube Music website is way t
 - **Search YouTube Music** - songs with title, artist and length
 - **Audio only streaming** - no video is ever downloaded, so it's light on CPU and data
 - **Queue** - add, remove, reorder and clear songs
+- **Daily Mix** - a fresh mix every day, built from the songs and artists you play the most
+- **New Finds** - artists similar to your taste that you haven't listened to yet
+- **Learns your taste** - a song counts as liked once you play past 30 seconds, and skips in the first 15 seconds count against it. Old plays slowly fade, so the mixes follow what you're into now. Everything stays on your PC in `history.json`
 - **Auto play** - when the queue runs out, it pulls related songs from YouTube Music
 - **Playlists** - save the queue as a playlist and load it later (saved as JSON)
 - **Album art** - small cached thumbnails
@@ -41,6 +44,8 @@ Ember is a small music player made in Python. The YouTube Music website is way t
 | **Ctrl + Left** | Previous song |
 | **Ctrl + F** | Jump to search |
 | **Enter / double click** | Play the selected song |
+
+The tabs at the top switch between **Search**, **Daily Mix** and **New Finds**. **Play all** puts the whole list into the queue. Before you've played anything, the mixes start from the India charts.
 
 ## Requirements
 

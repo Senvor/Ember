@@ -1,0 +1,167 @@
+"""Learns what you like from what you play, and builds Daily Mix and New Finds.
+
+Everything is stored locally in history.json. No account or sign-in needed.
+Both mixes are built once a day and cached, so they stay the same all day.
+"""
+import datetime
+import random
+import time
+
+import storage
+
+HALF_LIFE = 14 * 86400  # a play counts half as much after two weeks
+
+
+def _today():
+    return datetime.date.today().isoformat()
+
+
+class Taste:
+    def __init__(self, ytm):
+        self.ytm = ytm
+        self.h = storage.load_history()
+        self.h.setdefault("songs", {})    # id -> {track, score, last}
+        self.h.setdefault("artists", {})  # id -> {name, score, last}
+        self.h.setdefault("mixes", {})    # name -> {date, tracks}
+
+    def _save(self):
+        try:
+            storage.save_history(self.h)
+        except OSError:
+            pass
+
+    @staticmethod
+    def _decayed(entry, now):
+        return entry["score"] * 0.5 ** ((now - entry["last"]) / HALF_LIFE)
+
+    def _bump(self, table, key, amount, **fields):
+        now = time.time()
+        e = table.get(key)
+        if e:
+            e["score"] = self._decayed(e, now) + amount
+            e["last"] = now
+            e.update(fields)
+        elif amount > 0:
+            table[key] = dict(score=amount, last=now, **fields)
+
+    # ---------- learning ----------
+    def played(self, t):
+        """Called when a song has played for a while: you probably like it."""
+        track = {k: t.get(k, "") for k in ("id", "title", "artist", "duration", "thumb",
+                                           "artist_id")}
+        self._bump(self.h["songs"], t["id"], 1.0, track=track)
+        if t.get("artist_id"):
+            self._bump(self.h["artists"], t["artist_id"], 1.0,
+                       name=t["artist"].split(",")[0])
+        self._save()
+
+    def skipped(self, t):
+        """Skipped in the first few seconds: probably not your thing."""
+        self._bump(self.h["songs"], t["id"], -0.7)
+        if t.get("artist_id"):
+            self._bump(self.h["artists"], t["artist_id"], -0.3)
+        self._save()
+
+    def _top(self, table, n):
+        now = time.time()
+        ranked = sorted(table.items(), key=lambda kv: self._decayed(kv[1], now),
+                        reverse=True)
+        return [(k, v) for k, v in ranked if self._decayed(v, now) > 0.2][:n]
+
+    def has_history(self):
+        return bool(self._top(self.h["songs"], 1))
+
+    # ---------- mixes ----------
+    def _cached(self, name):
+        m = self.h["mixes"].get(name)
+        if not m or m.get("date") != _today() or not m.get("tracks"):
+            return None
+        if m.get("starter") and self.has_history():
+            return None  # you've played stuff since, make a real one
+        return m["tracks"]
+
+    def _store(self, name, tracks):
+        if tracks:  # don't cache an empty mix (e.g. no internet)
+            self.h["mixes"][name] = {"date": _today(), "tracks": tracks,
+                                     "starter": not self.has_history()}
+            self._save()
+        return tracks
+
+    @staticmethod
+    def _dedupe(tracks, skip=()):
+        seen, out = set(skip), []
+        for t in tracks:
+            if t["id"] and t["id"] not in seen:
+                seen.add(t["id"])
+                out.append(t)
+        return out
+
+    def daily_mix(self, size=30):
+        """Songs like the ones you play most, plus a few of your favourites."""
+        hit = self._cached("daily")
+        if hit is not None:
+            return hit
+        rnd = random.Random(_today())
+        if not self.has_history():
+            return self._store("daily", self._trending(rnd, size))
+        pool = []
+        seeds = self._top(self.h["songs"], 6)
+        for sid, _ in rnd.sample(seeds, min(3, len(seeds))):
+            try:
+                pool += self.ytm.radio(sid, limit=20)[1:]
+            except Exception:
+                pass
+        for aid, _ in self._top(self.h["artists"], 3):
+            try:
+                pool += self.ytm.artist(aid)[0][:5]
+            except Exception:
+                pass
+        favs = [v["track"] for _, v in self._top(self.h["songs"], 20)]
+        pool += rnd.sample(favs, min(5, len(favs)))
+        rnd.shuffle(pool)
+        return self._store("daily", self._dedupe(pool)[:size])
+
+    def new_finds(self, size=25):
+        """Artists close to your favourites that you haven't played yet."""
+        hit = self._cached("new")
+        if hit is not None:
+            return hit
+        rnd = random.Random(_today() + "new")
+        if not self.has_history():
+            return self._store("new", self._trending(rnd, size))
+        known = set(self.h["artists"])
+        names = {v.get("name", "") for v in self.h["artists"].values()}
+        heard = set(self.h["songs"])
+        fresh = []
+        for aid, _ in self._top(self.h["artists"], 4):
+            try:
+                fresh += [r for r, _ in self.ytm.artist(aid)[1] if r not in known]
+            except Exception:
+                pass
+        fresh = list(dict.fromkeys(fresh))
+        rnd.shuffle(fresh)
+        pool = []
+        for aid in fresh[:8]:
+            try:
+                songs = [s for s in self.ytm.artist(aid)[0] if s["id"] not in heard
+                         and not any(n and n in s["artist"] for n in names)]
+                pool += songs[:3]
+            except Exception:
+                pass
+        rnd.shuffle(pool)
+        return self._store("new", self._dedupe(pool)[:size])
+
+    def _trending(self, rnd, size):
+        """No history yet: start from what's popular in India."""
+        pool = []
+        try:
+            ids = self.ytm.trending_artists("IN")[:8]
+        except Exception:
+            ids = []
+        for aid in ids:
+            try:
+                pool += self.ytm.artist(aid)[0][:4]
+            except Exception:
+                pass
+        rnd.shuffle(pool)
+        return self._dedupe(pool)[:size]

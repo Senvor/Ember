@@ -13,6 +13,7 @@ from PIL import Image, ImageTk
 
 import storage
 from player import Player
+from taste import Taste
 from ytm import YTM
 
 BG, PANEL, CARD = "#121212", "#1b1b1b", "#242424"
@@ -43,6 +44,8 @@ class App:
         self.root.configure(bg=BG)
 
         self.ytm = YTM()
+        self.taste = Taste(self.ytm)
+        self.counted = False  # has the current song been counted as a play
         self.events = queue.Queue()
         self.player = Player(on_end=lambda: self.events.put((self.next, ())))
         self.player.set_volume(self.settings["volume"])
@@ -97,7 +100,9 @@ class App:
     def _style(self):
         s = ttk.Style(self.root)
         s.theme_use("clam")
-        s.configure(".", background=BG, foreground=FG, font=FONT, borderwidth=0)
+        flat = dict(bordercolor=PANEL, lightcolor=PANEL, darkcolor=PANEL)
+        s.configure(".", background=BG, foreground=FG, font=FONT, borderwidth=0,
+                    focuscolor=PANEL)
         s.configure("TFrame", background=BG)
         s.configure("Panel.TFrame", background=PANEL)
         s.configure("Card.TFrame", background=CARD)
@@ -106,59 +111,112 @@ class App:
         s.configure("Card.TLabel", background=CARD)
         s.configure("Dim.TLabel", background=PANEL, foreground=DIM)
         s.configure("CardDim.TLabel", background=CARD, foreground=DIM)
-        s.configure("Title.TLabel", background=CARD, font=("Segoe UI Semibold", 12))
-        s.configure("Head.TLabel", background=PANEL, foreground=DIM,
-                    font=("Segoe UI Semibold", 9))
+        s.configure("CardAccent.TLabel", background=CARD, foreground=ACCENT,
+                    font=("Segoe UI Semibold", 8))
+        s.configure("Title.TLabel", background=CARD, font=("Segoe UI Semibold", 13))
+        s.configure("Head.TLabel", background=PANEL, foreground=FG,
+                    font=("Segoe UI Semibold", 12))
+        s.configure("Logo.TLabel", background=PANEL, foreground=FG,
+                    font=("Segoe UI Semibold", 13))
         s.configure("TButton", background=CARD, foreground=FG, padding=(10, 5),
-                    relief="flat", focusthickness=0)
-        s.map("TButton", background=[("active", "#333333")])
+                    relief="flat", bordercolor=CARD, lightcolor=CARD, darkcolor=CARD)
+        s.map("TButton", background=[("active", "#333333")],
+              lightcolor=[("active", "#333333")], darkcolor=[("active", "#333333")])
+        s.configure("Small.TButton", padding=(8, 3), font=("Segoe UI", 9))
+        s.configure("Big.TButton", background=ACCENT, foreground="#000000",
+                    font=("Segoe UI Semibold", 11), padding=(14, 6),
+                    bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT)
+        s.map("Big.TButton", background=[("active", "#ff8a3d")],
+              lightcolor=[("active", "#ff8a3d")], darkcolor=[("active", "#ff8a3d")])
         s.configure("Accent.TButton", background=ACCENT, foreground="#000000",
-                    font=("Segoe UI Semibold", 11), padding=(14, 6))
-        s.map("Accent.TButton", background=[("active", "#ff8a3d")])
-        s.configure("TEntry", fieldbackground=CARD, foreground=FG,
-                    insertcolor=FG, padding=6)
+                    font=("Segoe UI Semibold", 10), padding=(12, 5),
+                    bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT)
+        s.map("Accent.TButton", background=[("active", "#ff8a3d")],
+              lightcolor=[("active", "#ff8a3d")], darkcolor=[("active", "#ff8a3d")])
+        # Pill tabs: Search / Daily Mix / New Finds
+        s.configure("Tab.TButton", background=PANEL, foreground=DIM, padding=(12, 4),
+                    font=("Segoe UI Semibold", 9), **flat)
+        s.map("Tab.TButton", background=[("active", CARD)], foreground=[("active", FG)],
+              lightcolor=[("active", CARD)], darkcolor=[("active", CARD)])
+        s.configure("TabOn.TButton", background=ACCENT, foreground="#000000",
+                    padding=(12, 4), font=("Segoe UI Semibold", 9),
+                    bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT)
+        s.map("TabOn.TButton", background=[("active", "#ff8a3d")])
+        s.configure("TEntry", fieldbackground=CARD, foreground=FG, insertcolor=FG,
+                    padding=7, bordercolor=CARD, lightcolor=CARD, darkcolor=CARD)
+        s.map("TEntry", bordercolor=[("focus", ACCENT)], lightcolor=[("focus", CARD)])
         s.configure("Treeview", background=PANEL, fieldbackground=PANEL,
-                    foreground=FG, rowheight=26, borderwidth=0)
-        s.map("Treeview", background=[("selected", "#2e2e2e")],
+                    foreground=FG, rowheight=28, **flat)
+        s.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])  # no border
+        s.map("Treeview", background=[("selected", "#2a2a2a")],
               foreground=[("selected", ACCENT)])
         s.configure("Treeview.Heading", background=PANEL, foreground=DIM,
-                    relief="flat", font=("Segoe UI Semibold", 9))
+                    relief="flat", font=("Segoe UI Semibold", 9), padding=(4, 4), **flat)
         s.map("Treeview.Heading", background=[("active", PANEL)])
-        s.configure("Horizontal.TScale", background=PANEL, troughcolor="#3a3a3a")
-        s.configure("Vertical.TScrollbar", background=PANEL, troughcolor=PANEL,
-                    arrowcolor=DIM)
+        s.configure("Horizontal.TScale", background=ACCENT, troughcolor="#3a3a3a",
+                    sliderthickness=10, sliderlength=10, borderwidth=0,
+                    bordercolor="#3a3a3a", lightcolor="#3a3a3a", darkcolor="#3a3a3a",
+                    troughrelief="flat")
+        s.configure("Vertical.TScrollbar", background="#3a3a3a", troughcolor=PANEL,
+                    arrowcolor=PANEL, gripcount=0, arrowsize=8, relief="flat", **flat)
+        s.map("Vertical.TScrollbar", background=[("active", "#555555")])
 
     def _build(self):
         r = self.root
         r.columnconfigure(0, weight=3)
         r.columnconfigure(1, weight=2)
-        r.rowconfigure(0, weight=1)
+        r.rowconfigure(1, weight=1)
 
         # Left: search + results
         left = ttk.Frame(r, style="Panel.TFrame", padding=10)
-        left.grid(row=0, column=0, sticky="nsew", padx=(10, 5), pady=(10, 5))
+        left.grid(row=1, column=0, sticky="nsew", padx=(10, 5), pady=(8, 5))
         left.columnconfigure(0, weight=1)
         left.rowconfigure(2, weight=1)
+        top = ttk.Frame(r, style="Panel.TFrame", padding=(12, 8))
+        top.grid(row=0, column=0, columnspan=2, sticky="ew", padx=10, pady=(10, 0))
+        try:
+            img = Image.open(os.path.join(storage.RES, "assets", "logo-64.png"))
+            self._logo = ImageTk.PhotoImage(img.resize((22, 22)))
+            ttk.Label(top, image=self._logo, style="Panel.TLabel").pack(side="left")
+        except Exception:
+            pass
+        ttk.Label(top, text="Ember", style="Logo.TLabel").pack(side="left", padx=(6, 16))
+        self.tabs = {}
+        self.tab = "search"
+        self._mix_req = None
+        for key, txt in (("search", "Search"), ("daily", "Daily Mix"), ("new", "New Finds")):
+            b = ttk.Button(top, text=txt, style="Tab.TButton",
+                           command=lambda k=key: self.show_tab(k))
+            b.pack(side="left", padx=(0, 4))
+            self.tabs[key] = b
+        self.tabs["search"].config(style="TabOn.TButton")
+
         self.search_var = tk.StringVar()
         self.search_entry = ttk.Entry(left, textvariable=self.search_var)
         self.search_entry.grid(row=0, column=0, sticky="ew")
         self.search_entry.bind("<Return>", lambda e: self.search())
-        ttk.Button(left, text="Search", command=self.search).grid(row=0, column=1, padx=(6, 0))
-        ttk.Label(left, text="RESULTS", style="Head.TLabel").grid(
-            row=1, column=0, sticky="w", pady=(10, 4))
+        self.search_btn = ttk.Button(left, text="Search", style="Accent.TButton",
+                                     command=self.search)
+        self.search_btn.grid(row=0, column=1, padx=(6, 0))
+        self.res_head = ttk.Label(left, text="Results", style="Head.TLabel")
+        self.res_head.grid(row=1, column=0, columnspan=2, sticky="w", pady=(12, 4))
         res_frame, self.res_tree = self._tree(left, ("title", "artist", "dur"))
         res_frame.grid(row=2, column=0, columnspan=2, sticky="nsew")
         self.res_tree.bind("<Double-1>", lambda e: self.play_result())
         self.res_tree.bind("<Return>", lambda e: self.play_result())
         btns = ttk.Frame(left, style="Panel.TFrame")
-        btns.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
-        ttk.Button(btns, text="Play", command=self.play_result).pack(side="left")
-        ttk.Button(btns, text="Add to queue", command=self.add_selected).pack(side="left", padx=6)
-        ttk.Button(btns, text="Add to playlist", command=self.add_to_playlist).pack(side="left")
+        btns.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        for i, (txt, sty, cmd) in enumerate([
+                ("Play", "Accent.TButton", self.play_result),
+                ("Play all", "Small.TButton", self.play_all),
+                ("+ Queue", "Small.TButton", self.add_selected),
+                ("+ Playlist", "Small.TButton", self.add_to_playlist)]):
+            ttk.Button(btns, text=txt, style=sty, width=len(txt) + 2,
+                       command=cmd).pack(side="left", padx=(0 if i == 0 else 6, 0))
 
         # Right: now playing + queue
         right = ttk.Frame(r, style="Panel.TFrame", padding=10)
-        right.grid(row=0, column=1, sticky="nsew", padx=(5, 10), pady=(10, 5))
+        right.grid(row=1, column=1, sticky="nsew", padx=(5, 10), pady=(8, 5))
         right.columnconfigure(0, weight=1)
         right.rowconfigure(2, weight=1)
         card = ttk.Frame(right, style="Card.TFrame", padding=10)
@@ -167,20 +225,25 @@ class App:
         # Blank placeholder so the label is sized in pixels, not characters.
         self.blank_art = tk.PhotoImage(width=ART, height=ART)
         self.art_label = tk.Label(card, bg="#333333", image=self.blank_art, bd=0)
-        self.art_label.grid(row=0, column=0, rowspan=2)
+        self.art_label.grid(row=0, column=0, rowspan=3)
+        ttk.Label(card, text="NOW PLAYING", style="CardAccent.TLabel").grid(
+            row=0, column=1, sticky="sw", padx=12)
         self.np_title = ttk.Label(card, text="Nothing playing", style="Title.TLabel",
-                                  wraplength=200)
-        self.np_title.grid(row=0, column=1, sticky="sw", padx=10)
+                                  wraplength=220)
+        self.np_title.grid(row=1, column=1, sticky="w", padx=12, pady=(2, 0))
         self.np_artist = ttk.Label(card, text="Search for a song", style="CardDim.TLabel",
-                                   wraplength=200)
-        self.np_artist.grid(row=1, column=1, sticky="nw", padx=10)
+                                   wraplength=220)
+        self.np_artist.grid(row=2, column=1, sticky="nw", padx=12)
+        card.rowconfigure(0, weight=1)
+        card.rowconfigure(2, weight=1)
 
         qhead = ttk.Frame(right, style="Panel.TFrame")
         qhead.grid(row=1, column=0, sticky="ew", pady=(10, 4))
-        ttk.Label(qhead, text="QUEUE", style="Head.TLabel").pack(side="left")
+        ttk.Label(qhead, text="Up next", style="Head.TLabel").pack(side="left")
         for txt, cmd in (("Clear", self.clear_queue), ("Down", lambda: self.move(1)),
                          ("Up", lambda: self.move(-1)), ("Remove", self.remove)):
-            ttk.Button(qhead, text=txt, command=cmd).pack(side="right", padx=(4, 0))
+            ttk.Button(qhead, text=txt, style="Small.TButton",
+                       command=cmd).pack(side="right", padx=(4, 0))
         q_frame, self.q_tree = self._tree(right, ("title", "artist"))
         q_frame.grid(row=2, column=0, sticky="nsew")
         self.q_tree.bind("<Double-1>", lambda e: self.play_queue_item())
@@ -191,10 +254,10 @@ class App:
 
         # Bottom: player bar
         bar = ttk.Frame(r, style="Panel.TFrame", padding=(10, 8))
-        bar.grid(row=1, column=0, columnspan=2, sticky="ew", padx=10, pady=(5, 10))
+        bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=10, pady=(5, 10))
         bar.columnconfigure(4, weight=1)
         ttk.Button(bar, text="|\u25c0", width=3, command=self.prev).grid(row=0, column=0)
-        self.play_btn = ttk.Button(bar, text="\u25b6", width=3, style="Accent.TButton",
+        self.play_btn = ttk.Button(bar, text="\u25b6", width=3, style="Big.TButton",
                                    command=self.toggle)
         self.play_btn.grid(row=0, column=1, padx=6)
         ttk.Button(bar, text="\u25b6|", width=3, command=self.next).grid(row=0, column=2)
@@ -214,7 +277,7 @@ class App:
 
         self.status_var = tk.StringVar(value="Ready")
         tk.Label(r, textvariable=self.status_var, bg=BG, fg=DIM, anchor="w",
-                 font=("Segoe UI", 9)).grid(row=2, column=0, columnspan=2, sticky="ew",
+                 font=("Segoe UI", 9)).grid(row=3, column=0, columnspan=2, sticky="ew",
                                              padx=12, pady=(0, 6))
 
     def _tree(self, parent, cols):
@@ -227,10 +290,11 @@ class App:
             t.heading(c, text=names[c], anchor="w")
             t.column(c, anchor="w", width=80 if c == "dur" else 160,
                      stretch=c != "dur")
+        t.tag_configure("odd", background="#1f1f1f")
         sb = ttk.Scrollbar(frame, orient="vertical", command=t.yview)
         t.configure(yscrollcommand=sb.set)
         t.grid(row=0, column=0, sticky="nsew")
-        sb.grid(row=0, column=1, sticky="ns")
+        sb.grid(row=0, column=1, sticky="ns", padx=(4, 0))
         return frame, t
 
     def _keys(self):
@@ -254,19 +318,65 @@ class App:
         q = self.search_var.get().strip()
         if not q:
             return
+        self._tab_on("search")
+        self.res_head.config(text=f"Results for \u201c{q}\u201d")
         self.status(f"Searching \u201c{q}\u201d\u2026")
-        self.run_bg(self.ytm.search, (q,), done=self._show_results)
+        self._mix_req = None
+
+        def done(tracks):
+            if self.tab == "search":
+                self._show_results(tracks)
+        self.run_bg(self.ytm.search, (q,), done=done)
 
     def _show_results(self, tracks):
         self.results = tracks
         self.res_tree.delete(*self.res_tree.get_children())
         for i, t in enumerate(tracks):
-            self.res_tree.insert("", "end", iid=str(i),
+            self.res_tree.insert("", "end", iid=str(i), tags=("odd",) if i % 2 else (),
                                  values=(t["title"], t["artist"], t["duration"]))
         if tracks:
             self.res_tree.selection_set("0")
             self.res_tree.focus_set()
         self.status(f"{len(tracks)} songs" if tracks else "No results")
+
+    def _tab_on(self, key):
+        self.tab = key
+        for k, b in self.tabs.items():
+            b.config(style="TabOn.TButton" if k == key else "Tab.TButton")
+
+    def show_tab(self, key):
+        if key == "search":
+            self._tab_on("search")
+            self.search_entry.focus_set()
+        else:
+            self.show_mix(key)
+
+    def show_mix(self, kind):
+        self._tab_on(kind)
+        name = "Daily Mix" if kind == "daily" else "New Finds"
+        sub = ("made from what you play" if kind == "daily"
+               else "artists you haven't heard yet")
+        self.res_head.config(text=f"{name}  \u00b7  {sub}")
+        self.res_tree.delete(*self.res_tree.get_children())
+        self.results = []           # so Play all never plays the old list
+        self.status(f"Making your {name}\u2026")
+        fn = self.taste.daily_mix if kind == "daily" else self.taste.new_finds
+        self._mix_req = token = object()
+
+        def done(tracks):
+            if self._mix_req is not token or self.tab != kind:
+                return              # user switched tabs while this was loading
+            self._show_results(tracks)
+            if not self.taste.has_history():
+                self.status("Trending in India for now. Play some songs and "
+                            "your mixes will learn your taste")
+        self.run_bg(fn, done=done)
+
+    def play_all(self):
+        if not self.results:
+            return
+        self.queue = list(self.results)
+        self.play_index(0)
 
     def _selected_result(self):
         sel = self.res_tree.selection()
@@ -277,7 +387,8 @@ class App:
         self.q_tree.delete(*self.q_tree.get_children())
         for i, t in enumerate(self.queue):
             mark = "\u25b6 " if i == self.index else ""
-            self.q_tree.insert("", "end", iid=str(i), values=(mark + t["title"], t["artist"]))
+            self.q_tree.insert("", "end", iid=str(i), tags=("odd",) if i % 2 else (),
+                               values=(mark + t["title"], t["artist"]))
 
     def add_selected(self):
         t = self._selected_result()
@@ -337,7 +448,9 @@ class App:
             return
         self.index = i
         t = self.queue[i]
+        self._note_skip()
         self.current = t
+        self.counted = False
         self._refresh_queue()
         self.np_title.config(text=t["title"])
         self.np_artist.config(text=t["artist"])
@@ -361,6 +474,17 @@ class App:
             else:
                 self._error(e)
         self.run_bg(self.ytm.stream_url, (tid, retry), done=done, fail=fail)
+
+    def _note_skip(self):
+        """Leaving a song in its first 15 seconds counts as a skip."""
+        t = self.current
+        if t and not self.counted:
+            try:
+                if self.player.position() < 15:
+                    self.taste.skipped(t)
+            except Exception:
+                pass
+        self.counted = True
 
     def toggle(self):
         if self.current is None:
@@ -409,6 +533,11 @@ class App:
             self.dur_lbl.config(text=fmt(dur))
             if dur and not self.seeking:
                 self.seek_var.set(pos / dur * 100)
+            # 30 seconds in (or most of a short song) counts as a play.
+            if self.current and not self.counted and pos and (
+                    pos > 30 or (dur and pos > dur * 0.6)):
+                self.counted = True
+                self.taste.played(self.current)
         except Exception:
             pass
         self.root.after(500, self._tick)
