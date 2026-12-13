@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ember - a free, lightweight YouTube Music player for old PCs</title>
-<meta name="description" content="Ember is a free, open-source desktop music player that streams YouTube Music without a browser. Runs smoothly on old PCs with 4 GB of RAM. Windows, Linux and macOS.">
+<meta name="description" content="Ember is a free, open-source desktop music player that streams YouTube Music without a browser. Runs smoothly on old PCs with 4 GB of RAM. Windows, Linux, macOS and Android.">
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="canonical" href="https://ember.senvor.dev/">
 <meta property="og:title" content="Ember - YouTube Music for old PCs">
@@ -47,6 +47,7 @@ h1 span{background:linear-gradient(90deg,var(--accent2),var(--accent));-webkit-b
 .sub a{color:var(--dim);text-decoration:underline}
 .shot{margin:54px auto 0;max-width:1000px;border:1px solid var(--line);box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,106,26,.08),0 -1px 40px rgba(255,106,26,.12)}
 .shot img{display:block;width:100%;height:auto}
+.shot.phone{max-width:280px;border-radius:22px;overflow:hidden}
 section{padding:80px 0 10px}
 h2{font-size:34px;font-weight:700;letter-spacing:-.01em;margin-bottom:10px}
 .kicker{font-family:"JetBrains Mono",monospace;color:var(--accent);font-size:13px;letter-spacing:.08em;text-transform:uppercase;margin-bottom:8px}
@@ -56,7 +57,13 @@ h2{font-size:34px;font-weight:700;letter-spacing:-.01em;margin-bottom:10px}
 .card h3{font-size:18px;margin-bottom:6px}
 .card p{color:var(--dim);font-size:15px;line-height:1.55}
 .card .ic{font-family:"JetBrains Mono",monospace;color:var(--accent);font-size:14px;margin-bottom:12px;display:block}
-.dl{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.dl{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.dl .card{position:relative}
+.dl .card.on{order:-1}
+.dl .card.on::before{content:"Recommended for you";position:absolute;top:-11px;left:16px;background:var(--accent);color:#000;font-size:12px;font-weight:600;padding:2px 8px;letter-spacing:.02em}
+.note[data-for]{display:none}
+.note[data-for].on{display:block}
+@media (max-width:1100px){.dl{grid-template-columns:1fr 1fr}}
 .dl .card{display:flex;flex-direction:column}
 .dl .card.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
 .dl .card p{flex:1;margin-bottom:16px}
@@ -98,13 +105,13 @@ footer a{color:var(--dim);text-decoration:underline}
   <header class="hero">
     <div class="tag">FREE &middot; OPEN SOURCE &middot; <span id="ver">LATEST</span></div>
     <h1>YouTube Music, <span>without the heavy browser.</span></h1>
-    <p class="lead">Ember is a small desktop music player that streams YouTube Music straight to mpv. It runs smoothly on old PCs, uses about 100 MB of RAM, and needs no account.</p>
+    <p class="lead" id="lead">Ember is a small desktop music player that streams YouTube Music straight to mpv. It runs smoothly on old PCs, uses about 100 MB of RAM, and needs no account.</p>
     <div class="cta">
       <a class="btn" id="main-dl" href="https://github.com/Senvor/Ember/releases/latest/download/Ember-Setup-x64.exe">Download for Windows</a>
       <a class="btn ghost" href="https://github.com/Senvor/Ember">View the code on GitHub</a>
     </div>
-    <p class="sub" id="main-sub">Windows 10 and 11, 64-bit &middot; <a href="#download">Linux and macOS</a></p>
-    <div class="shot"><img src="img/screenshot.webp" width="1000" height="620" alt="Ember playing a song, with search results on the left and the queue on the right"></div>
+    <p class="sub" id="main-sub">Windows 10 and 11, 64-bit &middot; <a href="#download">Linux, macOS and Android</a></p>
+    <div class="shot" id="shot"><img src="img/screenshot.webp" width="1000" height="620" alt="Ember playing a song, with search results on the left and the queue on the right"></div>
   </header>
 
   <section id="features">
@@ -147,8 +154,16 @@ footer a{color:var(--dim);text-decoration:underline}
         <a class="btn" href="https://github.com/Senvor/Ember/releases/latest/download/Ember-macos-arm64.zip">Download .zip</a>
         <div class="alt">First time: right-click Ember, then Open</div>
       </div>
+      <div class="card" data-os="android">
+        <h3>Android</h3>
+        <p>Android 8 or newer. A native app with background playback, lock-screen controls and one-tap updates.</p>
+        <a class="btn" href="https://github.com/Senvor/Ember/releases/latest/download/Ember-android.apk">Download .apk</a>
+        <div class="alt">First time: allow your browser to install apps</div>
+      </div>
     </div>
-    <div class="note"><b>Seeing "Windows protected your PC"?</b> Ember isn't code-signed yet, so Windows doesn't recognise the publisher. Click <b>More info</b>, then <b>Run anyway</b>. The full source is on GitHub if you want to check it first.</div>
+    <div class="note" data-for="win"><b>Seeing "Windows protected your PC"?</b> Ember isn't code-signed yet, so Windows doesn't recognise the publisher. Click <b>More info</b>, then <b>Run anyway</b>. The full source is on GitHub if you want to check it first.</div>
+    <div class="note" data-for="android"><b>Seeing "For your security, your phone can't install unknown apps"?</b> Ember isn't on the Play Store yet. Tap <b>Settings</b>, turn on <b>Allow from this source</b>, then go back and tap <b>Install</b>. After that, Ember updates itself from inside the app.</div>
+    <div class="note" data-for="ios"><b>On an iPhone or iPad?</b> There's no iOS app yet. Send this page to your computer or Android phone to get Ember there.</div>
   </section>
 
   <section id="open-source">
@@ -191,8 +206,8 @@ footer a{color:var(--dim);text-decoration:underline}
     <details><summary>Is it safe to install?</summary><p>The full source code is public on GitHub, and every download is built from it automatically by GitHub Actions. Windows shows a warning only because Ember isn't code-signed, which costs money every year.</p></details>
     <details><summary>Does it work offline?</summary><p>Songs you've downloaded play with no internet. Searching and streaming need a connection.</p></details>
     <details><summary>Songs stopped playing. What do I do?</summary><p>YouTube changes things often. Update Ember when it offers, since fixes usually ship quickly. If it still breaks, open Help in Ember and press Report a problem.</p></details>
-    <details><summary>How do I uninstall it?</summary><p>On Windows go to Settings, Apps, Installed apps, Ember, Uninstall. Your settings stay in <code>%APPDATA%\Ember</code> and saved songs in <code>%LOCALAPPDATA%\Ember\Songs</code>, so delete those too if you want everything gone. On Linux and macOS, just delete the app.</p></details>
-    <details><summary>What does Ember collect about me?</summary><p>Nothing. It talks to YouTube Music to search and play, and to GitHub once per launch to check for updates. Your history, playlists and settings stay on your PC.</p></details>
+    <details><summary>How do I uninstall it?</summary><p>On Windows go to Settings, Apps, Installed apps, Ember, Uninstall. Your settings stay in <code>%APPDATA%\Ember</code> and saved songs in <code>%LOCALAPPDATA%\Ember\Songs</code>, so delete those too if you want everything gone. On Linux and macOS, just delete the app. On Android, long-press Ember and tap Uninstall.</p></details>
+    <details><summary>What does Ember collect about me?</summary><p>Nothing. It talks to YouTube Music to search and play, and to GitHub once per launch to check for updates. Your history, playlists and settings stay on your device.</p></details>
   </section>
 
   <footer>
@@ -204,15 +219,24 @@ footer a{color:var(--dim);text-decoration:underline}
 </div>
 <script>
 (function(){
-  var ua=navigator.userAgent, os=/Mac/.test(ua)&&!/iPhone|iPad/.test(ua)?"mac":/Linux/.test(ua)&&!/Android/.test(ua)?"linux":"win";
+  var ua=navigator.userAgent, touchMac=/Macintosh/.test(ua)&&navigator.maxTouchPoints>1;
+  var os=/Android/.test(ua)?"android":/iPhone|iPad|iPod/.test(ua)||touchMac?"ios":/Mac/.test(ua)?"mac":/Linux|CrOS/.test(ua)?"linux":"win";
   var map={
-    win:["Download for Windows","https://github.com/Senvor/Ember/releases/latest/download/Ember-Setup-x64.exe",'Windows 10 and 11, 64-bit &middot; <a href="#download">Linux and macOS</a>'],
-    linux:["Download for Linux","https://github.com/Senvor/Ember/releases/latest/download/Ember-linux-x64.tar.gz",'64-bit &middot; <a href="#download">Windows and macOS</a>'],
-    mac:["Download for macOS","https://github.com/Senvor/Ember/releases/latest/download/Ember-macos-arm64.zip",'Apple Silicon &middot; <a href="#download">Windows and Linux</a>']
+    win:["Download for Windows","https://github.com/Senvor/Ember/releases/latest/download/Ember-Setup-x64.exe",'Windows 10 and 11, 64-bit &middot; <a href="#download">Linux, macOS and Android</a>'],
+    linux:["Download for Linux","https://github.com/Senvor/Ember/releases/latest/download/Ember-linux-x64.tar.gz",'64-bit &middot; <a href="#download">Windows, macOS and Android</a>'],
+    mac:["Download for macOS","https://github.com/Senvor/Ember/releases/latest/download/Ember-macos-arm64.zip",'Apple Silicon &middot; <a href="#download">Windows, Linux and Android</a>'],
+    android:["Download for Android","https://github.com/Senvor/Ember/releases/latest/download/Ember-android.apk",'Android 8 or newer &middot; <a href="#download">Windows, Linux and macOS</a>'],
+    ios:["See all downloads","#download",'No iPhone app yet &middot; Ember runs on Android, Windows, Linux and macOS']
   }[os];
   var b=document.getElementById("main-dl"); b.textContent=map[0]; b.href=map[1];
   document.getElementById("main-sub").innerHTML=map[2];
+  if(os==="android"){
+    document.getElementById("lead").textContent="Ember streams YouTube Music on your phone with no ads, no account and no Google app. Background play, lock-screen controls and saved songs for offline.";
+    var sh=document.getElementById("shot"); sh.classList.add("phone");
+    sh.innerHTML='<img src="img/android.webp" width="320" height="640" alt="Ember for Android home screen with a daily mix and new finds">';
+  }
   var c=document.querySelector('[data-os="'+os+'"]'); if(c) c.classList.add("on");
+  var n=document.querySelector('.note[data-for="'+os+'"]'); if(n) n.classList.add("on");
   fetch("https://api.github.com/repos/Senvor/Ember/releases/latest").then(function(r){return r.json()}).then(function(d){
     if(d&&d.tag_name) document.getElementById("ver").textContent=d.tag_name.toUpperCase();
   }).catch(function(){});
