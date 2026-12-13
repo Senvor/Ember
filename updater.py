@@ -1,7 +1,7 @@
 """Checks GitHub for a newer Ember and installs it.
 
-The installed Ember downloads the new Ember-Setup-x64.exe, runs it silently
-and starts again. The portable zip and running from source just open the
+The installed Ember downloads the new Ember-Setup-x64.exe, runs it with a
+small progress window and starts again. The portable zip and running from source just open the
 Releases page instead.
 """
 import json
@@ -69,16 +69,32 @@ def download(url, progress=None):
     return new
 
 
+MARKER = os.path.join(tempfile.gettempdir(), "ember_updating")
+
+
+def updating():
+    """True while an update is being installed (so a second launch can wait)."""
+    try:
+        import time
+        return time.time() - os.path.getmtime(MARKER) < 180  # stale after 3 min
+    except OSError:
+        return False
+
+
 def install(setup):
-    """Once Ember closes, run the installer silently, then start Ember again."""
+    """Once Ember closes, run the installer with a small progress window,
+    then start Ember again."""
     exe = os.path.abspath(sys.executable)
     bat = os.path.join(tempfile.gettempdir(), "ember_update.bat")
+    with open(MARKER, "w") as f:
+        f.write(setup)
     with open(bat, "w") as f:
         f.write(
             "@echo off\r\n"
             "timeout /t 2 /nobreak >nul\r\n"
-            f'start "" /wait "{setup}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-\r\n'
+            f'start "" /wait "{setup}" /SILENT /SUPPRESSMSGBOXES /NORESTART /SP-\r\n'
             f'del "{setup}" >nul 2>&1\r\n'
+            f'del "{MARKER}" >nul 2>&1\r\n'
             f'start "" "{exe}"\r\n'
             'del "%~f0"\r\n')
     subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000 | 0x00000008,

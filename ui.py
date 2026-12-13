@@ -12,7 +12,9 @@ from tkinter import ttk, simpledialog, messagebox
 
 from PIL import Image, ImageTk
 
+import dpi
 import fonts
+from dpi import px
 import glass
 from widgets import Equalizer, NeonSlider
 import storage
@@ -40,14 +42,22 @@ class App:
                 ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Senvor.Ember")
             except Exception:
                 pass
+        dpi.enable()
         self.root = tk.Tk()
         self.root.title("Ember")
+        global ART
+        ART = px(120) if dpi.init(self.root) else 120
         fonts.load(self.root)
         self._set_icon()
         self.settings = storage.load_settings()
         self.playlists = storage.load_playlists()
+        old = self.settings.get("scale", 1.0)
+        if old != dpi.SCALE:  # opened on a display with different scaling
+            self.settings["geometry"] = dpi.scale_geometry(self.settings["geometry"],
+                                                           old, dpi.SCALE)
+            self.settings["scale"] = dpi.SCALE
         self.root.geometry(self.settings["geometry"])
-        self.root.minsize(760, 480)
+        self.root.minsize(px(760), px(480))
         self.root.configure(bg=BG)
 
         self.ytm = YTM()
@@ -165,46 +175,46 @@ class App:
         s.configure("Title.TLabel", background=CARD, font=fonts.semi(14))
         # a little room under headings so p, g and y never get clipped
         s.configure("Head.TLabel", background=PANEL, foreground=FG,
-                    font=fonts.display(12), padding=(0, 1, 0, 3))
+                    font=fonts.display(12), padding=px((0, 1, 0, 3)))
         s.configure("Logo.TLabel", background=PANEL, foreground=FG,
                     font=fonts.display(16))
-        s.configure("TButton", background=CARD, foreground=FG, padding=(10, 5),
+        s.configure("TButton", background=CARD, foreground=FG, padding=px((10, 5)),
                     relief="flat", bordercolor=CARD, lightcolor=CARD, darkcolor=CARD)
         s.map("TButton", background=[("active", SEL)],
               lightcolor=[("active", SEL)], darkcolor=[("active", SEL)])
-        s.configure("Small.TButton", padding=(8, 3), font=(fonts.UI, 9))
+        s.configure("Small.TButton", padding=px((8, 3)), font=(fonts.UI, 9))
         s.configure("Big.TButton", background=ACCENT, foreground="#000000",
-                    font=fonts.semi(11), padding=(14, 6),
+                    font=fonts.semi(11), padding=px((14, 6)),
                     bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT)
         s.map("Big.TButton", background=[("active", "#ff8a3d")],
               lightcolor=[("active", "#ff8a3d")], darkcolor=[("active", "#ff8a3d")])
         s.configure("Accent.TButton", background=ACCENT, foreground="#000000",
-                    font=fonts.semi(10), padding=(12, 5),
+                    font=fonts.semi(10), padding=px((12, 5)),
                     bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT)
         s.map("Accent.TButton", background=[("active", "#ff8a3d")],
               lightcolor=[("active", "#ff8a3d")], darkcolor=[("active", "#ff8a3d")])
         # Pill tabs: Search / Daily Mix / New Finds
-        s.configure("Tab.TButton", background=PANEL, foreground=DIM, padding=(12, 4),
+        s.configure("Tab.TButton", background=PANEL, foreground=DIM, padding=px((12, 4)),
                     font=fonts.semi(9), **flat)
         s.map("Tab.TButton", background=[("active", CARD)], foreground=[("active", FG)],
               lightcolor=[("active", CARD)], darkcolor=[("active", CARD)])
         s.configure("TabOn.TButton", background=ACCENT, foreground="#000000",
-                    padding=(12, 4), font=fonts.semi(9),
+                    padding=px((12, 4)), font=fonts.semi(9),
                     bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT)
         s.map("TabOn.TButton", background=[("active", "#ff8a3d")])
         s.configure("TEntry", fieldbackground=CARD, foreground=FG, insertcolor=FG,
-                    padding=7, bordercolor=CARD, lightcolor=CARD, darkcolor=CARD)
+                    padding=px(7), bordercolor=CARD, lightcolor=CARD, darkcolor=CARD)
         s.map("TEntry", bordercolor=[("focus", ACCENT)], lightcolor=[("focus", CARD)])
         s.configure("Treeview", background=PANEL, fieldbackground=PANEL,
-                    foreground=FG, rowheight=28, **flat)
+                    foreground=FG, rowheight=px(28), **flat)
         s.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])  # no border
         s.map("Treeview", background=[("selected", SEL)],
               foreground=[("selected", ACCENT)])
         s.configure("Treeview.Heading", background=PANEL, foreground=DIM,
-                    relief="flat", font=fonts.semi(9), padding=(4, 4), **flat)
+                    relief="flat", font=fonts.semi(9), padding=px((4, 4)), **flat)
         s.map("Treeview.Heading", background=[("active", PANEL)])
         s.configure("Horizontal.TScale", background=ACCENT, troughcolor="#3a3a3a",
-                    sliderthickness=10, sliderlength=10, borderwidth=0,
+                    sliderthickness=px(10), sliderlength=px(10), borderwidth=0,
                     bordercolor="#3a3a3a", lightcolor="#3a3a3a", darkcolor="#3a3a3a",
                     troughrelief="flat")
         s.configure("Vertical.TScrollbar", background=EDGE, troughcolor=PANEL,
@@ -273,19 +283,19 @@ class App:
         r.rowconfigure(1, weight=1)
 
         # Left: search + results
-        left = ttk.Frame(r, style="Glass.TFrame", padding=10)
-        left.grid(row=1, column=0, sticky="nsew", padx=(14, 6), pady=(10, 6))
+        left = ttk.Frame(r, style="Glass.TFrame", padding=px(10))
+        left.grid(row=1, column=0, sticky="nsew", padx=px((14, 6)), pady=px((10, 6)))
         left.columnconfigure(0, weight=1)
         left.rowconfigure(2, weight=1)
-        top = ttk.Frame(r, style="Glass.TFrame", padding=(12, 8))
-        top.grid(row=0, column=0, columnspan=2, sticky="ew", padx=14, pady=(14, 0))
+        top = ttk.Frame(r, style="Glass.TFrame", padding=px((12, 8)))
+        top.grid(row=0, column=0, columnspan=2, sticky="ew", padx=px(14), pady=px((14, 0)))
         try:
             img = Image.open(os.path.join(storage.RES, "assets", "logo-256.png"))
-            self._logo = ImageTk.PhotoImage(img.resize((24, 24), Image.LANCZOS))
+            self._logo = ImageTk.PhotoImage(img.resize((px(24), px(24)), Image.LANCZOS))
             ttk.Label(top, image=self._logo, style="Panel.TLabel").pack(side="left")
         except Exception:
             pass
-        ttk.Label(top, text="Ember", style="Logo.TLabel").pack(side="left", padx=(6, 16))
+        ttk.Label(top, text="Ember", style="Logo.TLabel").pack(side="left", padx=px((6, 16)))
         self.tabs = {}
         self.tab = "search"
         self._mix_req = None
@@ -293,7 +303,7 @@ class App:
                          ("saved", "Saved")):
             b = ttk.Button(top, text=txt, style="Tab.TButton",
                            command=lambda k=key: self.show_tab(k))
-            b.pack(side="left", padx=(0, 4))
+            b.pack(side="left", padx=px((0, 4)))
             self.tabs[key] = b
         self.tabs["search"].config(style="TabOn.TButton")
         self.update_btn = ttk.Button(top, text="", style="Accent.TButton",
@@ -301,7 +311,7 @@ class App:
         ttk.Label(top, text=f"v{VERSION}", style="Dim.TLabel").pack(side="right")
         self.glass_btn = ttk.Button(top, text="Glass", style="Tab.TButton",
                                     command=self.toggle_glass)
-        self.glass_btn.pack(side="right", padx=(0, 8))
+        self.glass_btn.pack(side="right", padx=px((0, 8)))
 
         self.search_var = tk.StringVar()
         self.search_entry = ttk.Entry(left, textvariable=self.search_var)
@@ -309,15 +319,15 @@ class App:
         self.search_entry.bind("<Return>", lambda e: self.search())
         self.search_btn = ttk.Button(left, text="Search", style="Accent.TButton",
                                      command=self.search)
-        self.search_btn.grid(row=0, column=1, padx=(6, 0))
+        self.search_btn.grid(row=0, column=1, padx=px((6, 0)))
         self.res_head = ttk.Label(left, text="Results", style="Head.TLabel")
-        self.res_head.grid(row=1, column=0, sticky="w", pady=(12, 4))
+        self.res_head.grid(row=1, column=0, sticky="w", pady=px((12, 4)))
         res_frame, self.res_tree = self._tree(left, ("title", "artist", "dur"))
         res_frame.grid(row=2, column=0, columnspan=2, sticky="nsew")
         self.res_tree.bind("<Double-1>", lambda e: self.play_result())
         self.res_tree.bind("<Return>", lambda e: self.play_result())
         btns = ttk.Frame(left, style="Panel.TFrame")
-        btns.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        btns.grid(row=3, column=0, columnspan=2, sticky="w", pady=px((8, 0)))
         for i, (txt, sty, cmd) in enumerate([
                 ("Play", "Accent.TButton", self.play_result),
                 ("Play all", "Small.TButton", self.play_all),
@@ -328,14 +338,14 @@ class App:
         # Beside the heading so it never gets cut off on a narrow window.
         self.dl_btn = ttk.Button(left, text="Download", style="Small.TButton",
                                  width=10, command=self.download_selected)
-        self.dl_btn.grid(row=1, column=1, sticky="e", pady=(12, 4))
+        self.dl_btn.grid(row=1, column=1, sticky="e", pady=px((12, 4)))
 
         # Right: now playing + queue
-        right = ttk.Frame(r, style="Glass.TFrame", padding=10)
-        right.grid(row=1, column=1, sticky="nsew", padx=(6, 14), pady=(10, 6))
+        right = ttk.Frame(r, style="Glass.TFrame", padding=px(10))
+        right.grid(row=1, column=1, sticky="nsew", padx=px((6, 14)), pady=px((10, 6)))
         right.columnconfigure(0, weight=1)
         right.rowconfigure(2, weight=1)
-        card = ttk.Frame(right, style="Card.TFrame", padding=10)
+        card = ttk.Frame(right, style="Card.TFrame", padding=px(10))
         card.grid(row=0, column=0, sticky="ew")
         card.columnconfigure(1, weight=1)
         # Blank placeholder so the label is sized in pixels, not characters.
@@ -343,57 +353,57 @@ class App:
         self.art_label = tk.Label(card, bg="#333333", image=self.blank_art, bd=0)
         self.art_label.grid(row=0, column=0, rowspan=3)
         np_row = ttk.Frame(card, style="Card.TFrame")
-        np_row.grid(row=0, column=1, sticky="sw", padx=12)
+        np_row.grid(row=0, column=1, sticky="sw", padx=px(12))
         ttk.Label(np_row, text="NOW PLAYING", style="CardAccent.TLabel").pack(side="left")
         self.eq = Equalizer(np_row, ACCENT, CARD)
-        self.eq.pack(side="left", padx=(8, 0))
+        self.eq.pack(side="left", padx=px((8, 0)))
         self.np_title = ttk.Label(card, text="Nothing playing", style="Title.TLabel",
-                                  wraplength=220)
-        self.np_title.grid(row=1, column=1, sticky="w", padx=12, pady=(2, 0))
+                                  wraplength=px(220))
+        self.np_title.grid(row=1, column=1, sticky="w", padx=px(12), pady=px((2, 0)))
         self.np_artist = ttk.Label(card, text="Search for a song", style="CardDim.TLabel",
-                                   wraplength=220)
-        self.np_artist.grid(row=2, column=1, sticky="nw", padx=12)
+                                   wraplength=px(220))
+        self.np_artist.grid(row=2, column=1, sticky="nw", padx=px(12))
         card.rowconfigure(0, weight=1)
         card.rowconfigure(2, weight=1)
 
         qhead = ttk.Frame(right, style="Panel.TFrame")
-        qhead.grid(row=1, column=0, sticky="ew", pady=(10, 4))
+        qhead.grid(row=1, column=0, sticky="ew", pady=px((10, 4)))
         ttk.Label(qhead, text="Up next", style="Head.TLabel").pack(side="left")
         for txt, cmd in (("Clear", self.clear_queue), ("Down", lambda: self.move(1)),
                          ("Up", lambda: self.move(-1)), ("Remove", self.remove)):
             ttk.Button(qhead, text=txt, style="Small.TButton",
-                       command=cmd).pack(side="right", padx=(4, 0))
+                       command=cmd).pack(side="right", padx=px((4, 0)))
         q_frame, self.q_tree = self._tree(right, ("title", "artist"))
         q_frame.grid(row=2, column=0, sticky="nsew")
         self.q_tree.bind("<Double-1>", lambda e: self.play_queue_item())
         pl = ttk.Frame(right, style="Panel.TFrame")
-        pl.grid(row=3, column=0, sticky="w", pady=(6, 0))
+        pl.grid(row=3, column=0, sticky="w", pady=px((6, 0)))
         ttk.Button(pl, text="Save queue as playlist", command=self.save_playlist).pack(side="left")
-        ttk.Button(pl, text="Open playlist", command=self.open_playlist).pack(side="left", padx=6)
+        ttk.Button(pl, text="Open playlist", command=self.open_playlist).pack(side="left", padx=px(6))
 
         # Bottom: player bar
-        bar = ttk.Frame(r, style="Glass.TFrame", padding=(10, 8))
-        bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=14, pady=(6, 14))
+        bar = ttk.Frame(r, style="Glass.TFrame", padding=px((10, 8)))
+        bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=px(14), pady=px((6, 14)))
         bar.columnconfigure(4, weight=1)
         ttk.Button(bar, text="|\u25c0", width=3, command=self.prev).grid(row=0, column=0)
         self.play_btn = ttk.Button(bar, text="\u25b6", width=3, style="Big.TButton",
                                    command=self.toggle)
-        self.play_btn.grid(row=0, column=1, padx=6)
+        self.play_btn.grid(row=0, column=1, padx=px(6))
         ttk.Button(bar, text="\u25b6|", width=3, command=self.next).grid(row=0, column=2)
         self.pos_lbl = ttk.Label(bar, text="0:00", style="Time.TLabel", width=6, anchor="e")
-        self.pos_lbl.grid(row=0, column=3, padx=(12, 6))
+        self.pos_lbl.grid(row=0, column=3, padx=px((12, 6)))
         self.seek_var = tk.DoubleVar()
         self.seek = NeonSlider(bar, self.seek_var, ACCENT, "#3a3a3a", PANEL,
                                on_press=lambda: setattr(self, "seeking", True),
                                on_release=self._seek_release)
         self.seek.grid(row=0, column=4, sticky="ew")
         self.dur_lbl = ttk.Label(bar, text="0:00", style="Time.TLabel", width=6)
-        self.dur_lbl.grid(row=0, column=5, padx=(6, 12))
+        self.dur_lbl.grid(row=0, column=5, padx=px((6, 12)))
         ttk.Label(bar, text="VOL", style="Time.TLabel").grid(row=0, column=6)
         self.vol_var = tk.DoubleVar(value=self.settings["volume"])
         self.vol = NeonSlider(bar, self.vol_var, ACCENT, "#3a3a3a", PANEL, length=110,
                               command=lambda v: self.player.set_volume(v))
-        self.vol.grid(row=0, column=7, padx=4)
+        self.vol.grid(row=0, column=7, padx=px(4))
         # thin neon line along the top of the player bar
         self.neon = tk.Frame(bar, height=1, bg=ACCENT)
         self.neon.place(x=0, y=0, relwidth=1)
@@ -401,7 +411,7 @@ class App:
         self.status_var = tk.StringVar(value="Ready")
         self.status_lbl = tk.Label(bar, textvariable=self.status_var, bg=PANEL, fg=DIM,
                                    anchor="w", font=(fonts.UI, 9))
-        self.status_lbl.grid(row=1, column=0, columnspan=8, sticky="ew", pady=(6, 0))
+        self.status_lbl.grid(row=1, column=0, columnspan=8, sticky="ew", pady=px((6, 0)))
 
     def _tree(self, parent, cols):
         frame = ttk.Frame(parent, style="Panel.TFrame")
@@ -411,13 +421,13 @@ class App:
         names = {"title": "Title", "artist": "Artist", "dur": "Time"}
         for c in cols:
             t.heading(c, text=names[c], anchor="w")
-            t.column(c, anchor="w", width=80 if c == "dur" else 160,
+            t.column(c, anchor="w", width=px(80 if c == "dur" else 160),
                      stretch=c != "dur")
         t.tag_configure("odd", background=self._row)
         sb = ttk.Scrollbar(frame, orient="vertical", command=t.yview)
         t.configure(yscrollcommand=sb.set)
         t.grid(row=0, column=0, sticky="nsew")
-        sb.grid(row=0, column=1, sticky="ns", padx=(4, 0))
+        sb.grid(row=0, column=1, sticky="ns", padx=px((4, 0)))
         return frame, t
 
     def _keys(self):
@@ -698,13 +708,13 @@ class App:
         tag, url = found
         if not url or not updater.can_self_update():
             self.update_btn.config(text=f"Get {tag}")
-            self.update_btn.pack(side="right", padx=(0, 10))
+            self.update_btn.pack(side="right", padx=px((0, 10)))
             return
 
         def ready(new):
             self.update_file = new
             self.update_btn.config(state="normal", text=f"Restart to update")
-            self.update_btn.pack(side="right", padx=(0, 10))
+            self.update_btn.pack(side="right", padx=px((0, 10)))
             self.status(f"Ember {tag} is ready. Click Restart to update.")
         self.run_bg(updater.download, (url, None), done=ready, fail=lambda e: None)
 
@@ -859,13 +869,13 @@ class App:
             return
         win = tk.Toplevel(self.root, bg=PANEL)
         win.title("Playlists")
-        win.geometry("280x320")
+        win.geometry(f"{px(280)}x{px(320)}")
         lb = tk.Listbox(win, bg=PANEL, fg=FG, selectbackground="#2e2e2e",
                         selectforeground=ACCENT, borderwidth=0, highlightthickness=0,
                         font=(fonts.UI, 10))
         for n in self.playlists:
             lb.insert("end", f"{n}  ({len(self.playlists[n])})")
-        lb.pack(fill="both", expand=True, padx=8, pady=8)
+        lb.pack(fill="both", expand=True, padx=px(8), pady=px(8))
         names = list(self.playlists)
 
         def load(play):
@@ -886,16 +896,16 @@ class App:
                 storage.save_playlists(self.playlists)
                 win.destroy()
         row = ttk.Frame(win, style="Panel.TFrame")
-        row.pack(pady=(0, 8))
+        row.pack(pady=px((0, 8)))
         ttk.Button(row, text="Play", command=lambda: load(True)).pack(side="left")
-        ttk.Button(row, text="Load", command=lambda: load(False)).pack(side="left", padx=4)
+        ttk.Button(row, text="Load", command=lambda: load(False)).pack(side="left", padx=px(4))
         ttk.Button(row, text="Delete", command=delete).pack(side="left")
         lb.bind("<Double-1>", lambda e: load(True))
 
     # ---------- lifecycle ----------
     def quit(self):
         self.settings.update(volume=int(self.vol_var.get()), glass=self.glass_on,
-                             geometry=self.root.geometry(),
+                             geometry=self.root.geometry(), scale=dpi.SCALE,
                              queue=self.queue[-200:])
         try:
             storage.save_settings(self.settings)

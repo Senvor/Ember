@@ -139,6 +139,7 @@ Ember/
 ├── glass.py             # blurred backdrop and glass panel colours
 ├── updater.py           # checks GitHub Releases and installs updates
 ├── fonts.py             # loads the bundled fonts
+├── dpi.py               # sharp text on scaled Windows displays
 ├── installer/ember.iss  # Inno Setup script for Ember-Setup-x64.exe
 ├── version.py           # app version
 ├── assets/              # logo and app icon

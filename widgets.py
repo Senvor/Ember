@@ -6,6 +6,8 @@ the mouse, and the wheel nudges by 5.
 """
 import tkinter as tk
 
+from dpi import px
+
 
 def _mix(a, b, t):
     a, b = a.lstrip("#"), b.lstrip("#")
@@ -17,7 +19,7 @@ def _mix(a, b, t):
 class NeonSlider(tk.Canvas):
     def __init__(self, parent, variable, accent, track, bg, command=None,
                  on_press=None, on_release=None, length=120, height=18):
-        super().__init__(parent, width=length, height=height, bg=bg, bd=0,
+        super().__init__(parent, width=px(length), height=px(height), bg=bg, bd=0,
                          highlightthickness=0, cursor="hand2")
         self.var, self.accent, self.track = variable, accent, track
         self.command, self.on_press, self.on_release = command, on_press, on_release
@@ -39,8 +41,9 @@ class NeonSlider(tk.Canvas):
         self.redraw()
 
     def _value_at(self, x):
-        w = max(self.winfo_width() - 10, 1)
-        return max(0.0, min(100.0, (x - 5) / w * 100))
+        m = px(5)
+        w = max(self.winfo_width() - 2 * m, 1)
+        return max(0.0, min(100.0, (x - m) / w * 100))
 
     def _set(self, v):
         self.var.set(v)
@@ -72,25 +75,26 @@ class NeonSlider(tk.Canvas):
     def redraw(self, hover=False):
         self.delete("all")
         w, h = self.winfo_width(), self.winfo_height()
-        if w < 12:
+        if w < px(12):
             return
         y = h // 2
-        x0, x1 = 5, w - 5
+        x0, x1 = px(5), w - px(5)
         try:
             v = float(self.var.get())
         except (tk.TclError, ValueError):
             v = 0.0
         xv = x0 + (x1 - x0) * v / 100
-        self.create_line(x0, y, x1, y, fill=self.track, width=3, capstyle="round")
+        self.create_line(x0, y, x1, y, fill=self.track, width=px(3), capstyle="round")
         if xv > x0:
             # glow: a wide dim line under a thin bright one
             self.create_line(x0, y, xv, y, fill=_mix(self.accent, self.cget("bg"), 0.65),
-                             width=7, capstyle="round")
-            self.create_line(x0, y, xv, y, fill=self.accent, width=3, capstyle="round")
-        r = 6 if (hover or self.dragging) else 5
+                             width=px(7), capstyle="round")
+            self.create_line(x0, y, xv, y, fill=self.accent, width=px(3), capstyle="round")
+        r = px(6) if (hover or self.dragging) else px(5)
         self.create_rectangle(xv - r, y - r, xv + r, y + r, fill=self.cget("bg"),
-                              outline=self.accent, width=2)
-        self.create_rectangle(xv - 1, y - 1, xv + 1, y + 1, fill=self.accent, outline="")
+                              outline=self.accent, width=px(2))
+        d = px(1)
+        self.create_rectangle(xv - d, y - d, xv + d, y + d, fill=self.accent, outline="")
 
 
 class Equalizer(tk.Canvas):
@@ -98,7 +102,7 @@ class Equalizer(tk.Canvas):
     HEIGHTS = ((3, 7, 5, 9, 4), (8, 4, 9, 5, 7), (5, 9, 3, 7, 9), (9, 5, 7, 3, 6))
 
     def __init__(self, parent, accent, bg):
-        super().__init__(parent, width=22, height=12, bg=bg, bd=0, highlightthickness=0)
+        super().__init__(parent, width=px(22), height=px(12), bg=bg, bd=0, highlightthickness=0)
         self.accent, self.frame = accent, 0
 
     def step(self, playing):
@@ -106,5 +110,6 @@ class Equalizer(tk.Canvas):
         hs = self.HEIGHTS[self.frame % 4] if playing else (2, 2, 2, 2, 2)
         self.frame += 1
         for i, hh in enumerate(hs):
-            x = 1 + i * 4
-            self.create_rectangle(x, 12 - hh, x + 2, 12, fill=self.accent, outline="")
+            x = px(1 + i * 4)
+            self.create_rectangle(x, px(12 - hh), x + px(2), px(12), fill=self.accent,
+                                  outline="")
