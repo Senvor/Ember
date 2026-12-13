@@ -44,6 +44,7 @@ class YTM:
         self._lock = threading.Lock()
         self._search_cache = {}
         self._stream_cache = {}  # videoId -> (url, expires_at)
+        self._ydl_lock = threading.Lock()
         self._ydl = yt_dlp.YoutubeDL({
             "format": "bestaudio[ext=m4a]/bestaudio[acodec=opus]/bestaudio",
             "quiet": True,
@@ -120,13 +121,20 @@ class YTM:
             arts = arts.get("items", [])
         return [a["browseId"] for a in arts if a.get("browseId")]
 
-    def stream_url(self, video_id, force=False):
+    def has_stream(self, video_id):
         hit = self._stream_cache.get(video_id)
-        if hit and not force and hit[1] > time.time():
-            return hit[0]
-        info = self._ydl.extract_info(
-            f"https://music.youtube.com/watch?v={video_id}", download=False)
+        return bool(hit and hit[1] > time.time())
+
+    def stream_url(self, video_id, force=False):
+        # One at a time: yt-dlp isn't thread safe, and if a prefetch is already
+        # getting this song we just wait for it and reuse the result.
+        with self._ydl_lock:
+            hit = self._stream_cache.get(video_id)
+            if hit and not force and hit[1] > time.time():
+                return hit[0]
+            info = self._ydl.extract_info(
+                f"https://music.youtube.com/watch?v={video_id}", download=False)
         # mpv must send the same headers yt-dlp used, or YouTube answers 403
-        hit = (info["url"], info.get("http_headers") or {})
-        self._stream_cache[video_id] = (hit, time.time() + _STREAM_TTL)
-        return hit
+            hit = (info["url"], info.get("http_headers") or {})
+            self._stream_cache[video_id] = (hit, time.time() + _STREAM_TTL)
+            return hit

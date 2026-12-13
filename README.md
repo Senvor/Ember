@@ -32,7 +32,10 @@ Ember is a small music player made in Python. The YouTube Music website is way t
 - **Playlists** - save the queue as a playlist and load it later (saved as JSON)
 - **Album art** - small cached thumbnails
 - **Remembers stuff** - volume, last queue and window size are saved between launches
+- **Glass look** - the current song's cover is blurred behind frosted panels that take on its colour. The blur runs on a tiny image, so it stays light on old PCs, and the Glass button turns it off
 - **Dark theme** - with a fire orange accent
+- **Faster starts** - the next song's link is fetched while the current one plays, so skipping is quick
+- **Updates itself** - Ember checks for a new release on launch and shows an Update button. One click downloads the new `Ember.exe` and restarts
 - **Never freezes** - all network work runs in the background
 
 ## Controls
@@ -122,6 +125,9 @@ Ember/
 ├── player.py            # audio playback with mpv
 ├── ytm.py               # YouTube Music search, related songs, stream URLs
 ├── storage.py           # settings and playlists (JSON)
+├── glass.py             # blurred backdrop and glass panel colours
+├── updater.py           # checks GitHub Releases and installs updates
+├── version.py           # app version
 ├── assets/              # logo and app icon
 ├── run.bat              # runs Ember without a console window
 ├── update.bat           # updates yt-dlp

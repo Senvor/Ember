@@ -7,13 +7,17 @@ import queue
 import threading
 import tkinter as tk
 import urllib.request
+import webbrowser
 from tkinter import ttk, simpledialog, messagebox
 
 from PIL import Image, ImageTk
 
+import glass
 import storage
+import updater
 from player import Player
 from taste import Taste
+from version import VERSION
 from ytm import YTM
 
 BG, PANEL, CARD = "#121212", "#1b1b1b", "#242424"
@@ -29,14 +33,15 @@ def fmt(sec):
 
 class App:
     def __init__(self):
+        if os.name == "nt":  # own taskbar entry, so Windows shows Ember's icon
+            try:
+                import ctypes
+                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Senvor.Ember")
+            except Exception:
+                pass
         self.root = tk.Tk()
         self.root.title("Ember")
-        try:
-            icon = os.path.join(storage.RES, "assets", "logo-64.png")
-            self._icon = tk.PhotoImage(file=icon)
-            self.root.iconphoto(True, self._icon)
-        except tk.TclError:
-            pass  # missing icon is fine
+        self._set_icon()
         self.settings = storage.load_settings()
         self.playlists = storage.load_playlists()
         self.root.geometry(self.settings["geometry"])
@@ -58,13 +63,36 @@ class App:
         self.art_cache = {}
         self.seeking = False
 
+        self.glass_on = self.settings.get("glass", True)
+        self._bd_small = glass.default_backdrop()
+        self._bd_size = None
+        self._bd_job = None
+        self.art_small = {}
+        self._panel = PANEL
         self._style()
         self._build()
+        self._apply_glass()
+        self.root.bind("<Configure>", self._on_resize)
         self._keys()
         self._refresh_queue()
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
         self.root.after(50, self._pump)
         self.root.after(500, self._tick)
+        self.root.after(1500, self._warm_up)
+        self.root.after(4000, lambda: self.run_bg(updater.check, done=self._got_update,
+                                                  fail=lambda e: None))
+
+    def _set_icon(self):
+        assets = os.path.join(storage.RES, "assets")
+        try:
+            if os.name == "nt":  # .ico has every size, so it's sharp everywhere
+                self.root.iconbitmap(default=os.path.join(assets, "logo.ico"))
+            big = Image.open(os.path.join(assets, "logo-256.png"))
+            self._icons = [ImageTk.PhotoImage(big.resize((n, n), Image.LANCZOS))
+                           for n in (64, 32, 16)]
+            self.root.iconphoto(True, *self._icons)
+        except Exception:
+            pass  # missing icon is fine
 
     # ---------- threading helpers ----------
     def run_bg(self, fn, args=(), done=None, fail=None):
@@ -98,14 +126,20 @@ class App:
         self.status_var.set(text)
 
     # ---------- look ----------
-    def _style(self):
+    def _style(self, PANEL=PANEL, CARD=CARD, ROW="#1f1f1f", SEL="#2a2a2a",
+               EDGE=PANEL, BG=BG):
+        """All widget colours. Called again with glass tints on every song change."""
         s = ttk.Style(self.root)
-        s.theme_use("clam")
+        if s.theme_use() != "clam":
+            s.theme_use("clam")
+        self._row = ROW
         flat = dict(bordercolor=PANEL, lightcolor=PANEL, darkcolor=PANEL)
         s.configure(".", background=BG, foreground=FG, font=FONT, borderwidth=0,
                     focuscolor=PANEL)
         s.configure("TFrame", background=BG)
         s.configure("Panel.TFrame", background=PANEL)
+        s.configure("Glass.TFrame", background=PANEL, borderwidth=1, relief="solid",
+                    bordercolor=EDGE, lightcolor=EDGE, darkcolor=EDGE)
         s.configure("Card.TFrame", background=CARD)
         s.configure("TLabel", background=BG, foreground=FG)
         s.configure("Panel.TLabel", background=PANEL)
@@ -121,8 +155,8 @@ class App:
                     font=("Segoe UI Semibold", 13))
         s.configure("TButton", background=CARD, foreground=FG, padding=(10, 5),
                     relief="flat", bordercolor=CARD, lightcolor=CARD, darkcolor=CARD)
-        s.map("TButton", background=[("active", "#333333")],
-              lightcolor=[("active", "#333333")], darkcolor=[("active", "#333333")])
+        s.map("TButton", background=[("active", SEL)],
+              lightcolor=[("active", SEL)], darkcolor=[("active", SEL)])
         s.configure("Small.TButton", padding=(8, 3), font=("Segoe UI", 9))
         s.configure("Big.TButton", background=ACCENT, foreground="#000000",
                     font=("Segoe UI Semibold", 11), padding=(14, 6),
@@ -149,7 +183,7 @@ class App:
         s.configure("Treeview", background=PANEL, fieldbackground=PANEL,
                     foreground=FG, rowheight=28, **flat)
         s.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])  # no border
-        s.map("Treeview", background=[("selected", "#2a2a2a")],
+        s.map("Treeview", background=[("selected", SEL)],
               foreground=[("selected", ACCENT)])
         s.configure("Treeview.Heading", background=PANEL, foreground=DIM,
                     relief="flat", font=("Segoe UI Semibold", 9), padding=(4, 4), **flat)
@@ -158,26 +192,78 @@ class App:
                     sliderthickness=10, sliderlength=10, borderwidth=0,
                     bordercolor="#3a3a3a", lightcolor="#3a3a3a", darkcolor="#3a3a3a",
                     troughrelief="flat")
-        s.configure("Vertical.TScrollbar", background="#3a3a3a", troughcolor=PANEL,
+        s.configure("Vertical.TScrollbar", background=EDGE, troughcolor=PANEL,
                     arrowcolor=PANEL, gripcount=0, arrowsize=8, relief="flat", **flat)
         s.map("Vertical.TScrollbar", background=[("active", "#555555")])
 
+    # ---------- glass ----------
+    def toggle_glass(self):
+        self.glass_on = not self.glass_on
+        self.settings["glass"] = self.glass_on
+        self._apply_glass()
+
+    def _apply_glass(self, small=None):
+        if small is not None:
+            self._bd_small = small
+        if self.glass_on:
+            t = glass.tints(self._bd_small)
+            self._style(**t)
+            self._panel = t["PANEL"]
+            self._bd_size = None
+            self._render_backdrop()
+        else:
+            self._style()
+            self._panel = PANEL
+            self._bd_photo = None
+            self.backdrop.config(image="", bg=BG)
+        self._restyle_tables()
+        self.glass_btn.config(text="Glass on" if self.glass_on else "Glass off")
+
+    def _render_backdrop(self):
+        self._bd_job = None
+        if not self.glass_on:
+            return
+        size = (self.root.winfo_width(), self.root.winfo_height())
+        if size == self._bd_size or size[0] < 50:
+            return  # nothing changed, skip the work
+        self._bd_size = size
+        self._bd_photo = ImageTk.PhotoImage(glass.fill(self._bd_small, *size))
+        self.backdrop.config(image=self._bd_photo)
+
+    def _on_resize(self, e):
+        # Only the window itself, and only once the drag settles.
+        if e.widget is self.root and self.glass_on:
+            if self._bd_job:
+                self.root.after_cancel(self._bd_job)
+            self._bd_job = self.root.after(200, self._render_backdrop)
+
+    def _restyle_tables(self):
+        for t in (getattr(self, "res_tree", None), getattr(self, "q_tree", None)):
+            if t:
+                t.tag_configure("odd", background=self._row)
+        if hasattr(self, "status_lbl"):
+            self.status_lbl.config(bg=self._panel)
+
     def _build(self):
         r = self.root
+        # Glass backdrop: one label behind everything, holding the blurred art.
+        self.backdrop = tk.Label(r, bd=0, bg=BG)
+        self.backdrop.place(x=0, y=0, relwidth=1, relheight=1)
+        self.backdrop.lower()
         r.columnconfigure(0, weight=3)
         r.columnconfigure(1, weight=2)
         r.rowconfigure(1, weight=1)
 
         # Left: search + results
-        left = ttk.Frame(r, style="Panel.TFrame", padding=10)
-        left.grid(row=1, column=0, sticky="nsew", padx=(10, 5), pady=(8, 5))
+        left = ttk.Frame(r, style="Glass.TFrame", padding=10)
+        left.grid(row=1, column=0, sticky="nsew", padx=(14, 6), pady=(10, 6))
         left.columnconfigure(0, weight=1)
         left.rowconfigure(2, weight=1)
-        top = ttk.Frame(r, style="Panel.TFrame", padding=(12, 8))
-        top.grid(row=0, column=0, columnspan=2, sticky="ew", padx=10, pady=(10, 0))
+        top = ttk.Frame(r, style="Glass.TFrame", padding=(12, 8))
+        top.grid(row=0, column=0, columnspan=2, sticky="ew", padx=14, pady=(14, 0))
         try:
-            img = Image.open(os.path.join(storage.RES, "assets", "logo-64.png"))
-            self._logo = ImageTk.PhotoImage(img.resize((22, 22)))
+            img = Image.open(os.path.join(storage.RES, "assets", "logo-256.png"))
+            self._logo = ImageTk.PhotoImage(img.resize((28, 28), Image.LANCZOS))
             ttk.Label(top, image=self._logo, style="Panel.TLabel").pack(side="left")
         except Exception:
             pass
@@ -191,6 +277,12 @@ class App:
             b.pack(side="left", padx=(0, 4))
             self.tabs[key] = b
         self.tabs["search"].config(style="TabOn.TButton")
+        self.update_btn = ttk.Button(top, text="", style="Accent.TButton",
+                                     command=self.do_update)
+        ttk.Label(top, text=f"v{VERSION}", style="Dim.TLabel").pack(side="right")
+        self.glass_btn = ttk.Button(top, text="Glass", style="Tab.TButton",
+                                    command=self.toggle_glass)
+        self.glass_btn.pack(side="right", padx=(0, 8))
 
         self.search_var = tk.StringVar()
         self.search_entry = ttk.Entry(left, textvariable=self.search_var)
@@ -216,8 +308,8 @@ class App:
                        command=cmd).pack(side="left", padx=(0 if i == 0 else 6, 0))
 
         # Right: now playing + queue
-        right = ttk.Frame(r, style="Panel.TFrame", padding=10)
-        right.grid(row=1, column=1, sticky="nsew", padx=(5, 10), pady=(8, 5))
+        right = ttk.Frame(r, style="Glass.TFrame", padding=10)
+        right.grid(row=1, column=1, sticky="nsew", padx=(6, 14), pady=(10, 6))
         right.columnconfigure(0, weight=1)
         right.rowconfigure(2, weight=1)
         card = ttk.Frame(right, style="Card.TFrame", padding=10)
@@ -254,8 +346,8 @@ class App:
         ttk.Button(pl, text="Open playlist", command=self.open_playlist).pack(side="left", padx=6)
 
         # Bottom: player bar
-        bar = ttk.Frame(r, style="Panel.TFrame", padding=(10, 8))
-        bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=10, pady=(5, 10))
+        bar = ttk.Frame(r, style="Glass.TFrame", padding=(10, 8))
+        bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=14, pady=(6, 14))
         bar.columnconfigure(4, weight=1)
         ttk.Button(bar, text="|\u25c0", width=3, command=self.prev).grid(row=0, column=0)
         self.play_btn = ttk.Button(bar, text="\u25b6", width=3, style="Big.TButton",
@@ -277,9 +369,9 @@ class App:
                   command=lambda v: self.player.set_volume(float(v))).grid(row=0, column=7, padx=4)
 
         self.status_var = tk.StringVar(value="Ready")
-        tk.Label(r, textvariable=self.status_var, bg=BG, fg=DIM, anchor="w",
-                 font=("Segoe UI", 9)).grid(row=3, column=0, columnspan=2, sticky="ew",
-                                             padx=12, pady=(0, 6))
+        self.status_lbl = tk.Label(bar, textvariable=self.status_var, bg=PANEL, fg=DIM,
+                                   anchor="w", font=("Segoe UI", 9))
+        self.status_lbl.grid(row=1, column=0, columnspan=8, sticky="ew", pady=(6, 0))
 
     def _tree(self, parent, cols):
         frame = ttk.Frame(parent, style="Panel.TFrame")
@@ -291,7 +383,7 @@ class App:
             t.heading(c, text=names[c], anchor="w")
             t.column(c, anchor="w", width=80 if c == "dur" else 160,
                      stretch=c != "dur")
-        t.tag_configure("odd", background="#1f1f1f")
+        t.tag_configure("odd", background=self._row)
         sb = ttk.Scrollbar(frame, orient="vertical", command=t.yview)
         t.configure(yscrollcommand=sb.set)
         t.grid(row=0, column=0, sticky="nsew")
@@ -466,6 +558,7 @@ class App:
                 self._retried = retry
                 self.player.play(url, headers)
                 self.status(f"Playing {t['title']}")
+                self.root.after(5000, lambda: self._prefetch_next(tid))
 
         def fail(e):
             if not retry and "403" in str(e):  # expired URL, get a fresh one
@@ -477,6 +570,54 @@ class App:
             else:
                 self._error(e)
         self.run_bg(self.ytm.stream_url, (tid, retry), done=done, fail=fail)
+
+    # ---------- speed ----------
+    def _warm_up(self):
+        """Load the heavy bits in the background so the first song starts faster."""
+        def warm():
+            self.ytm.api  # creates the YouTube Music client
+            if self.queue:  # the song you're most likely to play first
+                self.ytm.stream_url(self.queue[max(self.index, 0)]["id"])
+        self.run_bg(warm, fail=lambda e: None)
+
+    def _prefetch_next(self, tid):
+        """While a song plays, get the next song's link ready."""
+        if not self.current or self.current["id"] != tid:
+            return
+        nxt = self.index + 1
+        if nxt < len(self.queue) and not self.ytm.has_stream(self.queue[nxt]["id"]):
+            self.run_bg(self.ytm.stream_url, (self.queue[nxt]["id"],), fail=lambda e: None)
+
+    # ---------- updates ----------
+    def _got_update(self, found):
+        if not found:
+            return
+        self.update_info = found
+        self.update_btn.config(text=f"Update to {found[0]}")
+        self.update_btn.pack(side="right", padx=(0, 10))
+
+    def do_update(self):
+        tag, url = self.update_info
+        if not url or not updater.can_self_update():
+            webbrowser.open(updater.PAGE)
+            return
+        if not messagebox.askyesno("Update Ember", f"Download Ember {tag} and restart?",
+                                   parent=self.root):
+            return
+        self.update_btn.config(state="disabled", text="Downloading\u2026")
+
+        def progress(p):
+            self.events.put((lambda: self.update_btn.config(text=f"Downloading {p}%"), ()))
+
+        def ready(new):
+            self.status("Restarting into the new version\u2026")
+            updater.install(new)
+            self.quit()
+
+        def failed(e):
+            self.update_btn.config(state="normal", text=f"Update to {tag}")
+            self.status(f"Update failed: {str(e)[:80]}")
+        self.run_bg(updater.download, (url, progress), done=ready, fail=failed)
 
     def _play_failed(self, code):
         """mpv couldn't open the stream (usually YouTube refused the URL)."""
@@ -545,8 +686,11 @@ class App:
         # Two updates a second keeps CPU near zero.
         try:
             pos, dur = self.player.position(), self.player.duration()
-            self.pos_lbl.config(text=fmt(pos))
-            self.dur_lbl.config(text=fmt(dur))
+            p, d = fmt(pos), fmt(dur)
+            if p != self.pos_lbl.cget("text"):  # skip redraws when nothing changed
+                self.pos_lbl.config(text=p)
+            if d != self.dur_lbl.cget("text"):
+                self.dur_lbl.config(text=d)
             if dur and not self.seeking:
                 self.seek_var.set(pos / dur * 100)
             # 30 seconds in (or most of a short song) counts as a play.
@@ -563,24 +707,30 @@ class App:
         url = t.get("thumb")
         if not url:
             self.art_label.config(image=self.blank_art)
+            self._apply_glass(glass.default_backdrop())
             return
         if url in self.art_cache:
             self.art_label.config(image=self.art_cache[url])
+            self._apply_glass(self.art_small[url])
             return
 
         def fetch():
             data = urllib.request.urlopen(url, timeout=10).read()
             img = Image.open(io.BytesIO(data)).convert("RGB")
             img.thumbnail((ART, ART))  # resize once, cache the result
-            return img
+            return img, glass.backdrop(img)  # blur off the UI thread
 
-        def show(img):
+        def show(res):
+            img, small = res
             photo = ImageTk.PhotoImage(img)
             if len(self.art_cache) > 50:
                 self.art_cache.clear()
+                self.art_small.clear()
             self.art_cache[url] = photo
+            self.art_small[url] = small
             if self.current is t:
                 self.art_label.config(image=photo)
+                self._apply_glass(small)
         self.run_bg(fetch, done=show, fail=lambda e: None)
 
     # ---------- playlists ----------
@@ -644,7 +794,7 @@ class App:
 
     # ---------- lifecycle ----------
     def quit(self):
-        self.settings.update(volume=int(self.vol_var.get()),
+        self.settings.update(volume=int(self.vol_var.get()), glass=self.glass_on,
                              geometry=self.root.geometry(),
                              queue=self.queue[-200:])
         try:
