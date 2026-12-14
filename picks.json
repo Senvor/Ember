@@ -2,17 +2,68 @@
   "title": "Senvor's Picks",
   "subtitle": "Hand-picked by Ember's creator",
   "songs": [
-    {"q": "Arijit Singh Tum Hi Ho"},
-    {"q": "The Weeknd Blinding Lights"},
-    {"q": "Prateek Kuhad cold/mess"},
-    {"q": "AP Dhillon Excuses"},
-    {"q": "Lil Peep Star Shopping"},
-    {"q": "Arctic Monkeys 505"},
-    {"q": "Anuv Jain Baarishein"},
-    {"q": "Kendrick Lamar Not Like Us"},
-    {"q": "Ritviz Udd Gaye"},
-    {"q": "Joji Glimpse of Us"},
-    {"q": "Diljit Dosanjh Born to Shine"},
-    {"q": "Billie Eilish BIRDS OF A FEATHER"}
+    {
+      "q": "Maroon 5 Misery"
+    },
+    {
+      "q": "Bebe Rexha Meant to Be Florida Georgia Line"
+    },
+    {
+      "q": "Eminem Berzerk"
+    },
+    {
+      "q": "Ariana Grande 7 rings"
+    },
+    {
+      "q": "Maroon 5 Sugar"
+    },
+    {
+      "q": "Ariana Grande thank u, next"
+    },
+    {
+      "q": "Eminem Godzilla"
+    },
+    {
+      "q": "Imagine Dragons Believer"
+    },
+    {
+      "q": "Bebe Rexha I'm a Mess"
+    },
+    {
+      "q": "Arijit Singh Tum Hi Ho"
+    },
+    {
+      "q": "The Weeknd Blinding Lights"
+    },
+    {
+      "q": "Prateek Kuhad cold/mess"
+    },
+    {
+      "q": "AP Dhillon Excuses"
+    },
+    {
+      "q": "Lil Peep Star Shopping"
+    },
+    {
+      "q": "Arctic Monkeys 505"
+    },
+    {
+      "q": "Anuv Jain Baarishein"
+    },
+    {
+      "q": "Kendrick Lamar Not Like Us"
+    },
+    {
+      "q": "Ritviz Udd Gaye"
+    },
+    {
+      "q": "Joji Glimpse of Us"
+    },
+    {
+      "q": "Diljit Dosanjh Born to Shine"
+    },
+    {
+      "q": "Billie Eilish BIRDS OF A FEATHER"
+    }
   ]
 }
