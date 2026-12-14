@@ -12,7 +12,20 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -147,7 +160,11 @@ private fun EmberApp(
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 Column {
-                    MiniPlayer(vm, onOpen = { nowPlaying = true })
+                    AnimatedVisibility(
+                        visible = player.current != null,
+                        enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                    ) { MiniPlayer(vm, onOpen = { nowPlaying = true }) }
                     NavigationBar(containerColor = Panel, tonalElevation = 0.dp) {
                         val items = listOf(
                             Triple("Home", Icons.Rounded.Home, "navHome"),
@@ -158,7 +175,14 @@ private fun EmberApp(
                             NavigationBarItem(
                                 selected = tab == i,
                                 onClick = { tab = i },
-                                icon = { Icon(icon, label) },
+                                icon = {
+                                    val s by animateFloatAsState(
+                                        if (tab == i) 1.15f else 1f,
+                                        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                                        label = "navIcon"
+                                    )
+                                    Icon(icon, label, Modifier.graphicsLayer { scaleX = s; scaleY = s })
+                                },
                                 label = { Text(label) },
                                 modifier = Modifier.testTag(tag),
                                 colors = NavigationBarItemDefaults.colors(
@@ -176,19 +200,31 @@ private fun EmberApp(
         ) { inner ->
             val pad = PaddingValues(bottom = inner.calculateBottomPadding() + 8.dp)
             Box(Modifier.fillMaxSize().padding(top = 0.dp)) {
-                when (tab) {
-                    0 -> HomeScreen(vm, pad, onSettings = { settings = true },
-                        onUpdate = { openUrl(it.apkUrl) }, share = share)
-                    1 -> SearchScreen(vm, pad, searchFocus, share)
-                    else -> LibraryScreen(vm, pad, libraryTab, { libraryTab = it }, share)
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = {
+                        val dir = if (targetState > initialState) 1 else -1
+                        (fadeIn(tween(240, delayMillis = 60)) +
+                            slideInHorizontally(tween(300)) { w -> dir * w / 10 }) togetherWith
+                            (fadeOut(tween(160)) + slideOutHorizontally(tween(300)) { w -> -dir * w / 10 })
+                    },
+                    label = "tabs",
+                ) { shown ->
+                    when (shown) {
+                        0 -> HomeScreen(vm, pad, onSettings = { settings = true },
+                            onUpdate = { openUrl(it.apkUrl) }, share = share)
+                        1 -> SearchScreen(vm, pad, searchFocus, share)
+                        else -> LibraryScreen(vm, pad, libraryTab, { libraryTab = it }, share)
+                    }
                 }
             }
         }
 
         AnimatedVisibility(
             visible = nowPlaying && player.current != null,
-            enter = slideInVertically(tween(320)) { it },
-            exit = slideOutVertically(tween(260)) { it },
+            enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow)) { it } +
+                fadeIn(tween(200)) + scaleIn(initialScale = 0.96f),
+            exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(220)),
         ) {
             NowPlaying(
                 vm,

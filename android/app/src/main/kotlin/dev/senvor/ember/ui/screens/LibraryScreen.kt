@@ -163,6 +163,7 @@ private fun SavedTab(vm: EmberViewModel, pad: PaddingValues, share: (Track) -> U
         }
         items(list, key = { "d" + it.id }) { t ->
             TrackRow(t, onClick = { vm.playAll(list, list.indexOf(t)) },
+                modifier = Modifier.animateItem(),
                 playing = t.id == p.current?.id, saved = true,
                 actions = songActions(vm, t, saved = true, share = share))
         }

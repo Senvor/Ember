@@ -59,6 +59,11 @@ import dev.senvor.ember.ui.EmberViewModel
 import dev.senvor.ember.ui.SectionTitle
 import dev.senvor.ember.ui.Shelf
 import dev.senvor.ember.ui.Skeleton
+import dev.senvor.ember.ui.enterRise
+import dev.senvor.ember.ui.pressScale
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.remember
 import dev.senvor.ember.ui.TrackRow
 import dev.senvor.ember.ui.songActions
 import dev.senvor.ember.ui.theme.Accent
@@ -117,6 +122,7 @@ fun HomeScreen(
             itemsIndexed(home.repeat.tracks.take(8), key = { _, t -> "r" + t.id }) { i, t ->
                 TrackRow(
                     t, onClick = { vm.playAll(home.repeat.tracks, i) },
+                    modifier = Modifier.enterRise(i),
                     playing = t.id == playingId, saved = t.id in saved,
                     actions = songActions(vm, t, t.id in saved, share)
                 )
@@ -243,7 +249,9 @@ private fun CoverRow(shelf: Shelf, playingId: String?, onPlay: (Int) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             itemsIndexed(shelf.tracks, key = { _, t -> "f" + t.id }) { i, t ->
-                Column(Modifier.width(140.dp).clip(RoundedCornerShape(10.dp)).clickable { onPlay(i) }) {
+                val press = remember { MutableInteractionSource() }
+                Column(Modifier.width(140.dp).enterRise(i, 24).pressScale(press).clip(RoundedCornerShape(10.dp))
+                    .clickable(interactionSource = press, indication = ripple()) { onPlay(i) }) {
                     Box {
                         Art(t.bigArt, Modifier.fillMaxWidth().aspectRatio(1f), corner = 10.dp)
                         Box(

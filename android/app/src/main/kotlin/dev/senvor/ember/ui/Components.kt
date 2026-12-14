@@ -135,10 +135,12 @@ fun TrackRow(
     actions: List<TrackAction> = emptyList(),
     leading: (@Composable () -> Unit)? = null,
 ) {
+    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Row(
         modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .pressScale(press, 0.97f)
+            .clickable(interactionSource = press, indication = androidx.compose.material3.ripple(), onClick = onClick)
             .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -255,7 +257,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: (@Compos
 @Composable
 fun EmptyNote(icon: ImageVector, title: String, body: String, modifier: Modifier = Modifier) {
     Column(
-        modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 48.dp),
+        modifier.fillMaxWidth().enterRise().padding(horizontal = 40.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(icon, null, tint = Accent.copy(alpha = 0.8f), modifier = Modifier.size(44.dp))

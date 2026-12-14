@@ -3,6 +3,25 @@ package dev.senvor.ember.ui.screens
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import dev.senvor.ember.ui.pressScale
+import kotlinx.coroutines.launch
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -106,19 +125,29 @@ fun NowPlaying(
         return
     }
     val tint = rememberArtColor(t.bigArt)
-    var drag by remember { mutableFloatStateOf(0f) }
+    val drag = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    // The cover sits back a little while paused and springs forward when music plays.
+    val artScale by animateFloatAsState(
+        if (p.isPlaying || p.buffering) 1f else 0.86f,
+        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        label = "artScale"
+    )
 
     BackHandler(onBack = onClose)
 
     Box(
         Modifier.fillMaxSize()
-            .offset { IntOffset(0, drag.coerceAtLeast(0f).roundToInt()) }
+            .offset { IntOffset(0, drag.value.coerceAtLeast(0f).roundToInt()) }
             .background(Bg)
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
-                    onDragEnd = { if (drag > 260f) onClose() else drag = 0f },
-                    onDragCancel = { drag = 0f },
-                ) { _, dy -> drag += dy }
+                    onDragEnd = {
+                        if (drag.value > 260f) onClose()
+                        else scope.launch { drag.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)) }
+                    },
+                    onDragCancel = { scope.launch { drag.animateTo(0f, spring()) } },
+                ) { _, dy -> scope.launch { drag.snapTo((drag.value + dy).coerceAtLeast(0f)) } }
             }
             .testTag("nowPlaying")
     ) {
@@ -150,10 +179,22 @@ fun NowPlaying(
             }
 
             Spacer(Modifier.weight(0.6f))
-            AnimatedContent(t.id, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "art") { _ ->
+            AnimatedContent(
+                targetState = p.index to t,
+                contentKey = { it.second.id },
+                transitionSpec = {
+                    val dir = if (targetState.first >= initialState.first) 1 else -1
+                    (slideInHorizontally(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) { w -> dir * w } +
+                        fadeIn(tween(250))) togetherWith
+                        (slideOutHorizontally(tween(280)) { w -> -dir * w / 2 } + fadeOut(tween(200)) +
+                            scaleOut(targetScale = 0.9f))
+                },
+                label = "art",
+            ) { (_, shown) ->
                 Art(
-                    t.bigArt,
+                    shown.bigArt,
                     Modifier.fillMaxWidth().aspectRatio(1f)
+                        .graphicsLayer { scaleX = artScale; scaleY = artScale }
                         .shadow(28.dp, RoundedCornerShape(18.dp), ambientColor = tint, spotColor = tint),
                     corner = 18.dp
                 )
@@ -161,11 +202,22 @@ fun NowPlaying(
             Spacer(Modifier.weight(0.5f))
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(t.title, style = MaterialTheme.typography.headlineSmall, maxLines = 1,
-                        modifier = Modifier.basicMarquee())
-                    Text(t.artist, style = MaterialTheme.typography.titleMedium, color = Dim, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
+                AnimatedContent(
+                    targetState = t,
+                    contentKey = { it.id },
+                    transitionSpec = {
+                        (fadeIn(tween(260, delayMillis = 80)) + slideInVertically(tween(300)) { h -> h / 3 }) togetherWith
+                            fadeOut(tween(150)) using SizeTransform(clip = false)
+                    },
+                    modifier = Modifier.weight(1f),
+                    label = "titles",
+                ) { shown ->
+                    Column {
+                        Text(shown.title, style = MaterialTheme.typography.headlineSmall, maxLines = 1,
+                            modifier = Modifier.basicMarquee())
+                        Text(shown.artist, style = MaterialTheme.typography.titleMedium, color = Dim, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 val prog = downloading[t.id]
                 when {
@@ -187,19 +239,37 @@ fun NowPlaying(
                 IconButton(onClick = vm::toggleShuffle) {
                     Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (p.shuffle) Accent else Dim)
                 }
-                IconButton(onClick = vm::previous, modifier = Modifier.size(56.dp)) {
+                val prevPress = remember { MutableInteractionSource() }
+                IconButton(onClick = vm::previous, interactionSource = prevPress,
+                    modifier = Modifier.size(56.dp).pressScale(prevPress, 0.85f)) {
                     Icon(Icons.Rounded.SkipPrevious, "Previous", modifier = Modifier.size(38.dp))
                 }
+                val playPress = remember { MutableInteractionSource() }
                 Box(
-                    Modifier.size(76.dp).clip(CircleShape).background(Accent).clickable(onClick = vm::toggle)
+                    Modifier.size(76.dp).pressScale(playPress, 0.88f).clip(CircleShape).background(Accent)
+                        .clickable(interactionSource = playPress, indication = ripple(), onClick = vm::toggle)
                         .testTag("playPause"),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (p.buffering) CircularProgressIndicator(color = Color.Black, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
-                    else Icon(if (p.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        if (p.isPlaying) "Pause" else "Play", tint = Color.Black, modifier = Modifier.size(42.dp))
+                    val state = when { p.buffering -> 2; p.isPlaying -> 1; else -> 0 }
+                    AnimatedContent(
+                        targetState = state,
+                        transitionSpec = {
+                            (scaleIn(initialScale = 0.5f, animationSpec = spring(dampingRatio = 0.6f)) + fadeIn(tween(150))) togetherWith
+                                (scaleOut(targetScale = 0.5f) + fadeOut(tween(120)))
+                        },
+                        label = "playIcon",
+                    ) { st ->
+                        when (st) {
+                            2 -> CircularProgressIndicator(color = Color.Black, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
+                            1 -> Icon(Icons.Rounded.Pause, "Pause", tint = Color.Black, modifier = Modifier.size(42.dp))
+                            else -> Icon(Icons.Rounded.PlayArrow, "Play", tint = Color.Black, modifier = Modifier.size(42.dp))
+                        }
+                    }
                 }
-                IconButton(onClick = vm::next, modifier = Modifier.size(56.dp)) {
+                val nextPress = remember { MutableInteractionSource() }
+                IconButton(onClick = vm::next, interactionSource = nextPress,
+                    modifier = Modifier.size(56.dp).pressScale(nextPress, 0.85f)) {
                     Icon(Icons.Rounded.SkipNext, "Next", modifier = Modifier.size(38.dp))
                 }
                 IconButton(onClick = vm::cycleRepeat) {
@@ -287,10 +357,23 @@ fun MiniPlayer(vm: EmberViewModel, onOpen: () -> Unit, modifier: Modifier = Modi
             .testTag("miniPlayer")
     ) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Art(t.smallArt, Modifier.size(44.dp), corner = 8.dp)
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(t.artist, style = MaterialTheme.typography.bodySmall, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            AnimatedContent(
+                targetState = t,
+                contentKey = { it.id },
+                transitionSpec = {
+                    (fadeIn(tween(250)) + slideInVertically(tween(280)) { h -> h / 2 }) togetherWith
+                        (fadeOut(tween(160)) + slideOutVertically(tween(280)) { h -> -h / 2 })
+                },
+                modifier = Modifier.weight(1f),
+                label = "miniTrack",
+            ) { shown ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Art(shown.smallArt, Modifier.size(44.dp), corner = 8.dp)
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(shown.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(shown.artist, style = MaterialTheme.typography.bodySmall, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
             IconButton(onClick = vm::toggle) {
                 if (p.buffering) CircularProgressIndicator(Modifier.size(22.dp), color = Accent, strokeWidth = 2.dp)
@@ -299,9 +382,12 @@ fun MiniPlayer(vm: EmberViewModel, onOpen: () -> Unit, modifier: Modifier = Modi
             }
             IconButton(onClick = vm::next) { Icon(Icons.Rounded.SkipNext, "Next") }
         }
+        val target = if (dur > 0) (p.positionMs.toFloat() / dur).coerceIn(0f, 1f) else 0f
+        // Glide between position ticks instead of jumping once a second.
+        val frac by animateFloatAsState(target, tween(if (p.isPlaying) 1000 else 200, easing = LinearEasing), label = "miniProg")
         Box(
             Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp)
-                .fillMaxWidth(if (dur > 0) (p.positionMs.toFloat() / dur).coerceIn(0f, 1f) else 0f)
+                .fillMaxWidth(frac)
                 .height(2.dp).background(Accent)
         )
     }

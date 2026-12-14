@@ -31,6 +31,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import dev.senvor.ember.ui.enterRise
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -135,7 +136,7 @@ fun SearchScreen(
                     saved = t.id in saved,
                     progress = downloading[t.id],
                     actions = songActions(vm, t, t.id in saved, share),
-                    modifier = Modifier.testTag("result")
+                    modifier = Modifier.animateItem().enterRise(s.results.indexOf(t)).testTag("result")
                 )
             }
         }
