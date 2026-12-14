@@ -55,6 +55,9 @@ object Py {
     suspend fun searchPlaylists(query: String): List<OnlinePlaylist> =
         OnlinePlaylist.listFrom(call("search_playlists", query, 20)?.toString())
 
+    /** Diagnostics for the emulator test: which yt-dlp is loaded and what it finds. */
+    suspend fun ytDlpStatus(query: String): String = call("yt_dlp_status", query)?.toString() ?: ""
+
     /** Every playable song in a YouTube Music playlist: (title, author, tracks). */
     suspend fun playlist(id: String): Triple<String, String, List<Track>> {
         val o = JSONObject(call("playlist", id).toString())

@@ -52,6 +52,7 @@ class AppTest {
     private fun log(line: String) {
         report.appendText(line + "\n")
         println("EMBER-TEST: $line")
+        android.util.Log.i("EMBER-TEST", line)
     }
 
     private fun shot(name: String) {
@@ -213,11 +214,24 @@ class AppTest {
 
     @Test
     fun playlistSearch() {
+        val status = runBlocking { runCatching { Py.ytDlpStatus("arijit singh") } }
+        status.onSuccess { s ->
+            val o = org.json.JSONObject(s)
+            log("yt-dlp: ${if (o.optBoolean("real")) "real ${o.optString("version")}" else "STUB"}${o.optString("error").let { if (it.isBlank()) "" else " error=$it" }}")
+            val pop = o.optJSONArray("popular") ?: org.json.JSONArray()
+            log("yt-dlp popular playlists for arijit singh: ${pop.length()}")
+            for (i in 0 until pop.length()) {
+                val p = pop.getJSONObject(i)
+                log("yt-dlp popular #${i + 1}: ${p.optString("title")} | by ${p.optString("author")} | ${p.optString("id")}")
+            }
+        }.onFailure { log("yt-dlp status: FAILED $it") }
         val api = runBlocking { runCatching { Py.searchPlaylists("arijit singh") } }
         log("python playlist search: ${api.map { "${it.size} playlists, first=${it.firstOrNull()?.title}" }.getOrElse { "FAILED $it" }}")
         api.getOrNull()?.take(3)?.forEachIndexed { i, p ->
             log("arijit singh playlist #${i + 1}: ${p.title} | by ${p.author} | ${p.count.ifBlank { "?" }} songs | ${p.id}")
         }
+        val top3 = api.getOrNull()?.take(3).orEmpty()
+        log("popular (PL/OLAK) first: ${top3.isNotEmpty() && top3.all { it.id.startsWith("PL") || it.id.startsWith("OLAK") }}")
         waitFor(45_000) { rule.onAllNodesWithTag("navSearch").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("navSearch").performClick()
         rule.onNodeWithTag("mode_Playlists").performClick()
