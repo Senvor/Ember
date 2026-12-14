@@ -16,6 +16,7 @@ import dev.senvor.ember.data.Downloads
 import dev.senvor.ember.data.OnlinePlaylist
 import dev.senvor.ember.data.Py
 import dev.senvor.ember.data.Store
+import dev.senvor.ember.data.TopArtist
 import dev.senvor.ember.data.Track
 import dev.senvor.ember.data.Updater
 import dev.senvor.ember.playback.PlaybackService
@@ -52,6 +53,21 @@ data class Shelf(
     val failed: Boolean = false,
 )
 
+/** Your top artists on Home: same loading/failed flags as a Shelf. */
+data class ArtistShelf(
+    val artists: List<TopArtist> = emptyList(),
+    val loading: Boolean = false,
+    val failed: Boolean = false,
+)
+
+/** An artist opened from Home: their top songs in a bottom sheet. */
+data class OpenArtist(
+    val artist: TopArtist,
+    val tracks: List<Track> = emptyList(),
+    val loading: Boolean = true,
+    val error: String? = null,
+)
+
 data class HomeState(
     val daily: Shelf = Shelf(),
     val finds: Shelf = Shelf(),
@@ -59,7 +75,18 @@ data class HomeState(
     val picksTitle: String = "Senvor's Picks",
     val picksSub: String = "",
     val repeat: Shelf = Shelf(),
-)
+    /** The mood chip whose playlist is being looked up, if any. */
+    val moodLoading: String? = null,
+    val because: Shelf = Shelf(),
+    val becauseTitle: String = "",
+    val artists: ArtistShelf = ArtistShelf(),
+    val recent: Shelf = Shelf(),
+    val trending: Shelf = Shelf(),
+    val artist: OpenArtist? = null,
+) {
+    val busy: Boolean get() = daily.loading || finds.loading || picks.loading || repeat.loading ||
+        because.loading || artists.loading || recent.loading || trending.loading
+}
 
 enum class SearchMode { Songs, Playlists }
 
@@ -253,7 +280,76 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
         }
         shelf({ _home.value.finds }, { s -> _home.update { it.copy(finds = s) } }) { Py.newFinds() }
         shelf({ _home.value.repeat }, { s -> _home.update { it.copy(repeat = s) } }) { Py.topSongs() }
+
+        // New sections: each loads on its own and hides itself if it fails or comes back empty.
+        shelf({ _home.value.because }, { s -> _home.update { it.copy(because = s) } }) {
+            val seed = Py.lastPlayed() ?: return@shelf emptyList()
+            _home.update { it.copy(becauseTitle = seed.title) }
+            Py.radio(seed.id).filter { it.id != seed.id }
+        }
+        shelf({ _home.value.recent }, { s -> _home.update { it.copy(recent = s) } }) { Py.recent(10) }
+        shelf({ _home.value.trending }, { s -> _home.update { it.copy(trending = s) } }) { Py.trendingIndia() }
+        val a = _home.value.artists
+        if (!a.loading && (force || a.artists.isEmpty())) {
+            _home.update { it.copy(artists = a.copy(loading = true, failed = false)) }
+            viewModelScope.launch {
+                val r = runCatching { Py.topArtists(8) }
+                _home.update {
+                    it.copy(artists = ArtistShelf(artists = r.getOrDefault(a.artists), loading = false,
+                        failed = r.isFailure || r.getOrNull().isNullOrEmpty()))
+                }
+            }
+        }
     }
+
+    /** A mood chip on Home: find "<mood> songs" playlists and open the first one,
+     *  in the same playlist view search uses. [onOpened] switches to that view. */
+    fun openMood(mood: String, onOpened: () -> Unit) {
+        if (_home.value.moodLoading != null) return
+        _home.update { it.copy(moodLoading = mood) }
+        viewModelScope.launch {
+            val q = "$mood songs"
+            val list = runCatching { Py.searchPlaylists(q) }.getOrDefault(emptyList())
+            _home.update { it.copy(moodLoading = null) }
+            val first = list.firstOrNull()
+            if (first == null) {
+                _toasts.tryEmit("Couldn't find a $mood playlist. Check your connection.")
+                return@launch
+            }
+            searchJob?.cancel()
+            suggestJob?.cancel()
+            _search.update {
+                it.copy(query = q, mode = SearchMode.Playlists, playlists = list, searched = true,
+                    loading = false, error = null, suggestions = emptyList())
+            }
+            openPlaylist(first)
+            onOpened()
+        }
+    }
+
+    private var artistJob: Job? = null
+
+    /** Open one of your top artists in a sheet with their top songs. */
+    fun openArtist(a: TopArtist) {
+        artistJob?.cancel()
+        _home.update { it.copy(artist = OpenArtist(a)) }
+        artistJob = viewModelScope.launch {
+            val r = runCatching { Py.artist(a.id).first }
+            _home.update { h ->
+                val o = h.artist ?: return@update h
+                if (o.artist.id != a.id) return@update h
+                val tracks = r.getOrDefault(emptyList())
+                h.copy(artist = o.copy(tracks = tracks, loading = false,
+                    error = when {
+                        r.isFailure -> "Couldn't load this artist. Check your connection."
+                        tracks.isEmpty() -> "No songs Ember can play for this artist."
+                        else -> null
+                    }))
+            }
+        }
+    }
+
+    fun closeArtist() { artistJob?.cancel(); _home.update { it.copy(artist = null) } }
 
     // ---------- search ----------
     private var suggestJob: Job? = null

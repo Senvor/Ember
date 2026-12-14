@@ -109,28 +109,60 @@ class YTM:
             "thumb": thumbs[-1]["url"] if thumbs else "",
         }
 
+    def _yt_playlists(self, query, limit=15):
+        """Public playlists from regular YouTube search. YouTube ranks these by
+        popularity, so big label/fan playlists (T-Series, Zee Music...) come first."""
+        from urllib.parse import quote_plus
+        url = ("https://www.youtube.com/results?search_query=" + quote_plus(query)
+               + "&sp=EgIQAw%253D%253D")  # filter: playlists
+        opts = {"quiet": True, "no_warnings": True, "extract_flat": True,
+                "skip_download": True, "playlistend": limit}
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=False) or {}
+        except Exception:
+            return []
+        out = []
+        for e in info.get("entries") or []:
+            pid = e.get("id") or ""
+            if not pid.startswith(("PL", "OLAK", "RDCLAK")):
+                continue  # skip auto-mixes and anything that isn't a real playlist
+            thumbs = e.get("thumbnails") or []
+            out.append({
+                "id": pid,
+                "title": e.get("title") or "Untitled playlist",
+                "author": e.get("channel") or e.get("uploader") or "YouTube",
+                "count": str(e.get("playlist_count") or ""),
+                "thumb": thumbs[-1]["url"] if thumbs else "",
+            })
+        return out
+
     def search_playlists(self, query, limit=20):
-        """Playlists on YouTube Music that match the query: featured ones first,
-        then playlists made by listeners."""
+        """Playlists that match the query: the most popular public playlists people
+        have made first, then YouTube Music's own, then more listener playlists."""
         key = "pl:" + query.strip().lower()
         if key in self._search_cache:
             return self._search_cache[key]
-        out, seen = [], set()
-        for flt in ("featured_playlists", "community_playlists"):
+
+        def grab(flt):
             try:
                 with self._lock:
                     res = self.api.search(query, filter=flt, limit=limit)
             except Exception:
-                continue
-            for r in res:
-                p = self._plist(r)
-                if p["id"] and p["id"] not in seen:
-                    seen.add(p["id"])
-                    out.append(p)
-        if not out:  # some regions only answer the plain filter
-            with self._lock:
-                res = self.api.search(query, filter="playlists", limit=limit)
-            out = [p for p in map(self._plist, res) if p["id"]]
+                return []
+            return [p for p in map(self._plist, res) if p["id"]]
+
+        popular = self._yt_playlists(query, 15)
+        featured = grab("featured_playlists")
+        community = grab("community_playlists")
+        if not (popular or featured or community):  # some regions only answer this
+            community = grab("playlists")
+
+        out, seen = [], set()
+        for p in popular[:10] + featured + popular[10:] + community:
+            if p["id"] not in seen:
+                seen.add(p["id"])
+                out.append(p)
         self._search_cache[key] = out
         return out
 

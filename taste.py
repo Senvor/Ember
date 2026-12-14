@@ -23,6 +23,7 @@ class Taste:
         self.h.setdefault("songs", {})    # id -> {track, score, last}
         self.h.setdefault("artists", {})  # id -> {name, score, last}
         self.h.setdefault("mixes", {})    # name -> {date, tracks}
+        self.h.setdefault("recent", [])   # track dicts, newest first, no repeats
 
     def _save(self):
         try:
@@ -53,6 +54,8 @@ class Taste:
         if t.get("artist_id"):
             self._bump(self.h["artists"], t["artist_id"], 1.0,
                        name=t["artist"].split(",")[0])
+        recent = [r for r in self.h.get("recent", []) if r.get("id") != track["id"]]
+        self.h["recent"] = ([track] + recent)[:50]
         self._save()
 
     def skipped(self, t):
@@ -70,6 +73,50 @@ class Taste:
 
     def has_history(self):
         return bool(self._top(self.h["songs"], 1))
+
+    # ---------- home sections ----------
+    def recent(self, n=10):
+        """The last songs you played, newest first, each one once."""
+        return list(self.h.get("recent", []))[:n]
+
+    def last_played(self):
+        """The song you played most recently (highest "last"), or None."""
+        songs = [v for v in self.h["songs"].values() if v.get("track", {}).get("id")]
+        if not songs:
+            return None
+        return max(songs, key=lambda v: v["last"])["track"]
+
+    def top_artists(self, n=8):
+        """Your most played artists right now, with the cover of their most played song."""
+        now = time.time()
+        out = []
+        for aid, v in self._top(self.h["artists"], n):
+            mine = [s for s in self.h["songs"].values()
+                    if s.get("track", {}).get("artist_id") == aid]
+            best = max(mine, key=lambda s: self._decayed(s, now), default=None)
+            out.append({"id": aid, "name": v.get("name") or "Unknown",
+                        "thumb": best["track"].get("thumb", "") if best else ""})
+        return out
+
+    def trending_india(self, artists=6, per_artist=3):
+        """What's charting in India today: a few top songs from each trending artist.
+        Built once a day and cached like the other mixes."""
+        m = self.h["mixes"].get("trend_in")
+        if m and m.get("date") == _today() and m.get("tracks"):
+            return m["tracks"]
+        rnd = random.Random(_today() + "trend_in")
+        pool = []
+        for aid in self.ytm.trending_artists("IN")[:artists]:
+            try:
+                pool += self.ytm.artist(aid)[0][:per_artist]
+            except Exception:
+                pass
+        rnd.shuffle(pool)
+        tracks = self._dedupe(pool)
+        if tracks:  # don't cache an empty list (e.g. no internet)
+            self.h["mixes"]["trend_in"] = {"date": _today(), "tracks": tracks}
+            self._save()
+        return tracks
 
     # ---------- mixes ----------
     def _cached(self, name):

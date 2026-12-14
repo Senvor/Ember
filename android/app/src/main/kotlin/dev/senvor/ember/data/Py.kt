@@ -67,6 +67,19 @@ object Py {
     suspend fun dailyMix() = tracks("daily_mix", 30)
     suspend fun newFinds() = tracks("new_finds", 25)
     suspend fun topSongs() = tracks("top_songs", 20)
+    suspend fun recent(n: Int = 10) = tracks("recent", n)
+    suspend fun trendingIndia() = tracks("trending_india")
+
+    /** The song played most recently, or null with no history yet. */
+    suspend fun lastPlayed(): Track? {
+        val s = call("last_played")?.toString()
+        if (s.isNullOrBlank() || s == "null") return null
+        return Track.fromJson(JSONObject(s)).takeIf { it.id.isNotBlank() }
+    }
+
+    /** Your most played artists right now. */
+    suspend fun topArtists(n: Int = 8): List<TopArtist> =
+        TopArtist.listFrom(call("top_artists", n)?.toString())
 
     /** Creator's Picks: (title, subtitle, tracks), read live from picks.json in the repo. */
     suspend fun picks(): Triple<String, String, List<Track>> {

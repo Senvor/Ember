@@ -107,6 +107,25 @@ def top_songs(n=20):
     return _out([v["track"] for _, v in _taste._top(_taste.h["songs"], int(n))])
 
 
+def last_played():
+    """The song played most recently, for "Because you played"."""
+    return _out(_taste.last_played())
+
+
+def top_artists(n=8):
+    """Your top artists: [{id, name, thumb}]."""
+    return _out(_taste.top_artists(int(n)))
+
+
+def recent(n=10):
+    """The last songs played, newest first, each once."""
+    return _out(_taste.recent(int(n)))
+
+
+def trending_india():
+    """Songs from the artists trending in India today, cached for the day."""
+    return _out(_taste.trending_india())
+
 
 def song(video_id):
     """Title, artist and cover for one song, for links shared into the app.
