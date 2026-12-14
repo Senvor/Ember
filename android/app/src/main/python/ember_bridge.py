@@ -21,26 +21,50 @@ def init(data_dir):
     os.environ["EMBER_DATA"] = data_dir
     if not sys.argv or not sys.argv[0]:
         sys.argv = [os.path.join(data_dir, "ember")]
-    # Android resolves audio with NewPipeExtractor, so yt-dlp isn't bundled.
-    # ytm.py imports it at the top, so give it a stand-in.
+    # The real yt-dlp is bundled (see build.gradle.kts) so ytm.py can search
+    # YouTube for popular playlists. Audio never goes through it on Android:
+    # streams and downloads are resolved by NewPipeExtractor on the Kotlin side,
+    # and this bridge exposes no stream_url/download. If the import ever fails,
+    # fall back to a stand-in so the rest of ytm.py still works.
     if "yt_dlp" not in sys.modules:
         try:
             import yt_dlp  # noqa: F401
-        except ImportError:
-            stub = types.ModuleType("yt_dlp")
-
-            class YoutubeDL:
-                def __init__(self, *a, **k):
-                    pass
-
-                def extract_info(self, *a, **k):
-                    raise RuntimeError("yt-dlp is not used on Android")
-            stub.YoutubeDL = YoutubeDL
-            sys.modules["yt_dlp"] = stub
-    from ytm import YTM
+        except Exception:
+            sys.modules["yt_dlp"] = _yt_dlp_stub()
+    import ytm
     from taste import Taste
-    _ytm = YTM()
+    try:
+        _ytm = ytm.YTM()
+    except Exception:
+        # Never let yt-dlp take the whole app down: search, Home and
+        # playlists only need ytmusicapi. Retry with the stand-in.
+        if getattr(ytm.yt_dlp, "EMBER_STUB", False):
+            raise
+        ytm.yt_dlp = sys.modules["yt_dlp"] = _yt_dlp_stub()
+        _ytm = ytm.YTM()
     _taste = Taste(_ytm)
+
+
+def _yt_dlp_stub():
+    """Stand-in for yt_dlp when the real one can't load. Playlist search then
+    falls back to YouTube Music's own playlists."""
+    stub = types.ModuleType("yt_dlp")
+    stub.EMBER_STUB = True
+
+    class YoutubeDL:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, *a, **k):
+            raise RuntimeError("yt-dlp is not available on this build")
+    stub.YoutubeDL = YoutubeDL
+    return stub
 
 
 def _out(v):
@@ -53,6 +77,26 @@ def search(query, limit=25):
 
 def search_playlists(query, limit=20):
     return _out(_ytm.search_playlists(query, limit=int(limit)))
+
+
+def yt_dlp_status(query="arijit singh"):
+    """Which yt-dlp is loaded, and the first raw popular playlists it finds.
+    Used by the emulator test so CI shows whether popular playlist search works."""
+    mod = sys.modules.get("yt_dlp")
+    stub = bool(getattr(mod, "EMBER_STUB", False))
+    version = ""
+    if not stub:
+        try:
+            from yt_dlp.version import __version__ as version
+        except Exception:
+            version = "unknown"
+    try:
+        popular = _ytm._yt_playlists(query, 5)[:3]
+        err = ""
+    except Exception as e:  # _yt_playlists swallows errors, but just in case
+        popular, err = [], repr(e)
+    return _out({"real": not stub, "version": version,
+                 "popular": popular, "error": err})
 
 
 def playlist(playlist_id):

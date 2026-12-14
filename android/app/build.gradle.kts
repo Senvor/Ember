@@ -96,7 +96,12 @@ android {
 chaquopy {
     defaultConfig {
         version = "3.11" // 3.12+ has no 32-bit ARM build; 3.11 keeps older phones in
-        pip { install("ytmusicapi") }
+        pip {
+            install("ytmusicapi")
+            // Only used for YouTube playlist search (popular playlists first).
+            // Audio streams still come from NewPipeExtractor, see Streams.kt.
+            install("yt-dlp")
+        }
     }
     sourceSets {
         getByName("main") {

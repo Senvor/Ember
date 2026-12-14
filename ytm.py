@@ -38,6 +38,15 @@ def _js_runtimes():
     return rt or None
 
 
+def _with_js(opts):
+    """Add js_runtimes only when one was found. New yt-dlp rejects None here,
+    and leaving it out lets yt-dlp use its own default (e.g. on Android)."""
+    rt = _js_runtimes()
+    if rt:
+        opts["js_runtimes"] = rt
+    return opts
+
+
 class YTM:
     def __init__(self):
         self._api = None
@@ -45,14 +54,13 @@ class YTM:
         self._search_cache = {}
         self._stream_cache = {}  # videoId -> (url, expires_at)
         self._ydl_lock = threading.Lock()
-        self._ydl = yt_dlp.YoutubeDL({
+        self._ydl = yt_dlp.YoutubeDL(_with_js({
             "format": "bestaudio[ext=m4a]/bestaudio[acodec=opus]/bestaudio",
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
             "skip_download": True,
-            "js_runtimes": _js_runtimes(),
-        })
+        }))
 
     @property
     def api(self):
@@ -310,9 +318,8 @@ class YTM:
             "outtmpl": os.path.join(folder, "%(title).80B [%(id)s].%(ext)s"),
             "windowsfilenames": True,
             "progress_hooks": [hook],
-            "js_runtimes": _js_runtimes(),
         }
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with yt_dlp.YoutubeDL(_with_js(opts)) as ydl:
             info = ydl.extract_info(
                 f"https://music.youtube.com/watch?v={video_id}", download=True)
             path = info.get("requested_downloads", [{}])[0].get("filepath") \
