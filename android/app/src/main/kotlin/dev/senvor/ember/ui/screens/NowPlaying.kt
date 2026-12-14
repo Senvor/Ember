@@ -29,6 +29,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -136,14 +137,27 @@ fun NowPlaying(
 
     BackHandler(onBack = onClose)
 
+    // Swipe down: the player follows your finger, shrinks a touch and rounds its corners.
+    val pull = (drag.value / 900f).coerceIn(0f, 1f)
     Box(
         Modifier.fillMaxSize()
-            .offset { IntOffset(0, drag.value.coerceAtLeast(0f).roundToInt()) }
+            .graphicsLayer {
+                translationY = drag.value
+                val sc = 1f - 0.08f * pull
+                scaleX = sc; scaleY = sc
+                shape = RoundedCornerShape((32 * pull).dp)
+                clip = pull > 0f
+                alpha = 1f - 0.25f * pull
+            }
             .background(Bg)
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onDragEnd = {
-                        if (drag.value > 260f) onClose()
+                        if (drag.value > 260f) scope.launch {
+                            drag.animateTo(drag.value + 400f, tween(140))
+                            onClose()
+                            drag.snapTo(0f)
+                        }
                         else scope.launch { drag.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)) }
                     },
                     onDragCancel = { scope.launch { drag.animateTo(0f, spring()) } },
@@ -191,9 +205,23 @@ fun NowPlaying(
                 },
                 label = "art",
             ) { (_, shown) ->
+                var swipe by remember { mutableFloatStateOf(0f) }
                 Art(
                     shown.bigArt,
                     Modifier.fillMaxWidth().aspectRatio(1f)
+                        .pointerInput(Unit) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    when {
+                                        swipe < -160f -> vm.next()
+                                        swipe > 160f -> vm.previous()
+                                    }
+                                    swipe = 0f
+                                },
+                                onDragCancel = { swipe = 0f },
+                            ) { _, dx -> swipe += dx }
+                        }
+                        .graphicsLayer { translationX = swipe * 0.5f; rotationZ = swipe / 90f }
                         .graphicsLayer { scaleX = artScale; scaleY = artScale }
                         .shadow(28.dp, RoundedCornerShape(18.dp), ambientColor = tint, spotColor = tint),
                     corner = 18.dp
@@ -348,8 +376,43 @@ fun MiniPlayer(vm: EmberViewModel, onOpen: () -> Unit, modifier: Modifier = Modi
     val t = p.current ?: return
     val tint = rememberArtColor(t.smallArt)
     val dur = p.durationMs.takeIf { it > 0 } ?: (parseDuration(t.duration) * 1000)
+    val scope = rememberCoroutineScope()
+    val dy = remember { Animatable(0f) }
+    val dx = remember { Animatable(0f) }
+    val back = spring<Float>(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)
     Box(
         modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+            .graphicsLayer {
+                translationY = dy.value
+                translationX = dx.value
+                val lift = (-dy.value / 300f).coerceIn(0f, 1f)
+                scaleX = 1f + 0.04f * lift; scaleY = 1f + 0.04f * lift
+                alpha = 1f - (kotlin.math.abs(dx.value) / 900f).coerceIn(0f, 0.5f)
+            }
+            // Swipe up to open the player
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragEnd = {
+                        val open = dy.value < -90f
+                        if (open) onOpen()
+                        scope.launch { dy.animateTo(0f, back) }
+                    },
+                    onDragCancel = { scope.launch { dy.animateTo(0f, back) } },
+                ) { _, d -> scope.launch { dy.snapTo((dy.value + d).coerceIn(-300f, 24f)) } }
+            }
+            // Swipe sideways to skip
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        when {
+                            dx.value < -140f -> vm.next()
+                            dx.value > 140f -> vm.previous()
+                        }
+                        scope.launch { dx.animateTo(0f, back) }
+                    },
+                    onDragCancel = { scope.launch { dx.animateTo(0f, back) } },
+                ) { _, d -> scope.launch { dx.snapTo(dx.value + d) } }
+            }
             .clip(RoundedCornerShape(14.dp))
             .background(Brush.horizontalGradient(listOf(tint.copy(alpha = 0.35f), Color(0xFF242424))))
             .background(Color(0xFF1E1E1E).copy(alpha = 0.55f))

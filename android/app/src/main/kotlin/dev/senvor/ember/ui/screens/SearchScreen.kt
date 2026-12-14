@@ -11,6 +11,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.rounded.NorthWest
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -105,6 +119,17 @@ fun SearchScreen(
                 if (s.loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Card)
             }
         }
+        if (s.suggestions.isNotEmpty()) {
+            itemsIndexed(s.suggestions, key = { _, q -> "q$q" }) { i, q ->
+                SuggestionRow(
+                    q, typed = s.query,
+                    onPick = { vm.runSearch(q); fm.clearFocus() },
+                    onFill = { vm.setQuery("$q ") },
+                    modifier = Modifier.animateItem().enterRise(i, 10).testTag("suggestion"),
+                )
+            }
+            item { Spacer(Modifier.height(8.dp)) }
+        }
         when {
             s.error != null -> item { EmptyNote(Icons.Rounded.CloudOff, "No connection", s.error!!) }
             s.results.isEmpty() && s.searched && !s.loading -> item {
@@ -139,6 +164,38 @@ fun SearchScreen(
                     modifier = Modifier.animateItem().enterRise(s.results.indexOf(t)).testTag("result")
                 )
             }
+        }
+    }
+}
+
+
+/** One suggestion: the part already typed stays dim, the rest is bold, like YouTube Music.
+ *  The arrow puts the suggestion into the box so you can keep typing. */
+@Composable
+private fun SuggestionRow(
+    text: String,
+    typed: String,
+    onPick: () -> Unit,
+    onFill: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier.fillMaxWidth().clickable(onClick = onPick).padding(start = 20.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Rounded.Search, null, tint = Dim, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(16.dp))
+        val t = typed.trim()
+        val label = buildAnnotatedString {
+            if (t.isNotEmpty() && text.startsWith(t, ignoreCase = true)) {
+                withStyle(SpanStyle(color = Dim)) { append(text.substring(0, t.length)) }
+                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(text.substring(t.length)) }
+            } else withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(text) }
+        }
+        Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        IconButton(onClick = onFill) {
+            Icon(Icons.Rounded.NorthWest, "Fill in", tint = Dim, modifier = Modifier.size(20.dp))
         }
     }
 }

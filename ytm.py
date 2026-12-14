@@ -88,6 +88,28 @@ class YTM:
         self._search_cache[key] = tracks
         return tracks
 
+    def suggest(self, query, limit=8):
+        """What YouTube Music suggests while someone is still typing."""
+        key = query.strip().lower()
+        if not key:
+            return []
+        cache = self.__dict__.setdefault("_suggest_cache", {})
+        if key in cache:
+            return cache[key]
+        try:
+            # No lock: suggestions must never wait behind a slow search.
+            res = self.api.get_search_suggestions(query)
+        except Exception:
+            return []
+        out = []
+        for r in res or []:
+            text = r if isinstance(r, str) else (r.get("text") if isinstance(r, dict) else None)
+            if text and text not in out:
+                out.append(text)
+        out = out[:limit]
+        cache[key] = out
+        return out
+
     def related(self, video_id, limit=15):
         """Songs YouTube Music would play next after video_id."""
         with self._lock:

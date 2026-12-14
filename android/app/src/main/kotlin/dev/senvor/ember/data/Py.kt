@@ -47,6 +47,11 @@ object Py {
         Track.listFrom(call(name, *args)?.toString())
 
     suspend fun search(query: String) = tracks("search", query, 30)
+    suspend fun suggest(query: String): List<String> {
+        val s = call("suggest", query)?.toString() ?: return emptyList()
+        val a = org.json.JSONArray(s)
+        return List(a.length()) { a.getString(it) }
+    }
     suspend fun related(id: String) = tracks("related", id, 15)
     suspend fun radio(id: String) = tracks("radio", id, 30)
     suspend fun dailyMix() = tracks("daily_mix", 30)

@@ -13,6 +13,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -149,6 +154,11 @@ private fun EmberApp(
     val snackbar = remember { SnackbarHostState() }
     val searchFocus = remember { FocusRequester() }
     val player by vm.player.collectAsStateWithLifecycle()
+    val pager = rememberPagerState(initialPage = tab) { 3 }
+    val scope = rememberCoroutineScope()
+    // Keep the bottom bar and the pages in step, whichever one moved.
+    LaunchedEffect(pager) { snapshotFlow { pager.targetPage }.collect { tab = it } }
+    LaunchedEffect(tab) { if (pager.currentPage != tab && !pager.isScrollInProgress) pager.animateScrollToPage(tab) }
 
     val somethingPlaying = player.current != null
     LaunchedEffect(somethingPlaying) { if (somethingPlaying) askForNotifications() }
@@ -174,7 +184,7 @@ private fun EmberApp(
                         items.forEachIndexed { i, (label, icon, tag) ->
                             NavigationBarItem(
                                 selected = tab == i,
-                                onClick = { tab = i },
+                                onClick = { tab = i; scope.launch { pager.animateScrollToPage(i) } },
                                 icon = {
                                     val s by animateFloatAsState(
                                         if (tab == i) 1.15f else 1f,
@@ -200,21 +210,25 @@ private fun EmberApp(
         ) { inner ->
             val pad = PaddingValues(bottom = inner.calculateBottomPadding() + 8.dp)
             Box(Modifier.fillMaxSize().padding(top = 0.dp)) {
-                AnimatedContent(
-                    targetState = tab,
-                    transitionSpec = {
-                        val dir = if (targetState > initialState) 1 else -1
-                        (fadeIn(tween(240, delayMillis = 60)) +
-                            slideInHorizontally(tween(300)) { w -> dir * w / 10 }) togetherWith
-                            (fadeOut(tween(160)) + slideOutHorizontally(tween(300)) { w -> -dir * w / 10 })
-                    },
-                    label = "tabs",
+                // Swipe left/right between Home, Search and Library; the bar follows.
+                HorizontalPager(
+                    state = pager,
+                    modifier = Modifier.fillMaxSize(),
+                    key = { it },
                 ) { shown ->
+                    val off = (pager.currentPage - shown) + pager.currentPageOffsetFraction
+                    Box(Modifier.fillMaxSize().graphicsLayer {
+                        val f = kotlin.math.abs(off).coerceIn(0f, 1f)
+                        alpha = 1f - 0.5f * f
+                        val sc = 1f - 0.06f * f
+                        scaleX = sc; scaleY = sc
+                    }) {
                     when (shown) {
                         0 -> HomeScreen(vm, pad, onSettings = { settings = true },
                             onUpdate = { openUrl(it.apkUrl) }, share = share)
                         1 -> SearchScreen(vm, pad, searchFocus, share)
                         else -> LibraryScreen(vm, pad, libraryTab, { libraryTab = it }, share)
+                    }
                     }
                 }
             }

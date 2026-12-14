@@ -19,6 +19,8 @@ class EmberApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // An update APK has done its job once the app starts again, so don't leave it taking space.
+        Thread { runCatching { java.io.File(cacheDir, "updates").deleteRecursively() } }.start()
         Http.init(this)
         Store.init(this)
         Downloads.init(this)

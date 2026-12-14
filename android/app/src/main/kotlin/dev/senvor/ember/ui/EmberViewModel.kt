@@ -63,6 +63,7 @@ data class SearchState(
     val loading: Boolean = false,
     val error: String? = null,
     val searched: Boolean = false,
+    val suggestions: List<String> = emptyList(),
 )
 
 @UnstableApi
@@ -231,13 +232,25 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- search ----------
-    fun setQuery(q: String) = _search.update { it.copy(query = q) }
+    private var suggestJob: Job? = null
+
+    fun setQuery(q: String) {
+        _search.update { it.copy(query = q, suggestions = if (q.isBlank()) emptyList() else it.suggestions) }
+        suggestJob?.cancel()
+        if (q.isBlank()) return
+        suggestJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(220)  // wait for a pause in typing
+            val list = runCatching { Py.suggest(q.trim()) }.getOrDefault(emptyList())
+            _search.update { if (it.query == q && !it.loading) it.copy(suggestions = list) else it }
+        }
+    }
 
     fun runSearch(q: String = _search.value.query) {
         val query = q.trim()
         if (query.isEmpty()) return
         searchJob?.cancel()
-        _search.update { it.copy(query = q, loading = true, error = null) }
+        suggestJob?.cancel()
+        _search.update { it.copy(query = q, loading = true, error = null, suggestions = emptyList()) }
         searchJob = viewModelScope.launch {
             val r = runCatching { Py.search(query) }
             _search.update {

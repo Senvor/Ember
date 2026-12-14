@@ -331,7 +331,8 @@ class App:
         self.search_var = tk.StringVar()
         self.search_entry = ttk.Entry(left, textvariable=self.search_var)
         self.search_entry.grid(row=0, column=0, sticky="ew")
-        self.search_entry.bind("<Return>", lambda e: self.search())
+        self.search_entry.bind("<Return>", self._enter)
+        self._suggest_box(left)
         self.search_btn = ttk.Button(left, text="Search", style="Accent.TButton",
                                      command=self.search)
         self.search_btn.grid(row=0, column=1, padx=px((6, 0)))
@@ -479,8 +480,89 @@ class App:
         r.bind("<Control-f>", lambda e: (self.search_entry.focus_set(),
                                          self.search_entry.select_range(0, "end")))
 
+    # ---------- search suggestions ----------
+    def _suggest_box(self, parent):
+        """A drop-down of YouTube Music suggestions under the search box, filled while typing."""
+        self._sugg_after = None
+        self.sugg = tk.Listbox(parent, bg=CARD, fg=FG, selectbackground=ACCENT,
+                               selectforeground="#000000", activestyle="none",
+                               highlightthickness=1, highlightbackground="#3a3a3a",
+                               borderwidth=0, relief="flat", font=(fonts.UI, 10), height=0)
+        e = self.search_entry
+        e.bind("<KeyRelease>", self._typed, add="+")
+        e.bind("<Down>", lambda ev: self._sugg_move(1))
+        e.bind("<Up>", lambda ev: self._sugg_move(-1))
+        e.bind("<Escape>", lambda ev: self._sugg_hide())
+        e.bind("<FocusOut>", lambda ev: self.root.after(150, self._sugg_hide), add="+")
+        self.sugg.bind("<ButtonRelease-1>", lambda ev: self._sugg_pick())
+        self.sugg.bind("<Motion>", lambda ev: (self.sugg.selection_clear(0, "end"),
+                                               self.sugg.selection_set(self.sugg.nearest(ev.y))))
+
+    def _typed(self, ev):
+        if ev.keysym in ("Up", "Down", "Return", "KP_Enter", "Escape", "Tab"):
+            return
+        if self._sugg_after:
+            self.root.after_cancel(self._sugg_after)
+        q = self.search_var.get().strip()
+        if not q:
+            self._sugg_hide()
+            return
+        self._sugg_after = self.root.after(220, lambda: self._sugg_fetch(q))
+
+    def _sugg_fetch(self, q):
+        self._sugg_after = None
+
+        def done(items):
+            # Only if they're still typing that same thing
+            if self.search_var.get().strip() == q and self.root.focus_get() is self.search_entry:
+                self._sugg_show(items)
+        self.run_bg(self.ytm.suggest, (q,), done=done, fail=lambda e: None)
+
+    def _sugg_show(self, items):
+        self.sugg.delete(0, "end")
+        if not items:
+            self._sugg_hide()
+            return
+        for it in items:
+            self.sugg.insert("end", "  " + it)
+        self.sugg.config(height=len(items))
+        self.sugg.place(in_=self.search_entry, x=0, rely=1, relwidth=1, y=px(2))
+        self.sugg.lift()
+
+    def _sugg_hide(self):
+        self.sugg.place_forget()
+
+    def _sugg_open(self):
+        return bool(self.sugg.winfo_ismapped() and self.sugg.size())
+
+    def _sugg_move(self, step):
+        if not self._sugg_open():
+            return
+        cur = self.sugg.curselection()
+        i = (cur[0] + step) if cur else (0 if step > 0 else self.sugg.size() - 1)
+        i = max(0, min(self.sugg.size() - 1, i))
+        self.sugg.selection_clear(0, "end")
+        self.sugg.selection_set(i)
+        self.sugg.see(i)
+        return "break"
+
+    def _sugg_pick(self):
+        cur = self.sugg.curselection()
+        if not cur:
+            return
+        self.search_var.set(self.sugg.get(cur[0]).strip())
+        self.search_entry.icursor("end")
+        self.search()
+
+    def _enter(self, ev=None):
+        if self._sugg_open() and self.sugg.curselection():
+            self._sugg_pick()
+        else:
+            self.search()
+
     # ---------- search ----------
     def search(self):
+        self._sugg_hide()
         q = self.search_var.get().strip()
         if not q:
             return

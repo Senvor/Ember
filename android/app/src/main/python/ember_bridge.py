@@ -51,6 +51,10 @@ def search(query, limit=25):
     return _out(_ytm.search(query, limit=int(limit)))
 
 
+def suggest(query):
+    return _out(_ytm.suggest(query))
+
+
 def related(video_id, limit=15):
     return _out(_ytm.related(video_id, limit=int(limit)))
 
