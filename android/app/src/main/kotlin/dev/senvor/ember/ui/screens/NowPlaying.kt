@@ -1,5 +1,10 @@
 package dev.senvor.ember.ui.screens
 
+import dev.senvor.ember.ui.spinWhile
+import dev.senvor.ember.ui.turnOnChange
+import dev.senvor.ember.ui.wiggleOnChange
+import dev.senvor.ember.ui.popOnChange
+import androidx.compose.runtime.mutableIntStateOf
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -251,7 +256,7 @@ fun NowPlaying(
                 when {
                     prog != null -> CircularProgressIndicator(progress = { prog }, color = Accent,
                         strokeWidth = 2.5.dp, modifier = Modifier.padding(12.dp).size(24.dp))
-                    t.id in saved -> IconButton(onClick = {}) { Icon(Icons.Rounded.DownloadDone, "Saved", tint = Accent) }
+                    t.id in saved -> IconButton(onClick = {}) { Icon(Icons.Rounded.DownloadDone, "Saved", tint = Accent, modifier = Modifier.popOnChange(t.id in saved, 1.45f)) }
                     else -> IconButton(onClick = { vm.download(t) }) { Icon(Icons.Rounded.Download, "Download") }
                 }
             }
@@ -265,7 +270,7 @@ fun NowPlaying(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = vm::toggleShuffle) {
-                    Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (p.shuffle) Accent else Dim)
+                    Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (p.shuffle) Accent else Dim, modifier = Modifier.wiggleOnChange(p.shuffle).popOnChange(p.shuffle, 1.2f))
                 }
                 val prevPress = remember { MutableInteractionSource() }
                 IconButton(onClick = vm::previous, interactionSource = prevPress,
@@ -302,7 +307,7 @@ fun NowPlaying(
                 }
                 IconButton(onClick = vm::cycleRepeat) {
                     Icon(if (p.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        "Repeat", tint = if (p.repeat == Player.REPEAT_MODE_OFF) Dim else Accent)
+                        "Repeat", tint = if (p.repeat == Player.REPEAT_MODE_OFF) Dim else Accent, modifier = Modifier.turnOnChange(p.repeat))
                 }
             }
 
@@ -313,8 +318,10 @@ fun NowPlaying(
 
             Spacer(Modifier.weight(0.4f))
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                IconButton(onClick = { share(t) }) { Icon(Icons.Rounded.Share, "Share", tint = Dim) }
-                IconButton(onClick = { vm.startRadio(t) }) { Icon(Icons.Rounded.Radio, "Start radio", tint = Dim) }
+                var shared by remember { mutableIntStateOf(0) }
+                var radio by remember { mutableIntStateOf(0) }
+                IconButton(onClick = { shared++; share(t) }) { Icon(Icons.Rounded.Share, "Share", tint = Dim, modifier = Modifier.popOnChange(shared)) }
+                IconButton(onClick = { radio++; vm.startRadio(t) }) { Icon(Icons.Rounded.Radio, "Start radio", tint = Dim, modifier = Modifier.wiggleOnChange(radio)) }
                 IconButton(onClick = onQueue) { Icon(QueueIcon, "Queue", tint = Dim) }
             }
         }
@@ -353,7 +360,7 @@ private fun SleepButton(sleep: Long, onSet: (Int) -> Unit, modifier: Modifier = 
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         IconButton(onClick = { open = true }) {
-            Icon(Icons.Rounded.Bedtime, "Sleep timer", tint = if (sleep != 0L) Accent else Dim)
+            Icon(Icons.Rounded.Bedtime, "Sleep timer", tint = if (sleep != 0L) Accent else Dim, modifier = Modifier.wiggleOnChange(sleep != 0L))
         }
         DropdownMenu(open, onDismissRequest = { open = false }) {
             Text("Sleep timer", style = MaterialTheme.typography.labelMedium, color = Dim,
@@ -440,10 +447,20 @@ fun MiniPlayer(vm: EmberViewModel, onOpen: () -> Unit, modifier: Modifier = Modi
             }
             IconButton(onClick = vm::toggle) {
                 if (p.buffering) CircularProgressIndicator(Modifier.size(22.dp), color = Accent, strokeWidth = 2.dp)
-                else Icon(if (p.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    if (p.isPlaying) "Pause" else "Play", modifier = Modifier.size(30.dp))
+                else AnimatedContent(
+                    targetState = p.isPlaying,
+                    transitionSpec = {
+                        (scaleIn(initialScale = 0.4f, animationSpec = spring(dampingRatio = 0.55f)) + fadeIn(tween(120))) togetherWith
+                            (scaleOut(targetScale = 0.4f) + fadeOut(tween(100)))
+                    },
+                    label = "miniPlayIcon",
+                ) { playing ->
+                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        if (playing) "Pause" else "Play", modifier = Modifier.size(30.dp))
+                }
             }
-            IconButton(onClick = vm::next) { Icon(Icons.Rounded.SkipNext, "Next") }
+            var skips by remember { mutableIntStateOf(0) }
+            IconButton(onClick = { skips++; vm.next() }) { Icon(Icons.Rounded.SkipNext, "Next", modifier = Modifier.popOnChange(skips, 1.25f)) }
         }
         val target = if (dur > 0) (p.positionMs.toFloat() / dur).coerceIn(0f, 1f) else 0f
         // Glide between position ticks instead of jumping once a second.

@@ -1,5 +1,8 @@
 package dev.senvor.ember.ui.screens
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import dev.senvor.ember.ui.wiggleOnChange
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -156,8 +159,9 @@ private fun SavedTab(vm: EmberViewModel, pad: PaddingValues, share: (Track) -> U
                 FilledTonalButton(onClick = { vm.playAll(list) }) {
                     Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Play all")
                 }
-                FilledTonalButton(onClick = { vm.playAll(list, shuffle = true) }) {
-                    Icon(Icons.Rounded.Shuffle, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Shuffle")
+                var mixed by remember { mutableIntStateOf(0) }
+                FilledTonalButton(onClick = { mixed++; vm.playAll(list, shuffle = true) }) {
+                    Icon(Icons.Rounded.Shuffle, null, Modifier.size(18.dp).wiggleOnChange(mixed)); Spacer(Modifier.width(6.dp)); Text("Shuffle")
                 }
             }
         }

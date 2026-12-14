@@ -1,5 +1,11 @@
 package dev.senvor.ember.ui.screens
 
+import dev.senvor.ember.ui.spinWhile
+import dev.senvor.ember.ui.turnOnChange
+import dev.senvor.ember.ui.wiggleOnChange
+import dev.senvor.ember.ui.popOnChange
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -102,8 +108,14 @@ fun HomeScreen(
                 Text(greeting(),
                     style = if (tiny) MaterialTheme.typography.titleLarge else if (narrow) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                IconButton(onClick = { vm.loadHome(force = true) }) { Icon(Icons.Rounded.Refresh, "Refresh", tint = Dim) }
-                IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings", tint = Dim) }
+                IconButton(onClick = { vm.loadHome(force = true) }) {
+                    val busy = home.daily.loading || home.finds.loading || home.picks.loading || home.repeat.loading
+                    Icon(Icons.Rounded.Refresh, "Refresh", tint = if (busy) Accent else Dim, modifier = Modifier.spinWhile(busy))
+                }
+                var gear by remember { mutableIntStateOf(0) }
+                IconButton(onClick = { gear++; onSettings() }) {
+                    Icon(Icons.Rounded.Settings, "Settings", tint = Dim, modifier = Modifier.turnOnChange(gear, 120f))
+                }
             }
         }
         update?.let { u ->
@@ -208,15 +220,16 @@ private fun DailyMixCard(shelf: Shelf, onPlay: () -> Unit, onShuffle: () -> Unit
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (shelf.failed && shelf.tracks.isEmpty()) {
                     FilledTonalButton(onClick = onRetry) {
-                        Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Try again")
+                        Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp).spinWhile(shelf.loading)); Spacer(Modifier.width(6.dp)); Text("Try again")
                     }
                 } else {
                     Button(onClick = onPlay, enabled = shelf.tracks.isNotEmpty(),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black)) {
-                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp)); Spacer(Modifier.width(4.dp)); Text("Play")
+                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp).popOnChange(shelf.tracks.firstOrNull()?.id)); Spacer(Modifier.width(4.dp)); Text("Play")
                     }
-                    FilledTonalButton(onClick = onShuffle, enabled = shelf.tracks.isNotEmpty()) {
-                        Icon(Icons.Rounded.Shuffle, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Shuffle")
+                    var mixed by remember { mutableIntStateOf(0) }
+                    FilledTonalButton(onClick = { mixed++; onShuffle() }, enabled = shelf.tracks.isNotEmpty()) {
+                        Icon(Icons.Rounded.Shuffle, null, Modifier.size(18.dp).wiggleOnChange(mixed)); Spacer(Modifier.width(6.dp)); Text("Shuffle")
                     }
                 }
             }
