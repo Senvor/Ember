@@ -2,7 +2,10 @@ package dev.senvor.ember
 
 import android.graphics.Bitmap
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
@@ -139,10 +142,82 @@ class AppTest {
         Thread.sleep(800)
     }
 
+    /** Scrolls Home until a section titled [text] shows up, or gives up after [ms]. */
+    private fun findOnHome(text: String, ms: Long): Boolean {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            val ok = runCatching {
+                rule.onNodeWithTag("homeList").performScrollToNode(hasText(text, substring = true)); true
+            }.getOrDefault(false)
+            if (ok) return true
+            Thread.sleep(1500)
+        }
+        return false
+    }
+
+    @Test
+    fun homeSections() {
+        // Give the app some history so the personal sections have something to show.
+        val seed = runBlocking { runCatching { Py.search("arijit singh").take(3) } }.getOrDefault(emptyList())
+        runBlocking { seed.reversed().forEach { Py.played(it) } }
+        log("home: seeded history with ${seed.size} songs")
+        runBlocking {
+            val last = runCatching { Py.lastPlayed() }
+            log("python last played: ${last.map { it?.title ?: "none" }.getOrElse { "FAILED $it" }}")
+            last.getOrNull()?.let { t ->
+                log("python because you played: ${runCatching { Py.radio(t.id).count { it.id != t.id } }.map { "$it songs" }.getOrElse { "FAILED $it" }}")
+            }
+            log("python top artists: ${runCatching { Py.topArtists(8) }.map { a -> "${a.size} " + a.joinToString { it.name } }.getOrElse { "FAILED $it" }}")
+            log("python recently played: ${runCatching { Py.recent(10) }.map { "${it.size} songs" }.getOrElse { "FAILED $it" }}")
+            log("python trending in india: ${runCatching { Py.trendingIndia() }.map { "${it.size} songs, first=${it.firstOrNull()?.title}" }.getOrElse { "FAILED $it" }}")
+        }
+
+        waitFor(45_000) { rule.onAllNodesWithTag("navHome").fetchSemanticsNodes().isNotEmpty() }
+        waitFor(60_000) { rule.onAllNodes(hasText("Mixing your songs…")).fetchSemanticsNodes().isEmpty() }
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Refresh")).performClick()
+        Thread.sleep(1500)
+
+        val moods = rule.onAllNodesWithTag("mood_Chill").fetchSemanticsNodes().isNotEmpty()
+        log("home section 'Mood chips': ${if (moods) "loaded" else "missing"}")
+        shot("12-home-moods")
+        listOf(
+            "Because you played" to 90_000L, "Your top artists" to 30_000L,
+            "Recently played" to 30_000L, "Trending in India" to 60_000L,
+        ).forEachIndexed { i, (title, ms) ->
+            val ok = findOnHome(title, ms)
+            log("home section '$title': ${if (ok) "loaded" else "hidden (not loaded)"}")
+            if (ok) { Thread.sleep(2000); shot("13-home-${i + 1}-" + title.substringBefore(" ").lowercase()) }
+        }
+
+        // A mood chip opens a playlist in the playlist view
+        runCatching {
+            rule.onNodeWithTag("homeList").performScrollToIndex(0)
+            rule.onNodeWithTag("mood_Chill").performClick()
+            val opened = waitFor(45_000) { rule.onAllNodesWithTag("pl_track").fetchSemanticsNodes().isNotEmpty() }
+            log("mood chip Chill opened a playlist: $opened" +
+                if (opened) " (${rule.onAllNodesWithTag("pl_track").fetchSemanticsNodes().size} songs)" else "")
+            shot("14-mood-playlist")
+        }.onFailure { log("mood chip: FAILED $it") }
+
+        // A top artist opens the artist sheet
+        runCatching {
+            rule.onNodeWithTag("navHome").performClick()
+            Thread.sleep(1000)
+            rule.onNodeWithTag("homeList").performScrollToNode(hasTestTag("artist"))
+            rule.onAllNodesWithTag("artist").onFirst().performClick()
+            val songs = waitFor(30_000) { rule.onAllNodesWithTag("artist_track").fetchSemanticsNodes().isNotEmpty() }
+            log("artist sheet: ${if (songs) rule.onAllNodesWithTag("artist_track").fetchSemanticsNodes().size else 0} songs")
+            shot("15-artist-sheet")
+        }.onFailure { log("artist sheet: FAILED $it") }
+    }
+
     @Test
     fun playlistSearch() {
         val api = runBlocking { runCatching { Py.searchPlaylists("arijit singh") } }
         log("python playlist search: ${api.map { "${it.size} playlists, first=${it.firstOrNull()?.title}" }.getOrElse { "FAILED $it" }}")
+        api.getOrNull()?.take(3)?.forEachIndexed { i, p ->
+            log("arijit singh playlist #${i + 1}: ${p.title} | by ${p.author} | ${p.count.ifBlank { "?" }} songs | ${p.id}")
+        }
         waitFor(45_000) { rule.onAllNodesWithTag("navSearch").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("navSearch").performClick()
         rule.onNodeWithTag("mode_Playlists").performClick()

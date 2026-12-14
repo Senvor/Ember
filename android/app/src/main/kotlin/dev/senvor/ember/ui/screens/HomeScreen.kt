@@ -77,8 +77,29 @@ import dev.senvor.ember.ui.songActions
 import dev.senvor.ember.ui.theme.Accent
 import dev.senvor.ember.ui.theme.Dim
 import dev.senvor.ember.ui.theme.Gold
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SuggestionChipDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import dev.senvor.ember.data.TopArtist
+import dev.senvor.ember.ui.EmptyNote
+import dev.senvor.ember.ui.OpenArtist
+import dev.senvor.ember.ui.ArtistShelf
+import dev.senvor.ember.ui.theme.Card
+import dev.senvor.ember.ui.theme.Panel
 import java.util.Calendar
 
+private val moods = listOf("Chill", "Lofi", "Sad", "Workout", "Party", "Focus", "Bollywood", "Punjabi")
+
+@OptIn(ExperimentalMaterial3Api::class)
 @UnstableApi
 @Composable
 fun HomeScreen(
@@ -87,6 +108,7 @@ fun HomeScreen(
     onSettings: () -> Unit,
     onUpdate: (Updater.Update) -> Unit,
     share: (Track) -> Unit,
+    onOpenSearch: () -> Unit = {},
 ) {
     val home by vm.home.collectAsStateWithLifecycle()
     val player by vm.player.collectAsStateWithLifecycle()
@@ -94,7 +116,15 @@ fun HomeScreen(
     val update by vm.update.collectAsStateWithLifecycle()
     val playingId = player.current?.id
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
+    // Pull down to reload every shelf, the same as the refresh icon.
+    var pulled by remember { mutableStateOf(false) }
+    LaunchedEffect(home.busy) { if (!home.busy) pulled = false }
+    PullToRefreshBox(
+        isRefreshing = pulled && home.busy,
+        onRefresh = { pulled = true; vm.loadHome(force = true) },
+        modifier = Modifier.fillMaxSize(),
+    ) {
+    LazyColumn(Modifier.fillMaxSize().testTag("homeList"), contentPadding = contentPadding) {
         item {
             Row(
                 Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 12.dp),
@@ -109,7 +139,7 @@ fun HomeScreen(
                     style = if (tiny) MaterialTheme.typography.titleLarge else if (narrow) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 IconButton(onClick = { vm.loadHome(force = true) }) {
-                    val busy = home.daily.loading || home.finds.loading || home.picks.loading || home.repeat.loading
+                    val busy = home.busy
                     Icon(Icons.Rounded.Refresh, "Refresh", tint = if (busy) Accent else Dim, modifier = Modifier.spinWhile(busy))
                 }
                 var gear by remember { mutableIntStateOf(0) }
@@ -124,9 +154,17 @@ fun HomeScreen(
                 UpdateBanner(u, step) { vm.installUpdate() }
             }
         }
+        item(key = "moods") {
+            MoodChips(home.moodLoading) { mood -> vm.openMood(mood, onOpenSearch) }
+        }
         item { DailyMixCard(home.daily, onPlay = { vm.playAll(home.daily.tracks) },
             onShuffle = { vm.playAll(home.daily.tracks, start = 0, shuffle = true) },
             onRetry = { vm.loadHome(force = true) }) }
+
+        if (home.because.tracks.isNotEmpty() || (home.because.loading && home.becauseTitle.isNotBlank())) {
+            item { SectionTitle("Because you played ${home.becauseTitle}") }
+            item { CoverRow(home.because, playingId, "b") { i -> vm.playAll(home.because.tracks, i) } }
+        }
 
         if (home.picks.tracks.isNotEmpty() || home.picks.loading) {
             item { SectionTitle(home.picksTitle) }
@@ -137,8 +175,30 @@ fun HomeScreen(
             item { CoverRow(home.picks, playingId, "p") { i -> vm.playAll(home.picks.tracks, i) } }
         }
 
+        if (home.artists.artists.isNotEmpty()) {
+            item { SectionTitle("Your top artists") }
+            item { ArtistRow(home.artists) { a -> vm.openArtist(a) } }
+        }
+
         item { SectionTitle("New Finds") }
         item { CoverRow(home.finds, playingId) { i -> vm.playAll(home.finds.tracks, i) } }
+
+        if (home.recent.tracks.isNotEmpty()) {
+            item { SectionTitle("Recently played") }
+            itemsIndexed(home.recent.tracks.take(10), key = { _, t -> "h" + t.id }) { i, t ->
+                TrackRow(
+                    t, onClick = { vm.playAll(home.recent.tracks, i) },
+                    modifier = Modifier.enterRise(i, key = "h" + t.id),
+                    playing = t.id == playingId, saved = t.id in saved,
+                    actions = songActions(vm, t, t.id in saved, share)
+                )
+            }
+        }
+
+        if (home.trending.tracks.isNotEmpty() || home.trending.loading) {
+            item { SectionTitle("Trending in India") }
+            item { CoverRow(home.trending, playingId, "t") { i -> vm.playAll(home.trending.tracks, i) } }
+        }
 
         if (home.repeat.tracks.isNotEmpty()) {
             item { SectionTitle("On repeat") }
@@ -152,6 +212,125 @@ fun HomeScreen(
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+    }
+    home.artist?.let { a ->
+        ArtistSheet(vm, a, playingId, saved, share)
+    }
+}
+
+/** Pill chips for a quick mood: each opens the top playlist for "<mood> songs". */
+@Composable
+private fun MoodChips(loading: String?, onPick: (String) -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(top = 10.dp)
+    ) {
+        itemsIndexed(moods, key = { _, m -> "m$m" }) { i, m ->
+            val press = remember { MutableInteractionSource() }
+            SuggestionChip(
+                onClick = { onPick(m) },
+                label = { Text(m) },
+                icon = if (loading == m) { {
+                    CircularProgressIndicator(Modifier.size(14.dp), color = Accent, strokeWidth = 2.dp)
+                } } else null,
+                enabled = loading == null || loading == m,
+                colors = SuggestionChipDefaults.suggestionChipColors(
+                    containerColor = Card, disabledContainerColor = Card),
+                border = null,
+                shape = RoundedCornerShape(20.dp),
+                interactionSource = press,
+                modifier = Modifier.enterRise(i, 12, key = "m$m").pressScale(press).testTag("mood_$m")
+            )
+        }
+    }
+}
+
+/** Your top artists as round avatars with their names underneath. */
+@Composable
+private fun ArtistRow(shelf: ArtistShelf, onOpen: (TopArtist) -> Unit) {
+    if (shelf.artists.isEmpty() && shelf.loading) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) { items(5) { Skeleton(Modifier.size(84.dp).clip(CircleShape)) } }
+        return
+    }
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        itemsIndexed(shelf.artists, key = { _, a -> "a" + a.id }) { i, a ->
+            val press = remember { MutableInteractionSource() }
+            Column(
+                Modifier.width(88.dp).enterRise(if (i < 4) i else 0, 16, key = "a" + a.id).pressScale(press)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(interactionSource = press, indication = ripple()) { onOpen(a) }
+                    .testTag("artist"),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Art(a.art, Modifier.size(84.dp), corner = 42.dp)
+                Spacer(Modifier.height(8.dp))
+                Text(a.name, style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            }
+        }
+    }
+}
+
+/** An artist's top songs, in a sheet styled like Settings, with Play and Shuffle. */
+@OptIn(ExperimentalMaterial3Api::class)
+@UnstableApi
+@Composable
+private fun ArtistSheet(
+    vm: EmberViewModel,
+    open: OpenArtist,
+    playingId: String?,
+    saved: Map<String, Any>,
+    share: (Track) -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = vm::closeArtist, containerColor = Panel) {
+        LazyColumn(Modifier.navigationBarsPadding().padding(bottom = 16.dp).testTag("artistSheet")) {
+            item {
+                Row(Modifier.padding(start = 24.dp, end = 16.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Art(open.artist.art, Modifier.size(64.dp), corner = 32.dp)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(open.artist.name, style = MaterialTheme.typography.titleLarge,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(if (open.tracks.isNotEmpty()) "Top songs · ${open.tracks.size}" else "Top songs",
+                            style = MaterialTheme.typography.bodySmall, color = Dim)
+                    }
+                }
+            }
+            item {
+                Column(Modifier.padding(horizontal = 24.dp)) {
+                    Row(Modifier.padding(top = 6.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { vm.playAll(open.tracks) }, enabled = open.tracks.isNotEmpty(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black),
+                            modifier = Modifier.testTag("artist_play"),
+                        ) { Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(4.dp)); Text("Play") }
+                        OutlinedButton(onClick = { vm.playAll(open.tracks, start = open.tracks.indices.random(), shuffle = true) },
+                            enabled = open.tracks.isNotEmpty()) {
+                            Icon(Icons.Rounded.Shuffle, null); Spacer(Modifier.width(4.dp)); Text("Shuffle")
+                        }
+                    }
+                    if (open.loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Card)
+                }
+            }
+            open.error?.let { e -> item { EmptyNote(Icons.Rounded.CloudOff, "Can't play this one", e) } }
+            itemsIndexed(open.tracks, key = { i, t -> "as$i" + t.id }) { i, t ->
+                TrackRow(
+                    t, onClick = { vm.playAll(open.tracks, i) },
+                    modifier = Modifier.enterRise(i).testTag("artist_track"),
+                    playing = t.id == playingId, saved = t.id in saved,
+                    actions = songActions(vm, t, t.id in saved, share)
+                )
+            }
+        }
     }
 }
 

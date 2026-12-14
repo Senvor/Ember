@@ -83,6 +83,34 @@ data class OnlinePlaylist(
     }
 }
 
+/** One of your most played artists, with the cover of their most played song. */
+data class TopArtist(
+    val id: String,
+    val name: String,
+    val thumb: String = "",
+) {
+    /** A square cover big enough for a round avatar. */
+    val art: String get() = when {
+        thumb.contains("googleusercontent.com") || thumb.contains("ggpht.com") ->
+            thumb.replace(Regex("=w\\d+-h\\d+.*$"), "=w226-h226-l90-rj")
+                .let { if (it.contains("=w226")) it else "$thumb=w226-h226" }
+        else -> thumb
+    }
+
+    companion object {
+        fun listFrom(json: String?): List<TopArtist> {
+            if (json.isNullOrBlank()) return emptyList()
+            val arr = JSONArray(json)
+            return (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let {
+                    TopArtist(it.optString("id"), it.optString("name").ifBlank { "Unknown" },
+                        it.optString("thumb"))
+                }?.takeIf { it.id.isNotBlank() }
+            }
+        }
+    }
+}
+
 /** "3:45" -> 225 seconds. */
 fun parseDuration(s: String): Long =
     s.split(":").mapNotNull { it.trim().toLongOrNull() }.fold(0L) { acc, v -> acc * 60 + v }

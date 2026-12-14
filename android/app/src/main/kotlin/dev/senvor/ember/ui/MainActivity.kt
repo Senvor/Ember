@@ -225,7 +225,8 @@ private fun EmberApp(
                     }) {
                     when (shown) {
                         0 -> HomeScreen(vm, pad, onSettings = { settings = true },
-                            onUpdate = { openUrl(it.apkUrl) }, share = share)
+                            onUpdate = { openUrl(it.apkUrl) }, share = share,
+                            onOpenSearch = { tab = 1 })
                         1 -> SearchScreen(vm, pad, searchFocus, share)
                         else -> LibraryScreen(vm, pad, libraryTab, { libraryTab = it }, share)
                     }
