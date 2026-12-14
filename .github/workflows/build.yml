@@ -25,6 +25,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller zstandard
 
+      - name: Smoke test (imports every module, checks the logic, no window or internet)
+        run: python tests/smoke_test.py
+
       - name: Get libmpv
         env:
           GH_TOKEN: ${{ github.token }}

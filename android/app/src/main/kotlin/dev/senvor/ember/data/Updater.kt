@@ -20,14 +20,18 @@ object Updater {
 
     private const val API = "https://api.github.com/repos/Senvor/Ember/releases/latest"
 
-    suspend fun check(): Update? = withContext(Dispatchers.IO) {
-        runCatching {
+    suspend fun check(): Update? = runCatching { checkOrThrow() }.getOrNull()
+
+    /** Like [check], but a failed check (no internet, GitHub down) throws instead of
+     *  looking the same as "you're up to date". */
+    suspend fun checkOrThrow(): Update? = withContext(Dispatchers.IO) {
+        run {
             val req = Request.Builder().url(API)
                 .header("User-Agent", "Ember-Android/${BuildConfig.VERSION_NAME}")
                 .header("Accept", "application/vnd.github+json")
                 .build()
             Http.client.newCall(req).execute().use { r ->
-                if (!r.isSuccessful) return@use null
+                if (!r.isSuccessful) error("GitHub answered ${r.code}")
                 val rel = JSONObject(r.body!!.string())
                 val tag = rel.optString("tag_name")
                 if (ver(tag) <= ver(BuildConfig.VERSION_NAME)) return@use null
@@ -37,7 +41,7 @@ object Updater {
                     ?: return@use null
                 Update(tag, apk.optString("browser_download_url"), rel.optString("html_url"))
             }
-        }.getOrNull()
+        }
     }
 
     private fun ver(tag: String): Int = tag.trimStart('v', 'V').split(".")

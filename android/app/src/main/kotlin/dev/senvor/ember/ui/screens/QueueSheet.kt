@@ -97,10 +97,13 @@ fun QueueSheet(
     onRemove: (Int) -> Unit,
     onClearUpcoming: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The live progress. [progress] only updates on recomposition, so a fast swipe
+     *  (several drag events per frame) read a stale value and the sheet barely moved. */
+    current: () -> Float = { progress },
 ) {
     val density = LocalDensity.current
     val rowPx = with(density) { ROW.toPx() }
-    val progressNow by rememberUpdatedState(progress)
+    val liveProgress by rememberUpdatedState(current)
 
     // Local copy of the queue so a drop shows straight away, before the player confirms it.
     var order by remember { mutableStateOf(p.queue) }
@@ -120,8 +123,8 @@ fun QueueSheet(
     val pullDown = remember(sheetHeightPx) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < 0 && progressNow < 1f) {
-                    onProgress((progressNow - available.y / sheetHeightPx).coerceIn(0f, 1f))
+                if (available.y < 0 && liveProgress() < 1f) {
+                    onProgress((liveProgress() - available.y / sheetHeightPx).coerceIn(0f, 1f))
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
@@ -129,15 +132,15 @@ fun QueueSheet(
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (available.y > 0 && source == NestedScrollSource.UserInput) {
-                    onProgress((progressNow - available.y / sheetHeightPx).coerceIn(0f, 1f))
+                    onProgress((liveProgress() - available.y / sheetHeightPx).coerceIn(0f, 1f))
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (progressNow < 1f) {
-                    onSettle(if (available.y > 900f || progressNow < 0.75f) 0f else 1f)
+                if (liveProgress() < 1f) {
+                    onSettle(if (available.y > 900f || liveProgress() < 0.75f) 0f else 1f)
                     return available
                 }
                 return Velocity.Zero
@@ -158,11 +161,11 @@ fun QueueSheet(
             Modifier.fillMaxWidth()
                 .pointerInput(sheetHeightPx) {
                     detectVerticalDragGestures(
-                        onDragEnd = { onSettle(if (progressNow < 0.8f) 0f else 1f) },
+                        onDragEnd = { onSettle(if (liveProgress() < 0.8f) 0f else 1f) },
                         onDragCancel = { onSettle(1f) },
                     ) { change, dy ->
                         change.consume()
-                        onProgress((progressNow - dy / sheetHeightPx).coerceIn(0f, 1f))
+                        onProgress((liveProgress() - dy / sheetHeightPx).coerceIn(0f, 1f))
                     }
                 }
                 .padding(top = 10.dp, bottom = 4.dp),

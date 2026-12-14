@@ -39,7 +39,8 @@ Ember is a small music player made in Python. The YouTube Music website is way t
 - **Auto play** - when the queue runs out, it pulls related songs from YouTube Music
 - **Download and save** - press Download on any song to keep it. The Saved tab lists your downloads, and saved songs play from disk with no internet. The audio is saved as YouTube sends it, so nothing is re-encoded
 - **Playlists** - save the queue as a playlist and load it later (saved as JSON)
-- **Album art** - small cached thumbnails
+- **Full-window Now Playing** - click the cover or title in Now Playing (or the empty part of the player bar, or the **▴** button, or Ctrl + N) and a big cover slides up over the window; drag it down, press Esc or **Close** to slide it away. You can also drag the cover up to open it
+- **Album art** - sharp cached covers
 - **Remembers stuff** - volume, last queue and window size are saved between launches
 - **Glass look** - the current song's cover is blurred behind frosted panels that take on its colour. The blur runs on a tiny image, so it stays light on old PCs, and the Glass button turns it off
 - **Dark theme** - with a fire orange accent
@@ -55,7 +56,8 @@ Ember is a small music player made in Python. The YouTube Music website is way t
 
 The Android app (in `android/`) shares Ember's Python code for search, mixes, lyrics and Spotify import, and adds:
 
-- **Up next sheet** - swipe up on Now Playing (or tap the handle) to pull up the queue. Tap to jump, drag the handle to reorder, swipe a song away to remove it, swipe down to close
+- **One player, from mini to full screen** - the miniplayer and Now Playing are one surface, like YouTube Music: drag the miniplayer up and it follows your finger into full screen (the cover grows into place, the controls fade in, the bottom bar slides away); drag down from the top or the cover to shrink it back over Home. Let go and it springs open or closed by how far and how fast you swiped. Tap the miniplayer to open, Back or the chevron to close
+- **Up next sheet** - with the player open, swipe up (or tap the handle) to pull up the queue; swipe down closes the queue first, then the player. Tap to jump, drag the handle to reorder, swipe a song away to remove it, swipe down to close
 - **Lyrics** in Now Playing, the **heart** on the player and in song menus, and a **Liked** tab in Library
 - **Home-screen widget** - cover, title, artist, previous, play/pause and next
 - **Android Auto** - browse Daily Mix, On repeat, Recently played, Liked Songs and your playlists in the car
@@ -72,11 +74,13 @@ The Android app (in `android/`) shares Ember's Python code for search, mixes, ly
 | **Ctrl + S** | Shuffle on / off |
 | **Ctrl + R** | Repeat: off, all, one |
 | **Ctrl + F** | Jump to search |
+| **Ctrl + N** | Open / close the full-window Now Playing |
+| **Esc** | Close the full-window Now Playing |
 | **F1** | Help |
 | **Media keys** | Play / pause, next, previous |
 | **Enter / double click** | Play the selected song |
 
-The tabs at the top switch between **Search**, **Daily Mix** and **New Finds**. **Play all** puts the whole list into the queue. Before you've played anything, the mixes start from the India charts.
+The tabs at the top switch between **Search**, **Daily Mix** and **New Finds**. **Play all** puts the whole list into the queue. Before you've played anything, the mixes start from popular songs (UK charts).
 
 ## Requirements
 
@@ -122,6 +126,8 @@ pip install -r requirements.txt
 2. Double click `run.bat`, or run `python main.py`
 
 On Linux, install `libmpv2` and `python3-tk`, then `python3 main.py`.
+
+To check a change without opening the window: `python tests/smoke_test.py` (it also runs in the Windows build).
 
 ### Building the exe yourself
 
@@ -193,6 +199,7 @@ Ember/
 ├── discord_rpc.py       # Discord Rich Presence over Discord's local IPC
 ├── installer/ember.iss  # Inno Setup script for Ember-Setup-x64.exe
 ├── version.py           # app version
+├── tests/smoke_test.py  # headless check: imports every module, tests the logic (no window, no internet)
 ├── assets/              # logo and app icon
 ├── run.bat              # runs Ember without a console window
 ├── update.bat           # updates yt-dlp

@@ -163,7 +163,7 @@ fun HomeScreen(
 
         if (home.because.tracks.isNotEmpty() || (home.because.loading && home.becauseTitle.isNotBlank())) {
             item { SectionTitle("Because you played ${home.becauseTitle}") }
-            item { CoverRow(home.because, playingId, "b") { i -> vm.playAll(home.because.tracks, i) } }
+            item { CoverRow(home.because, playingId, "b", "these songs") { i -> vm.playAll(home.because.tracks, i) } }
         }
 
         if (home.picks.tracks.isNotEmpty() || home.picks.loading) {
@@ -172,16 +172,17 @@ fun HomeScreen(
                 Text(home.picksSub, style = MaterialTheme.typography.bodySmall, color = Dim,
                     modifier = Modifier.padding(start = 20.dp, bottom = 8.dp).offset(y = (-6).dp))
             }
-            item { CoverRow(home.picks, playingId, "p") { i -> vm.playAll(home.picks.tracks, i) } }
+            item { CoverRow(home.picks, playingId, "p", "these picks") { i -> vm.playAll(home.picks.tracks, i) } }
         }
 
-        if (home.artists.artists.isNotEmpty()) {
+        // Show the shimmer while it loads instead of popping in later.
+        if (home.artists.artists.isNotEmpty() || home.artists.loading) {
             item { SectionTitle("Your top artists") }
             item { ArtistRow(home.artists) { a -> vm.openArtist(a) } }
         }
 
         item { SectionTitle("New Finds") }
-        item { CoverRow(home.finds, playingId) { i -> vm.playAll(home.finds.tracks, i) } }
+        item { CoverRow(home.finds, playingId, "f", "new finds") { i -> vm.playAll(home.finds.tracks, i) } }
 
         if (home.recent.tracks.isNotEmpty()) {
             item { SectionTitle("Recently played") }
@@ -197,7 +198,7 @@ fun HomeScreen(
 
         if (home.trending.tracks.isNotEmpty() || home.trending.loading) {
             item { SectionTitle("Trending in India") }
-            item { CoverRow(home.trending, playingId, "t") { i -> vm.playAll(home.trending.tracks, i) } }
+            item { CoverRow(home.trending, playingId, "t", "what's trending") { i -> vm.playAll(home.trending.tracks, i) } }
         }
 
         if (home.repeat.tracks.isNotEmpty()) {
@@ -433,7 +434,7 @@ private fun Collage(shelf: Shelf) {
 }
 
 @Composable
-private fun CoverRow(shelf: Shelf, playingId: String?, prefix: String = "f", onPlay: (Int) -> Unit) {
+private fun CoverRow(shelf: Shelf, playingId: String?, prefix: String = "f", what: String = "these songs", onPlay: (Int) -> Unit) {
     when {
         shelf.tracks.isEmpty() && shelf.loading -> LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
@@ -444,7 +445,7 @@ private fun CoverRow(shelf: Shelf, playingId: String?, prefix: String = "f", onP
         ) {
             Icon(if (shelf.failed) Icons.Rounded.CloudOff else Icons.Rounded.AutoAwesome, null, tint = Dim)
             Spacer(Modifier.width(10.dp))
-            Text(if (shelf.failed) "Couldn't load ${if (prefix == "f") "new finds" else "these picks"}. Tap refresh up top." else "Play a few songs and new artists show up here.",
+            Text(if (shelf.failed) "Couldn't load $what. Pull down or tap refresh to try again." else "Play a few songs and new artists show up here.",
                 style = MaterialTheme.typography.bodyMedium, color = Dim)
         }
         else -> {

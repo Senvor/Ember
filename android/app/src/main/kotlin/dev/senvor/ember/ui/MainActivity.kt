@@ -35,6 +35,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -70,8 +77,9 @@ import androidx.media3.common.util.UnstableApi
 import dev.senvor.ember.data.Track
 import dev.senvor.ember.ui.screens.HomeScreen
 import dev.senvor.ember.ui.screens.LibraryScreen
-import dev.senvor.ember.ui.screens.MiniPlayer
-import dev.senvor.ember.ui.screens.NowPlaying
+import dev.senvor.ember.ui.screens.MiniPlayerHeight
+import dev.senvor.ember.ui.screens.PlayerSheet
+import dev.senvor.ember.ui.screens.PlayerSheetState
 import dev.senvor.ember.ui.screens.SearchScreen
 import dev.senvor.ember.ui.screens.SettingsSheet
 import dev.senvor.ember.ui.theme.Accent
@@ -149,103 +157,116 @@ private fun EmberApp(
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var libraryTab by rememberSaveable { mutableIntStateOf(0) }
-    var nowPlaying by rememberSaveable { mutableStateOf(false) }
+    // Whether Now Playing is open survives rotation and process death.
+    var playerOpen by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val searchFocus = remember { FocusRequester() }
     val player by vm.player.collectAsStateWithLifecycle()
     val pager = rememberPagerState(initialPage = tab) { 3 }
     val scope = rememberCoroutineScope()
+    val sheet = remember { PlayerSheetState(if (playerOpen) 1f else 0f, scope) }
     // Keep the bottom bar and the pages in step, whichever one moved.
     LaunchedEffect(pager) { snapshotFlow { pager.targetPage }.collect { tab = it } }
     LaunchedEffect(tab) { if (pager.currentPage != tab && !pager.isScrollInProgress) pager.animateScrollToPage(tab) }
+    LaunchedEffect(sheet) { snapshotFlow { sheet.progress > 0.5f }.collect { playerOpen = it } }
 
     val somethingPlaying = player.current != null
-    LaunchedEffect(somethingPlaying) { if (somethingPlaying) askForNotifications() }
+    var wasPlaying by remember { mutableStateOf(false) }
+    LaunchedEffect(somethingPlaying) {
+        if (somethingPlaying) askForNotifications()
+        // The queue emptied under an open player: start collapsed next time.
+        else if (wasPlaying) sheet.snapTo(0f)
+        wasPlaying = somethingPlaying
+    }
     LaunchedEffect(Unit) { vm.toasts.collect { snackbar.currentSnackbarDismiss(); snackbar.showSnackbar(it) } }
 
-    Box(Modifier.fillMaxSize()) {
-        Scaffold(
-            containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(snackbar) },
-            bottomBar = {
-                Column {
-                    AnimatedVisibility(
-                        visible = player.current != null,
-                        enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                        exit = shrinkVertically() + fadeOut(),
-                    ) { MiniPlayer(vm, onOpen = { nowPlaying = true }) }
-                    NavigationBar(containerColor = Panel, tonalElevation = 0.dp) {
-                        val items = listOf(
-                            Triple("Home", Icons.Rounded.Home, "navHome"),
-                            Triple("Search", Icons.Rounded.Search, "navSearch"),
-                            Triple("Library", Icons.Rounded.LibraryMusic, "navLibrary"),
-                        )
-                        items.forEachIndexed { i, (label, icon, tag) ->
-                            NavigationBarItem(
-                                selected = tab == i,
-                                onClick = { tab = i; scope.launch { pager.animateScrollToPage(i) } },
-                                icon = {
-                                    val s by animateFloatAsState(
-                                        if (tab == i) 1.15f else 1f,
-                                        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-                                        label = "navIcon"
-                                    )
-                                    Icon(icon, label, Modifier.graphicsLayer { scaleX = s; scaleY = s })
-                                },
-                                label = { Text(label) },
-                                modifier = Modifier.testTag(tag),
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = Color.Black,
-                                    indicatorColor = Accent,
-                                    selectedTextColor = Accent,
-                                    unselectedIconColor = Dim,
-                                    unselectedTextColor = Dim,
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-        ) { inner ->
-            val pad = PaddingValues(bottom = inner.calculateBottomPadding() + 8.dp)
-            Box(Modifier.fillMaxSize().padding(top = 0.dp)) {
-                // Swipe left/right between Home, Search and Library; the bar follows.
-                HorizontalPager(
-                    state = pager,
-                    modifier = Modifier.fillMaxSize(),
-                    key = { it },
-                ) { shown ->
-                    val off = (pager.currentPage - shown) + pager.currentPageOffsetFraction
-                    Box(Modifier.fillMaxSize().graphicsLayer {
-                        val f = kotlin.math.abs(off).coerceIn(0f, 1f)
-                        alpha = 1f - 0.5f * f
-                        val sc = 1f - 0.06f * f
-                        scaleX = sc; scaleY = sc
-                    }) {
-                    when (shown) {
-                        0 -> HomeScreen(vm, pad, onSettings = { settings = true },
-                            onUpdate = { openUrl(it.apkUrl) }, share = share,
-                            onOpenSearch = { tab = 1 })
-                        1 -> SearchScreen(vm, pad, searchFocus, share)
-                        else -> LibraryScreen(vm, pad, libraryTab, { libraryTab = it }, share)
-                    }
-                    }
+    // NavigationBar is 80dp tall plus the gesture/3-button bar under it (edge to edge).
+    val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val navH = 80.dp + navInset
+    val navHpx = with(LocalDensity.current) { navH.toPx() }
+    val miniSpace by animateDpAsState(if (somethingPlaying) MiniPlayerHeight else 0.dp,
+        spring(stiffness = Spring.StiffnessMediumLow), label = "miniSpace")
+
+    // Back from Search or Library goes to Home first, like YouTube Music, before leaving the app.
+    androidx.activity.compose.BackHandler(enabled = tab != 0 && !playerOpen) {
+        tab = 0; scope.launch { pager.animateScrollToPage(0) }
+    }
+
+    Box(Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background)) {
+        val pad = PaddingValues(bottom = navH + miniSpace + 8.dp)
+        // Swipe left/right between Home, Search and Library; the bar follows.
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier.fillMaxSize(),
+            key = { it },
+        ) { shown ->
+            Box(Modifier.fillMaxSize().graphicsLayer {
+                // Read here, in the draw layer, so a swipe doesn't recompose the pages every frame.
+                val off = (pager.currentPage - shown) + pager.currentPageOffsetFraction
+                val f = kotlin.math.abs(off).coerceIn(0f, 1f)
+                alpha = 1f - 0.5f * f
+                val sc = 1f - 0.06f * f
+                scaleX = sc; scaleY = sc
+            }) {
+                when (shown) {
+                    0 -> HomeScreen(vm, pad, onSettings = { settings = true },
+                        onUpdate = { openUrl(it.apkUrl) }, share = share,
+                        onOpenSearch = { tab = 1 })
+                    1 -> SearchScreen(vm, pad, searchFocus, share, backEnabled = !playerOpen)
+                    else -> LibraryScreen(vm, pad, libraryTab, { libraryTab = it }, share)
                 }
             }
         }
 
+        // Home stays visible behind the player and dims a little as it opens.
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = sheet.progress }.background(Color.Black.copy(alpha = 0.45f)))
+
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = navH + miniSpace))
+
         AnimatedVisibility(
-            visible = nowPlaying && player.current != null,
-            enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow)) { it } +
-                fadeIn(tween(200)) + scaleIn(initialScale = 0.96f),
-            exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(220)),
+            visible = somethingPlaying,
+            enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it / 6 } + fadeIn(),
+            exit = slideOutVertically(tween(220)) { it / 6 } + fadeOut(tween(180)),
         ) {
-            NowPlaying(
-                vm,
-                onClose = { nowPlaying = false },
-                share = share,
+            PlayerSheet(vm, sheet, share, bottomBar = navH)
+        }
+
+        // The bottom bar slides away as the player expands, and back as it shrinks.
+        NavigationBar(
+            containerColor = Panel, tonalElevation = 0.dp,
+            modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer {
+                translationY = sheet.progress * navHpx
+            },
+        ) {
+            val items = listOf(
+                Triple("Home", Icons.Rounded.Home, "navHome"),
+                Triple("Search", Icons.Rounded.Search, "navSearch"),
+                Triple("Library", Icons.Rounded.LibraryMusic, "navLibrary"),
             )
+            items.forEachIndexed { i, (label, icon, tag) ->
+                NavigationBarItem(
+                    selected = tab == i,
+                    onClick = { tab = i; scope.launch { pager.animateScrollToPage(i) } },
+                    icon = {
+                        val s by animateFloatAsState(
+                            if (tab == i) 1.15f else 1f,
+                            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                            label = "navIcon"
+                        )
+                        Icon(icon, label, Modifier.graphicsLayer { scaleX = s; scaleY = s })
+                    },
+                    label = { Text(label) },
+                    modifier = Modifier.testTag(tag),
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Color.Black,
+                        indicatorColor = Accent,
+                        selectedTextColor = Accent,
+                        unselectedIconColor = Dim,
+                        unselectedTextColor = Dim,
+                    )
+                )
+            }
         }
     }
     if (settings) SettingsSheet(vm, onDismiss = { settings = false }, openUrl = openUrl)

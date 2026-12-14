@@ -32,7 +32,7 @@ import discord_rpc
 from player import Player
 from taste import Taste
 from version import VERSION
-from ytm import YTM
+from ytm import YTM, art_url
 
 BG, PANEL, CARD = "#121212", "#1b1b1b", "#242424"
 FG, DIM, ACCENT = "#eaeaea", "#9a9a9a", "#ff6a1a"
@@ -113,11 +113,14 @@ class App:
         self._bd_size = None
         self._bd_job = None
         self.art_small = {}
+        self.art_big = {}           # url -> PIL cover (~544 px) for the full-window player
         self._panel = PANEL
         self._style()
         self._build()
         self._apply_glass()
         self.root.bind("<Configure>", self._on_resize)
+        self._fit_job = None
+        self.root.after(200, self._fit)
         self._keys()
         mediakeys.start(lambda name: self.events.put((self._media_key, (name,))))
         self._refresh_queue()
@@ -163,13 +166,20 @@ class App:
         threading.Thread(target=work, daemon=True).start()
 
     def _pump(self):
+        # One bad result must never stop the pump: before, an exception here
+        # skipped the reschedule and every later background result was lost.
         try:
-            while True:
-                fn, args = self.events.get_nowait()
-                fn(*args)
-        except queue.Empty:
-            pass
-        self.root.after(50, self._pump)
+            for _ in range(200):  # a burst of results can't freeze the window
+                try:
+                    fn, args = self.events.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    fn(*args)
+                except Exception:
+                    crashlog.log.exception("Error handling a background result")
+        finally:
+            self.root.after(50, self._pump)
 
     def _error(self, e):
         msg = str(e).splitlines()[0][:120] if str(e) else e.__class__.__name__
@@ -212,7 +222,10 @@ class App:
                     font=fonts.display(12), padding=px((0, 1, 0, 3)))
         s.configure("Logo.TLabel", background=PANEL, foreground=FG,
                     font=fonts.display(16))
-        s.configure("TButton", background=CARD, foreground=FG, padding=px((10, 5)),
+        # width=0: buttons as wide as their text. The clam theme's default (-11, at
+        # least 11 characters) pushed Settings, Glass and the version off the top bar
+        # and "Remove" / "+ Playlist" / "Like" off their rows at the default window size.
+        s.configure("TButton", background=CARD, foreground=FG, padding=px((10, 5)), width=0,
                     relief="flat", bordercolor=CARD, lightcolor=CARD, darkcolor=CARD)
         s.map("TButton", background=[("active", SEL)],
               lightcolor=[("active", SEL)], darkcolor=[("active", SEL)])
@@ -301,10 +314,65 @@ class App:
 
     def _on_resize(self, e):
         # Only the window itself, and only once the drag settles.
-        if e.widget is self.root and self.glass_on:
+        if e.widget is not self.root:
+            return
+        if self._fit_job:
+            self.root.after_cancel(self._fit_job)
+        self._fit_job = self.root.after(60, self._fit)
+        if self.glass_on:
             if self._bd_job:
                 self.root.after_cancel(self._bd_job)
             self._bd_job = self.root.after(200, self._render_backdrop)
+
+    def _fit(self):
+        """Small windows: squeeze the layout instead of cutting things off
+        (the seek bar vanished, the title ran under the heart, Like and Remove
+        fell off their rows at the minimum size)."""
+        self._fit_job = None
+        try:
+            bw = self.bar.winfo_width()
+            compact = bw < px(900)
+            for b in (self.shuffle_btn, self.repeat_btn):
+                b.config(width=0 if compact else 10)
+            if compact:
+                self.vol_lbl.grid_remove()
+            else:
+                self.vol_lbl.grid()
+            # Now playing card: wrap the title in the space it really has.
+            cw = self.np_card.winfo_width()
+            if cw > 1:
+                wrap = max(px(110), cw - ART - px(90))
+                self.np_title.config(wraplength=wrap)
+                self.np_artist.config(wraplength=wrap)
+                self._np_wrap = wrap
+                self._set_np_title()
+            pl_narrow = self.right_panel.winfo_width() < px(400)
+            for b, (full, short) in self.pl_btns.items():
+                b.config(text=short if pl_narrow else full)
+            # Up next actions: Up/Down go first (drag a song to move it instead).
+            narrow = self.right_panel.winfo_width() < px(420)
+            for k in ("Up", "Down"):
+                if narrow:
+                    self.q_btns[k].pack_forget()
+                elif not self.q_btns[k].winfo_ismapped():
+                    self.q_btns[k].pack(side="right", padx=px((4, 0)), before=self.q_btns["Remove"])
+            # Result buttons: flow onto a second row rather than off the edge.
+            avail = self.left_panel.winfo_width() - px(24)
+            widths = [b.winfo_reqwidth() + px(6) for b in self.res_btns]
+            cols, used = 0, 0
+            for w in widths:
+                if used + w > avail and cols:
+                    break
+                used += w
+                cols += 1
+            cols = max(1, cols)
+            if cols != self._res_cols:
+                self._res_cols = cols
+                for i, b in enumerate(self.res_btns):
+                    b.grid(row=i // cols, column=i % cols,
+                           padx=(0 if i % cols == 0 else px(6), 0), pady=(0, px(4)), sticky="w")
+        except (tk.TclError, AttributeError):
+            pass
 
     def _restyle_tables(self):
         for t in (getattr(self, "res_tree", None), getattr(self, "q_tree", None)):
@@ -317,6 +385,8 @@ class App:
             self.eq.config(bg=self._card)
         if hasattr(self, "lyr_text"):
             self.lyr_text.config(bg=self._panel)
+        if getattr(self, "npf", None) is not None:
+            self._npf_colors()
 
     def _build(self):
         r = self.root
@@ -329,7 +399,7 @@ class App:
         r.rowconfigure(1, weight=1)
 
         # Left: search + results
-        left = ttk.Frame(r, style="Glass.TFrame", padding=px(10))
+        left = self.left_panel = ttk.Frame(r, style="Glass.TFrame", padding=px(10))
         left.grid(row=1, column=0, sticky="nsew", padx=px((14, 6)), pady=px((10, 6)))
         left.columnconfigure(0, weight=1)
         left.rowconfigure(2, weight=1)
@@ -358,11 +428,13 @@ class App:
                    command=self.show_help).pack(side="right")
         ttk.Button(top, text="\u2699", style="Tab.TButton", width=3,
                    command=self.show_settings).pack(side="right", padx=px((0, 4)))
-        ttk.Label(top, text=f"v{VERSION}", style="Dim.TLabel").pack(side="right",
-                                                                    padx=px((0, 4)))
         self.glass_btn = ttk.Button(top, text="Glass", style="Tab.TButton",
                                     command=self.toggle_glass)
         self.glass_btn.pack(side="right", padx=px((0, 8)))
+        # Packed last on the right, so on a narrow window it's the version that
+        # gives way, not the Glass switch.
+        self.ver_lbl = ttk.Label(top, text=f"v{VERSION}", style="Dim.TLabel")
+        self.ver_lbl.pack(side="right", padx=px((0, 4)), before=self.glass_btn)
 
         self.search_var = tk.StringVar()
         self.search_entry = ttk.Entry(left, textvariable=self.search_var)
@@ -387,21 +459,23 @@ class App:
         self.res_tree.bind("<Return>", lambda e: self.play_result())
         btns = ttk.Frame(left, style="Panel.TFrame")
         btns.grid(row=3, column=0, columnspan=3, sticky="w", pady=px((8, 0)))
+        self.res_btns_frame, self.res_btns, self._res_cols = btns, [], None
         for i, (txt, sty, cmd) in enumerate([
                 ("Play", "Accent.TButton", self.play_result),
                 ("Play all", "Small.TButton", self.play_all),
                 ("+ Queue", "Small.TButton", self.add_selected),
                 ("+ Playlist", "Small.TButton", self.add_to_playlist),
                 ("\u2665 Like", "Small.TButton", self.like_selected)]):
-            ttk.Button(btns, text=txt, style=sty, width=len(txt) + 2,
-                       command=cmd).pack(side="left", padx=(0 if i == 0 else 6, 0))
+            b = ttk.Button(btns, text=txt, style=sty, command=cmd)
+            b.grid(row=0, column=i, padx=(0 if i == 0 else px(6), 0), pady=(0, px(4)), sticky="w")
+            self.res_btns.append(b)
         # Beside the heading so it never gets cut off on a narrow window.
         self.dl_btn = ttk.Button(left, text="Download", style="Small.TButton",
                                  width=10, command=self.download_selected)
         self.dl_btn.grid(row=1, column=1, columnspan=2, sticky="e", pady=px((12, 4)))
 
         # Right: now playing + queue
-        right = ttk.Frame(r, style="Glass.TFrame", padding=px(10))
+        right = self.right_panel = ttk.Frame(r, style="Glass.TFrame", padding=px(10))
         right.grid(row=1, column=1, sticky="nsew", padx=px((6, 14)), pady=px((10, 6)))
         right.columnconfigure(0, weight=1)
         right.rowconfigure(2, weight=1)
@@ -440,10 +514,12 @@ class App:
             self.view_btns[key] = b
         self.q_actions = ttk.Frame(qhead, style="Panel.TFrame")
         self.q_actions.pack(side="right")
+        self.q_btns = {}
         for txt, cmd in (("Clear", self.clear_queue), ("Down", lambda: self.move(1)),
                          ("Up", lambda: self.move(-1)), ("Remove", self.remove)):
-            ttk.Button(self.q_actions, text=txt, style="Small.TButton",
-                       command=cmd).pack(side="right", padx=px((4, 0)))
+            b = self.q_btns[txt] = ttk.Button(self.q_actions, text=txt, style="Small.TButton",
+                                              command=cmd)
+            b.pack(side="right", padx=px((4, 0)))
         self.np_body = ttk.Frame(right, style="Panel.TFrame")
         self.np_body.grid(row=2, column=0, sticky="nsew")
         q_frame, self.q_tree = self._tree(self.np_body, ("title", "artist"))
@@ -472,13 +548,19 @@ class App:
         self.view_btns["queue"].config(style="TabOn.TButton")
         pl = ttk.Frame(right, style="Panel.TFrame")
         pl.grid(row=3, column=0, sticky="w", pady=px((6, 0)))
-        ttk.Button(pl, text="Save queue", command=self.save_playlist).pack(side="left")
-        ttk.Button(pl, text="Playlists", command=self.open_playlist).pack(side="left", padx=px(6))
-        ttk.Button(pl, text="Import Spotify", command=self.import_spotify).pack(side="left")
+        b1 = ttk.Button(pl, text="Save queue", command=self.save_playlist)
+        b1.pack(side="left")
+        b2 = ttk.Button(pl, text="Playlists", command=self.open_playlist)
+        b2.pack(side="left", padx=px(6))
+        b3 = ttk.Button(pl, text="Import Spotify", command=self.import_spotify)
+        b3.pack(side="left")
+        self.pl_btns = {b1: ("Save queue", "Save"), b2: ("Playlists", "Playlists"),
+                        b3: ("Import Spotify", "Spotify")}
 
         # Bottom: player bar
         bar = ttk.Frame(r, style="Glass.TFrame", padding=px((10, 8)))
         bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=px(14), pady=px((6, 14)))
+        self.bar = bar
         bar.columnconfigure(6, weight=1)
         ttk.Button(bar, text="|\u25c0", width=3, command=self.prev).grid(row=0, column=0)
         self.play_btn = ttk.Button(bar, text="\u25b6", width=3, style="Big.TButton",
@@ -500,11 +582,16 @@ class App:
         self.seek.grid(row=0, column=6, sticky="ew")
         self.dur_lbl = ttk.Label(bar, text="0:00", style="Time.TLabel", width=6)
         self.dur_lbl.grid(row=0, column=7, padx=px((6, 12)))
-        ttk.Label(bar, text="VOL", style="Time.TLabel").grid(row=0, column=8)
+        self.vol_lbl = ttk.Label(bar, text="VOL", style="Time.TLabel")
+        self.vol_lbl.grid(row=0, column=8)
         self.vol_var = tk.DoubleVar(value=self.settings["volume"])
         self.vol = NeonSlider(bar, self.vol_var, ACCENT, TRACK, PANEL, length=110,
                               command=lambda v: self.player.set_volume(v))
         self.vol.grid(row=0, column=9, padx=px(4))
+        # Open the full-window player (also: click the cover or title, or drag them up).
+        self.expand_btn = ttk.Button(bar, text="\u25b4", width=3, style="Small.TButton",
+                                     command=self.toggle_np_full)
+        self.expand_btn.grid(row=0, column=10, padx=px((6, 0)))
         # thin neon line along the top of the player bar
         self.neon = tk.Frame(bar, height=1, bg=ACCENT)
         self.neon.place(x=0, y=0, relwidth=1)
@@ -513,7 +600,17 @@ class App:
         self.status_var = tk.StringVar(value="Ready")
         self.status_lbl = tk.Label(bar, textvariable=self.status_var, bg=PANEL, fg=DIM,
                                    anchor="w", font=(fonts.UI, 9))
-        self.status_lbl.grid(row=1, column=0, columnspan=10, sticky="ew", pady=px((6, 0)))
+        self.status_lbl.grid(row=1, column=0, columnspan=11, sticky="ew", pady=px((6, 0)))
+        # The now-playing card and the bar's empty space work like a miniplayer:
+        # click (or drag up) to expand to the full-window player.
+        self.np_card = card
+        for w in (self.art_label, self.np_title, self.np_artist, card, bar, self.status_lbl):
+            w.bind("<ButtonPress-1>", self._mini_press, add="+")
+            w.bind("<B1-Motion>", self._mini_drag, add="+")
+            w.bind("<ButtonRelease-1>", self._mini_release, add="+")
+        for w in (self.art_label, self.np_title, self.np_artist):
+            w.configure(cursor="hand2")
+        self._build_np_full()
 
     def _tree(self, parent, cols):
         frame = ttk.Frame(parent, style="Panel.TFrame")
@@ -523,8 +620,8 @@ class App:
         names = {"title": "Title", "artist": "Artist", "dur": "Time"}
         for c in cols:
             t.heading(c, text=names[c], anchor="w")
-            t.column(c, anchor="w", width=px(80 if c == "dur" else 160),
-                     stretch=c != "dur")
+            t.column(c, anchor="w", width=px(58 if c == "dur" else 160),
+                     minwidth=px(58 if c == "dur" else 60), stretch=c != "dur")
         t.tag_configure("odd", background=self._row)
         sb = ttk.Scrollbar(frame, orient="vertical", command=t.yview)
         t.configure(yscrollcommand=sb.set)
@@ -550,6 +647,8 @@ class App:
         r.bind("<Control-Up>", lambda e: self._nudge_volume(5))
         r.bind("<Control-Down>", lambda e: self._nudge_volume(-5))
         r.bind("<F1>", lambda e: self.show_help())
+        r.bind("<Escape>", lambda e: self.npf_open and self.close_np_full())
+        r.bind("<Control-n>", lambda e: self.toggle_np_full())
         for key, fn in (("<XF86AudioPlay>", self.toggle), ("<XF86AudioNext>", self.next),
                         ("<XF86AudioPrev>", self.prev)):
             try:
@@ -773,8 +872,13 @@ class App:
             if self._mix_req is not token or self.tab != kind:
                 return              # user switched tabs while this was loading
             self._show_results(tracks)
-            if not self.taste.has_history():
-                self.status("Trending in India for now. Play some songs and "
+            if not tracks:
+                # Used to just say "No results", which looked like a bug.
+                self.status(f"Couldn't make your {name} right now. Check your internet "
+                            "connection and open the tab again")
+            elif not self.taste.has_history():
+                # The starter mix comes from the UK charts (taste._trending), not India.
+                self.status("Popular songs for now. Play some songs and "
                             "your mixes will learn your taste")
         self.run_bg(fn, done=done)
 
@@ -970,9 +1074,10 @@ class App:
         self._scrobbled = False
         self._lfm_on = lastfm.enabled()
         self._refresh_queue()
-        self.np_title.config(text=t["title"])
+        self._set_np_title()
         self.np_artist.config(text=t["artist"])
-        self.play_btn.config(text="\u2016")
+        self._npf_texts()
+        self._set_play("\u2016")
         self._show_heart()
         self._load_art(t)
         self.lyr, self._lyr_line, self._lyr_for = None, -1, None
@@ -1165,7 +1270,7 @@ class App:
             self.status("Stream refused, trying again\u2026")
             self.play_index(self.index, retry=True)
         else:
-            self.play_btn.config(text="\u25b6")
+            self._set_play("\u25b6")
             self.status("YouTube refused the audio stream. Get the newest Ember "
                         "from Releases")
 
@@ -1186,7 +1291,7 @@ class App:
                 self.play_index(max(self.index, 0))
             return
         self.player.toggle()
-        self.play_btn.config(text="\u25b6" if self.player.paused else "\u2016")
+        self._set_play("\u25b6" if self.player.paused else "\u2016")
         self._presence()
 
     def next(self):
@@ -1205,7 +1310,7 @@ class App:
         new = [t for t in tracks if t["id"] not in known]
         if not new:
             self.status("Queue finished")
-            self.play_btn.config(text="\u25b6")
+            self._set_play("\u25b6")
             return
         self.queue.extend(new)
         self.play_index(self.index + 1)
@@ -1341,6 +1446,10 @@ class App:
                 self.dur_lbl.config(text=d)
             if dur and not self.seeking:
                 self.seek_var.set(pos / dur * 100)
+            if self.npf_open:
+                txt = f"{p}  /  {d}"
+                if txt != self.npf_time.cget("text"):
+                    self.npf_time.config(text=txt)
             # 30 seconds in (or most of a short song) counts as a play.
             if self.current and not self.counted and pos and (
                     pos > 30 or (dur and pos > dur * 0.6)):
@@ -1359,6 +1468,233 @@ class App:
         except Exception:
             pass
         self.root.after(250 if self.np_view == "lyrics" else 500, self._tick)
+
+    def _set_np_title(self):
+        """At most two lines in the card: a long title used to grow the card
+        until the Up next list had no room left."""
+        t = self.current
+        if not t:
+            return
+        title = t["title"]
+        wrap = getattr(self, "_np_wrap", px(220))
+        limit = max(12, int(wrap / px(11)) * 2)
+        if len(title) > limit:
+            title = title[:limit - 1].rstrip() + "\u2026"
+        self.np_title.config(text=title)
+
+    # ---------- full-window Now Playing ----------
+    def _set_play(self, text):
+        self.play_btn.config(text=text)
+        if getattr(self, "npf", None) is not None:
+            self.npf_play.config(text=text)
+
+    def _build_np_full(self):
+        """A big cover with title and controls that slides up over the window
+        (like the phone's full-screen player) and slides back down to close."""
+        f = self.npf = tk.Frame(self.root, bd=0, highlightthickness=0)
+        self.npf_open = False
+        self.npf_off = 0.0       # current slide offset in px (0 = fully open)
+        self._npf_job = None
+        self._npf_drag = None
+        self._npf_photo = None
+        self._npf_size = 0
+        head = tk.Frame(f, bd=0)
+        head.pack(fill="x", padx=px(16), pady=px((12, 0)))
+        self.npf_head = head
+        ttk.Button(head, text="\u2304  Close", style="Tab.TButton",
+                   command=self.close_np_full).pack(side="left")
+        self.npf_label = tk.Label(head, text="NOW PLAYING", font=fonts.mono(9))
+        self.npf_label.pack(side="left", expand=True)
+        self.npf_hint = tk.Label(head, text="Esc  \u00b7  drag down to close",
+                                 font=(fonts.UI, 9))
+        self.npf_hint.pack(side="right")
+        self.npf_cover = tk.Label(f, bd=0, cursor="fleur")
+        self.npf_cover.pack(pady=px((10, 12)), expand=True)
+        self.npf_title = tk.Label(f, text="", font=fonts.semi(18), wraplength=px(560),
+                                  justify="center")
+        self.npf_title.pack(padx=px(24))
+        self.npf_artist = tk.Label(f, text="", font=(fonts.UI, 12), wraplength=px(560),
+                                   justify="center")
+        self.npf_artist.pack(padx=px(24), pady=px((2, 8)))
+        self.npf_time = tk.Label(f, text="0:00  /  0:00", font=fonts.mono(10))
+        self.npf_time.pack()
+        ctl = tk.Frame(f, bd=0)
+        ctl.pack(pady=px((8, 18)))
+        self.npf_ctl = ctl
+        ttk.Button(ctl, text="|\u25c0", width=4, command=self.prev).pack(side="left")
+        self.npf_play = ttk.Button(ctl, text=self.play_btn.cget("text"), width=4,
+                                   style="Big.TButton", command=self.toggle)
+        self.npf_play.pack(side="left", padx=px(8))
+        ttk.Button(ctl, text="\u25b6|", width=4, command=self.next).pack(side="left")
+        self.npf_like = ttk.Button(ctl, text="\u2661 Like", style="Small.TButton",
+                                   command=self.toggle_like)
+        self.npf_like.pack(side="left", padx=px((14, 0)))
+        # Drag the header or the cover down to close; it follows the mouse.
+        for w in (head, self.npf_label, self.npf_hint, self.npf_cover, f):
+            w.bind("<ButtonPress-1>", self._npf_press, add="+")
+            w.bind("<B1-Motion>", self._npf_motion, add="+")
+            w.bind("<ButtonRelease-1>", self._npf_release, add="+")
+        f.bind("<Configure>", lambda e: self._npf_art(), add="+")
+        self._npf_colors()
+
+    def _npf_colors(self):
+        bg = self._panel
+        for w in (self.npf, self.npf_head, self.npf_ctl, self.npf_cover):
+            w.config(bg=bg)
+        self.npf_label.config(bg=bg, fg=ACCENT)
+        self.npf_hint.config(bg=bg, fg=DIM)
+        self.npf_title.config(bg=bg, fg=FG)
+        self.npf_artist.config(bg=bg, fg=LYRIC)   # lighter than DIM: readable on tinted glass
+        self.npf_time.config(bg=bg, fg=LYRIC)
+
+    def _npf_texts(self):
+        t = self.current
+        self.npf_title.config(text=t["title"] if t else "Nothing playing")
+        self.npf_artist.config(text=t["artist"] if t else "")
+
+    def _npf_art(self):
+        """Fit the big cover to the window; only rebuilt when its size changes."""
+        if getattr(self, "npf", None) is None:
+            return
+        h = self.root.winfo_height() - self._npf_bar_h()
+        w = self.root.winfo_width()
+        size = int(max(px(120), min(w * 0.55, h - px(260), 560)))
+        url = (self.current or {}).get("thumb")
+        img = self.art_big.get(url) if url else None
+        key = (url, size)
+        if key == getattr(self, "_npf_key", None):
+            return
+        self._npf_key = key
+        if img is None:
+            self._npf_photo = tk.PhotoImage(width=size, height=size)
+            self.npf_cover.config(image=self._npf_photo, bg="#333333")
+            return
+        self._npf_photo = ImageTk.PhotoImage(img.resize((size, size), Image.LANCZOS))
+        self.npf_cover.config(image=self._npf_photo, bg=self._panel)
+        self.npf_title.config(wraplength=max(px(240), w - px(80)))
+        self.npf_artist.config(wraplength=max(px(240), w - px(80)))
+
+    def _npf_bar_h(self):
+        try:
+            return self.bar.winfo_height() + px(20)
+        except Exception:
+            return px(90)
+
+    def _npf_place(self, off):
+        self.npf_off = off
+        self.npf.place(x=0, y=int(off), relwidth=1, relheight=1, height=-self._npf_bar_h())
+        self.bar.lift()  # the player bar stays on top, like the phone's controls
+
+    def _npf_animate(self, target, ms=240, then=None):
+        """Ease-out slide from the current offset to `target` (px)."""
+        if self._npf_job:
+            self.root.after_cancel(self._npf_job)
+            self._npf_job = None
+        start, t0 = self.npf_off, time.monotonic()
+
+        def step():
+            k = min(1.0, (time.monotonic() - t0) * 1000 / ms)
+            e = 1 - (1 - k) ** 3  # ease-out cubic
+            self._npf_place(start + (target - start) * e)
+            if k < 1.0:
+                self._npf_job = self.root.after(15, step)
+            else:
+                self._npf_job = None
+                if then:
+                    then()
+        step()
+
+    def _npf_closed_off(self):
+        return max(self.root.winfo_height() - self._npf_bar_h(), px(200))
+
+    def open_np_full(self):
+        if not self.current:
+            return self.status("Play something first, then open the player")
+        if self.npf_open and not self._npf_job:
+            return
+        if not self.npf_open:
+            self.npf_open = True
+            self._npf_texts()
+            self._npf_key = None
+            self._npf_art()
+            self._show_heart()
+            self.npf_play.config(text=self.play_btn.cget("text"))
+            self._npf_place(self._npf_closed_off())
+            self.expand_btn.config(text="\u25be")
+        self._npf_animate(0)
+
+    def close_np_full(self):
+        if not self.npf_open:
+            return
+
+        def gone():
+            self.npf.place_forget()
+            self.npf_open = False
+            self.expand_btn.config(text="\u25b4")
+        self._npf_animate(self._npf_closed_off(), ms=200, then=gone)
+
+    def toggle_np_full(self):
+        if self.npf_open and self._npf_job is None and self.npf_off < 1:
+            self.close_np_full()
+        else:
+            self.open_np_full()
+
+    # Drag the full view down: it follows the mouse; let go past a quarter to close.
+    def _npf_press(self, e):
+        if self.npf_open and self._npf_job is None:
+            self._npf_drag = (e.y_root, self.npf_off)
+
+    def _npf_motion(self, e):
+        if self._npf_drag:
+            y0, off0 = self._npf_drag
+            self._npf_place(max(0, off0 + e.y_root - y0))
+
+    def _npf_release(self, e):
+        if not self._npf_drag:
+            return
+        self._npf_drag = None
+        if self.npf_off > self._npf_closed_off() * 0.22:
+            self.close_np_full()
+        elif self.npf_off > 0:
+            self._npf_animate(0, ms=180)
+
+    # The card / bar as a miniplayer: click to open, or drag up and it follows.
+    def _mini_press(self, e):
+        self._mini_drag_from = e.y_root
+        self._mini_dragged = False
+
+    def _mini_drag(self, e):
+        y0 = getattr(self, "_mini_drag_from", None)
+        if y0 is None or self.npf_open and self._npf_job is None and self.npf_off == 0:
+            return
+        dy = y0 - e.y_root
+        if dy > px(12) and self.current:
+            self._mini_dragged = True
+            if not self.npf_open:
+                self.npf_open = True
+                self._npf_texts()
+                self._npf_key = None
+                self._npf_art()
+                self._show_heart()
+                self.npf_play.config(text=self.play_btn.cget("text"))
+                self.expand_btn.config(text="\u25be")
+            self._npf_place(max(0, self._npf_closed_off() - dy))
+
+    def _mini_release(self, e):
+        y0 = getattr(self, "_mini_drag_from", None)
+        self._mini_drag_from = None
+        if y0 is None:
+            return
+        if getattr(self, "_mini_dragged", False):
+            # Past a fifth of the way up: open. Otherwise slide back down.
+            if self.npf_off < self._npf_closed_off() * 0.8:
+                self._npf_animate(0, ms=180)
+            else:
+                self.close_np_full()
+        elif e.widget in (self.art_label, self.np_title, self.np_artist, self.np_card):
+            self.open_np_full()
+        elif e.widget in (self.bar, self.status_lbl) and abs(y0 - e.y_root) < px(4):
+            self.open_np_full()
 
     # ---------- now playing: up next / lyrics ----------
     def show_np_view(self, key):
@@ -1465,6 +1801,9 @@ class App:
         on = bool(self.current) and self.taste.is_liked(self.current["id"])
         self.heart.config(text="\u2665" if on else "\u2661",
                           style="Heart.TLabel" if on else "HeartOff.TLabel")
+        if getattr(self, "npf", None) is not None:
+            self.npf_like.config(text="\u2665 Liked" if on else "\u2661 Like",
+                                 style="SmallOn.TButton" if on else "Small.TButton")
 
     def toggle_like(self, t=None):
         t = t or self.current
@@ -1633,29 +1972,49 @@ class App:
         if not url:
             self.art_label.config(image=self.blank_art)
             self._apply_glass(glass.default_backdrop())
+            self._npf_art()
             return
         if url in self.art_cache:
             self.art_label.config(image=self.art_cache[url])
             self._apply_glass(self.art_small[url])
+            self._npf_art()
             return
 
+        big_url = art_url(t)
+
         def fetch():
-            data = urllib.request.urlopen(url, timeout=10).read()
-            img = Image.open(io.BytesIO(data)).convert("RGB")
-            img.thumbnail((ART, ART))  # resize once, cache the result
-            return img, glass.backdrop(img)  # blur off the UI thread
+            # The thumb is ~60 px, so the card used to show a tiny, blurry cover.
+            # Get a big one (also used by the full-window player), falling back.
+            img = None
+            for u in (big_url, url):
+                try:
+                    data = urllib.request.urlopen(u, timeout=10).read()
+                    img = Image.open(io.BytesIO(data)).convert("RGB")
+                    break
+                except Exception:
+                    continue
+            if img is None:
+                raise OSError("cover not available")
+            big = img.copy()
+            big.thumbnail((544, 544))
+            card = img.copy()
+            card.thumbnail((ART, ART))  # resize once, cache the result
+            return card, glass.backdrop(img), big  # blur off the UI thread
 
         def show(res):
-            img, small = res
+            img, small, big = res
             photo = ImageTk.PhotoImage(img)
             if len(self.art_cache) > 50:
                 self.art_cache.clear()
                 self.art_small.clear()
+                self.art_big.clear()
             self.art_cache[url] = photo
             self.art_small[url] = small
+            self.art_big[url] = big
             if self.current is t:
                 self.art_label.config(image=photo)
                 self._apply_glass(small)
+                self._npf_art()
         self.run_bg(fetch, done=show, fail=lambda e: None)
 
     # ---------- playlists ----------

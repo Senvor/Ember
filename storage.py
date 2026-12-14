@@ -1,6 +1,8 @@
 """Settings, playlists, history and downloads, kept in the OS app data folder."""
 import json
 import os
+import threading
+import time
 import shutil
 import sys
 
@@ -60,10 +62,25 @@ def _load(path, default):
 
 
 def _save(path, data):
-    tmp = path + ".tmp"
+    # A temp name per thread: two workers saving the same file at once must
+    # never write into one temp file.
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)  # atomic, never leaves a half-written file
+    for attempt in range(5):
+        try:
+            os.replace(tmp, path)  # atomic, never leaves a half-written file
+            return
+        except PermissionError:
+            # Windows refuses while another thread (or an antivirus scan) has the
+            # file open for a moment: wait a little and try again.
+            if attempt == 4:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+                raise
+            time.sleep(0.05 * (attempt + 1))
 
 
 def load_settings():
