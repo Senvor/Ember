@@ -105,8 +105,12 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Swiped away from recents while paused: stop for real.
-        if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+        // Swiped away from recents: stop the music and close for real, even
+        // mid-song. The queue is saved, so the next launch picks up here.
+        saveQueue()
+        player.pause()
+        player.stop()
+        pauseAllPlayersAndStopSelf()
     }
 
     override fun onDestroy() {
