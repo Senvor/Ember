@@ -51,6 +51,14 @@ def search(query, limit=25):
     return _out(_ytm.search(query, limit=int(limit)))
 
 
+def search_playlists(query, limit=20):
+    return _out(_ytm.search_playlists(query, limit=int(limit)))
+
+
+def playlist(playlist_id):
+    return _out(_ytm.playlist(playlist_id))
+
+
 def suggest(query):
     return _out(_ytm.suggest(query))
 

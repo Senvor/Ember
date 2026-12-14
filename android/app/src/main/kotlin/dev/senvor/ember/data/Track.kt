@@ -59,6 +59,30 @@ data class Track(
     }
 }
 
+/** A playlist on YouTube Music, as a search result. */
+data class OnlinePlaylist(
+    val id: String,
+    val title: String,
+    val author: String,
+    val count: String = "",
+    val thumb: String = "",
+) {
+    val subtitle: String get() = if (count.isNotBlank()) "$author · $count songs" else author
+
+    companion object {
+        fun listFrom(json: String?): List<OnlinePlaylist> {
+            if (json.isNullOrBlank()) return emptyList()
+            val arr = JSONArray(json)
+            return (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let {
+                    OnlinePlaylist(it.optString("id"), it.optString("title").ifBlank { "Playlist" },
+                        it.optString("author"), it.optString("count"), it.optString("thumb"))
+                }?.takeIf { it.id.isNotBlank() }
+            }
+        }
+    }
+}
+
 /** "3:45" -> 225 seconds. */
 fun parseDuration(s: String): Long =
     s.split(":").mapNotNull { it.trim().toLongOrNull() }.fold(0L) { acc, v -> acc * 60 + v }

@@ -88,6 +88,66 @@ class YTM:
         self._search_cache[key] = tracks
         return tracks
 
+    @staticmethod
+    def _plist(item):
+        """Normalise a playlist search hit into a small dict."""
+        thumbs = item.get("thumbnails") or []
+        pid = item.get("browseId") or item.get("playlistId") or ""
+        if pid.startswith("VL"):
+            pid = pid[2:]
+        author = item.get("author")
+        if isinstance(author, list):
+            author = ", ".join(a.get("name", "") for a in author if a.get("name"))
+        elif isinstance(author, dict):
+            author = author.get("name", "")
+        count = str(item.get("itemCount") or item.get("count") or "")
+        return {
+            "id": pid,
+            "title": item.get("title") or "Untitled playlist",
+            "author": author or "YouTube Music",
+            "count": "".join(ch for ch in count if ch.isdigit()),
+            "thumb": thumbs[-1]["url"] if thumbs else "",
+        }
+
+    def search_playlists(self, query, limit=20):
+        """Playlists on YouTube Music that match the query: featured ones first,
+        then playlists made by listeners."""
+        key = "pl:" + query.strip().lower()
+        if key in self._search_cache:
+            return self._search_cache[key]
+        out, seen = [], set()
+        for flt in ("featured_playlists", "community_playlists"):
+            try:
+                with self._lock:
+                    res = self.api.search(query, filter=flt, limit=limit)
+            except Exception:
+                continue
+            for r in res:
+                p = self._plist(r)
+                if p["id"] and p["id"] not in seen:
+                    seen.add(p["id"])
+                    out.append(p)
+        if not out:  # some regions only answer the plain filter
+            with self._lock:
+                res = self.api.search(query, filter="playlists", limit=limit)
+            out = [p for p in map(self._plist, res) if p["id"]]
+        self._search_cache[key] = out
+        return out
+
+    def playlist(self, playlist_id, limit=300):
+        """Every playable song in a YouTube Music playlist."""
+        with self._lock:
+            p = self.api.get_playlist(playlist_id, limit=limit)
+        tracks = [self._track(t) for t in p.get("tracks") or []
+                  if t.get("videoId") and t.get("isAvailable", True) is not False]
+        author = p.get("author")
+        if isinstance(author, dict):
+            author = author.get("name", "")
+        elif isinstance(author, list):
+            author = ", ".join(a.get("name", "") for a in author if a.get("name"))
+        return {"id": playlist_id, "title": p.get("title") or "Playlist",
+                "author": author or "YouTube Music", "tracks": tracks}
+
     def suggest(self, query, limit=8):
         """What YouTube Music suggests while someone is still typing."""
         key = query.strip().lower()
