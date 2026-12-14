@@ -10,12 +10,17 @@ import dev.senvor.ember.data.Track
 import org.json.JSONObject
 
 private const val KEY_TRACK = "ember.track"
+private const val KEY_PARENT = "ember.parent"
 
-/** A queue entry. Saved songs play from disk, the rest stream. */
+/** A queue entry. Saved songs play from disk, the rest stream.
+ *  [parent]: the Android Auto section it was browsed from, if any. */
 @UnstableApi
-fun Track.toMediaItem(): MediaItem {
+fun Track.toMediaItem(parent: String? = null): MediaItem {
     val file = Downloads.fileFor(id)
-    val extras = Bundle().apply { putString(KEY_TRACK, toJson().toString()) }
+    val extras = Bundle().apply {
+        putString(KEY_TRACK, toJson().toString())
+        if (parent != null) putString(KEY_PARENT, parent)
+    }
     return MediaItem.Builder()
         .setMediaId(id)
         .setUri(if (file != null) Uri.fromFile(file) else YtDataSource.uriFor(id))
@@ -45,3 +50,6 @@ fun MediaItem.track(): Track? {
         thumb = mediaMetadata.artworkUri?.toString() ?: "",
     )
 }
+
+/** The Android Auto section a browsed song came from. */
+fun MediaItem.parentId(): String? = mediaMetadata.extras?.getString(KEY_PARENT)

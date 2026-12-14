@@ -255,4 +255,136 @@ class AppTest {
         Thread.sleep(800)
         log("back to list: ${rule.onAllNodesWithTag("playlist_result").fetchSemanticsNodes().isNotEmpty()}")
     }
+    @Test
+    fun newFeatures() {
+        val star = dev.senvor.ember.data.Track(id = "n2w3Q36dFDs", title = "Star Shopping",
+            artist = "Lil Peep", duration = "2:22")
+
+        // Lyrics: LRCLIB first, YouTube Music as the fallback
+        val ly = runBlocking { runCatching { Py.lyrics(star) } }
+        log("lyrics: " + ly.map {
+            "${if (it.synced) "synced" else "plain"} ${it.lines.size} lines from ${it.source.ifBlank { "nowhere" }}" +
+                ", line 1 at ${it.lines.firstOrNull()?.ms}ms = '${it.lines.firstOrNull()?.text}'"
+        }.getOrElse { "FAILED $it" })
+
+        // Loudness normalisation
+        log("loudness gain for ${star.id}: " +
+            runBlocking { runCatching { Py.loudnessGain(star.id) } }.map { "$it dB" }.getOrElse { "FAILED $it" })
+
+        // Likes boost taste.py and show up in Liked Songs
+        runBlocking {
+            dev.senvor.ember.data.Likes.load(force = true)
+            val before = dev.senvor.ember.data.Likes.isLiked(star.id)
+            val on = dev.senvor.ember.data.Likes.toggle(star)
+            val inPy = runCatching { Py.liked().any { it.id == star.id } }.getOrDefault(false)
+            log("like toggle: was=$before now=$on python liked=$inPy")
+            if (on != !before) log("like toggle: MISMATCH")
+        }
+
+        // Spotify import: read a public playlist without any key, match songs on YouTube Music
+        runBlocking {
+            val r = runCatching { Py.spotifyFetch("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M") }
+            r.onFailure { log("spotify fetch: FAILED $it") }
+            r.getOrNull()?.let { (name, songs) ->
+                log("spotify fetch: '$name' ${songs.size} songs, first=${songs.firstOrNull()?.title} by ${songs.firstOrNull()?.artist}")
+                val sample = songs.take(6)
+                var matched = 0
+                sample.forEach { song ->
+                    val hit = runCatching { Py.spotifyMatch(song) }.getOrNull()
+                    if (hit != null) matched++
+                    log("spotify match: ${song.title} -> ${hit?.let { "${it.title} by ${it.artist} (${it.duration})" } ?: "NOT FOUND"}")
+                }
+                log("spotify import sample: matched=$matched unmatched=${sample.size - matched} of ${sample.size}")
+            }
+        }
+
+        // Android Auto browse tree (a MediaBrowser is driven from the main thread)
+        runCatching {
+            val ctx = inst.targetContext
+            val token = androidx.media3.session.SessionToken(ctx,
+                android.content.ComponentName(ctx, dev.senvor.ember.playback.PlaybackService::class.java))
+            fun <T> onMain(block: () -> com.google.common.util.concurrent.ListenableFuture<T>): T {
+                var f: com.google.common.util.concurrent.ListenableFuture<T>? = null
+                inst.runOnMainSync { f = block() }
+                return f!!.get(30, java.util.concurrent.TimeUnit.SECONDS)
+            }
+            val browser = onMain { androidx.media3.session.MediaBrowser.Builder(ctx, token).buildAsync() }
+            val root = onMain { browser.getLibraryRoot(null) }.value
+            val kids = onMain { browser.getChildren(root!!.mediaId, 0, 50, null) }.value
+            log("android auto root: ${kids?.joinToString { it.mediaMetadata.title.toString() }}")
+            val liked = onMain { browser.getChildren(dev.senvor.ember.playback.PlaybackService.ROOT_LIKED, 0, 50, null) }.value
+            log("android auto liked songs: ${liked?.size}")
+            inst.runOnMainSync { browser.release() }
+        }.onFailure { log("android auto browse: FAILED $it") }
+
+        // UI: play a song, open Now Playing, pull up the queue sheet, show lyrics
+        waitFor(45_000) { rule.onAllNodesWithTag("navSearch").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("navSearch").performClick()
+        rule.onNodeWithTag("search").performTextInput("lil peep star shopping")
+        rule.onNodeWithTag("search").performImeAction()
+        val found = waitFor(30_000) { rule.onAllNodesWithTag("result").fetchSemanticsNodes().isNotEmpty() }
+        log("new features: search rows=$found")
+        if (found) {
+            rule.onAllNodesWithTag("result").onFirst().performClick()
+            waitFor(20_000) { rule.onAllNodesWithTag("miniPlayer").fetchSemanticsNodes().isNotEmpty() }
+            Thread.sleep(2000)
+            rule.onNodeWithTag("miniPlayer").performClick()
+            val np = waitFor(10_000) { rule.onAllNodesWithTag("nowPlaying").fetchSemanticsNodes().isNotEmpty() }
+            log("now playing open: $np")
+            Thread.sleep(2000)
+            shot("16-now-playing-contrast")
+            runCatching {
+                rule.onNodeWithTag("like").performClick()
+                Thread.sleep(800)
+                log("like button: liked now=${dev.senvor.ember.data.Likes.isLiked(dev.senvor.ember.data.Likes.songs.value.firstOrNull()?.id ?: "")}")
+            }.onFailure { log("like button: FAILED $it") }
+            runCatching {
+                rule.onNodeWithTag("upNextHandle").performClick()
+                val sheet = waitFor(10_000) { rule.onAllNodesWithTag("queueSheet").fetchSemanticsNodes().isNotEmpty() }
+                Thread.sleep(1500)
+                log("queue sheet opens: $sheet, rows=${rule.onAllNodesWithTag("queueRow").fetchSemanticsNodes().size}")
+                shot("17-queue-sheet")
+                rule.onNodeWithTag("queueClose").performClick()
+                Thread.sleep(1200)
+                log("queue sheet closes: ${rule.onAllNodesWithTag("queueSheet").fetchSemanticsNodes().isEmpty()}")
+            }.onFailure { log("queue sheet: FAILED $it") }
+            runCatching {
+                rule.onNodeWithTag("lyricsToggle").performClick()
+                val shown = waitFor(30_000) {
+                    rule.onAllNodesWithTag("lyricLine").fetchSemanticsNodes().isNotEmpty() ||
+                        rule.onAllNodesWithTag("lyricActive").fetchSemanticsNodes().isNotEmpty()
+                }
+                Thread.sleep(2500)
+                log("lyrics view: lines shown=$shown")
+                shot("18-lyrics")
+                rule.onNodeWithTag("lyricsToggle").performClick()
+            }.onFailure { log("lyrics view: FAILED $it") }
+            rule.onNodeWithContentDescriptionSafe("Close")
+        }
+        // Library: Liked tab and the Spotify import dialog
+        runCatching {
+            rule.onNodeWithTag("navLibrary").performClick()
+            Thread.sleep(800)
+            rule.onNodeWithTag("libTab_Liked").performClick()
+            Thread.sleep(1500)
+            log("liked tab rows: ${rule.onAllNodesWithTag("likedRow").fetchSemanticsNodes().size}")
+            shot("19-liked")
+            rule.onNodeWithTag("libTab_Playlists").performClick()
+            Thread.sleep(800)
+            rule.onNodeWithTag("spotifyImport").performClick()
+            Thread.sleep(800)
+            shot("20-spotify-import")
+            log("spotify import dialog: ${rule.onAllNodesWithTag("spotifyLink").fetchSemanticsNodes().isNotEmpty()}")
+        }.onFailure { log("library new tabs: FAILED $it") }
+        // Settings with the new options
+        runCatching {
+            inst.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            Thread.sleep(600)
+            rule.onNodeWithTag("navHome").performClick()
+            rule.onNode(androidx.compose.ui.test.hasContentDescription("Settings")).performClick()
+            Thread.sleep(1200)
+            shot("21-settings-new")
+            log("settings crossfade slider: ${rule.onAllNodesWithTag("crossfade").fetchSemanticsNodes().isNotEmpty()}")
+        }.onFailure { log("settings: FAILED $it") }
+    }
 }

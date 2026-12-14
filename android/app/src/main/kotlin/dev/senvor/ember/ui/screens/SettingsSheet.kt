@@ -13,6 +13,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.OfflinePin
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlin.math.roundToInt
 import androidx.compose.material.icons.rounded.DataSaverOn
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -46,7 +67,8 @@ import dev.senvor.ember.ui.theme.Panel
 fun SettingsSheet(vm: EmberViewModel, onDismiss: () -> Unit, openUrl: (String) -> Unit) {
     val s by vm.settings.collectAsStateWithLifecycle()
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)
+            .verticalScroll(androidx.compose.foundation.rememberScrollState())) {
             Text("Settings", style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(start = 24.dp, bottom = 8.dp))
             Toggle(Icons.Rounded.DataSaverOn, "Data saver",
@@ -55,6 +77,18 @@ fun SettingsSheet(vm: EmberViewModel, onDismiss: () -> Unit, openUrl: (String) -
                 "When the queue runs out, keep going with related songs.", s.autoplay, vm::setAutoplay)
             Toggle(Icons.Rounded.BlurOn, "Glass",
                 "Blur the cover behind Now Playing.", s.glass, vm::setGlass)
+            Toggle(Icons.Rounded.GraphicEq, "Even out volume",
+                "Uses YouTube's loudness for each song so nothing is suddenly loud or quiet.", s.normalize, vm::setNormalize)
+            CrossfadeRow(s.crossfadeSec, vm::setCrossfade)
+            Toggle(Icons.Rounded.OfflinePin, "Smart offline",
+                "Keeps today's Daily Mix and On repeat downloaded in the background, so they play without internet.",
+                s.autoOffline, vm::setAutoOffline)
+            if (s.autoOffline) {
+                Toggle(Icons.Rounded.Wifi, "Only on Wi-Fi",
+                    "Don't use mobile data for Smart offline.", s.offlineWifiOnly, vm::setOfflineWifiOnly)
+                CapRow(s.offlineCapMb, vm::setOfflineCap)
+            }
+            LastFmRow(vm)
             UpdateRow(vm)
             Row(
                 Modifier.fillMaxWidth().clickable { openUrl("https://github.com/Senvor/Ember/issues/new/choose") }
@@ -78,6 +112,96 @@ fun SettingsSheet(vm: EmberViewModel, onDismiss: () -> Unit, openUrl: (String) -
                 }
             }
             Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun CrossfadeRow(sec: Int, set: (Int) -> Unit) {
+    var v by remember(sec) { mutableFloatStateOf(sec.toFloat()) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Tune, null, tint = if (sec > 0) Accent else Dim)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Crossfade", style = MaterialTheme.typography.titleSmall)
+            Text(if (v.roundToInt() == 0) "Off. Songs play gapless, one straight into the next."
+                else "${v.roundToInt()} s: the end of a song fades into the next.",
+                style = MaterialTheme.typography.bodySmall, color = Dim)
+            Slider(v, { v = it }, valueRange = 0f..8f, steps = 7,
+                onValueChangeFinished = { set(v.roundToInt()) },
+                colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
+                modifier = Modifier.testTag("crossfade"))
+        }
+    }
+}
+
+@Composable
+private fun CapRow(mb: Int, set: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 64.dp, end = 16.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Up to", style = MaterialTheme.typography.bodySmall, color = Dim)
+        listOf(250, 500, 1000, 2000).forEach { n ->
+            FilterChip(selected = mb == n, onClick = { set(n) },
+                label = { Text(if (n >= 1000) "${n / 1000} GB" else "$n MB") },
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent, selectedLabelColor = Color.Black))
+        }
+    }
+}
+
+@UnstableApi
+@Composable
+private fun LastFmRow(vm: EmberViewModel) {
+    val st by vm.lastfm.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.refreshLastfm() }
+    var open by rememberSaveable { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 24.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Rounded.MusicNote, null, tint = if (st.on && st.linked) Accent else Dim)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Last.fm scrobbling", style = MaterialTheme.typography.titleSmall)
+            Text(when {
+                st.linked && st.on -> "Scrobbling as ${st.user}"
+                st.linked -> "Linked to ${st.user}, paused"
+                else -> "Off. Link your account with your own API key."
+            } + if (st.pending > 0) " · ${st.pending} waiting to send" else "",
+                style = MaterialTheme.typography.bodySmall, color = Dim)
+        }
+        if (st.linked) Switch(st.on, vm::lastfmSetOn, colors = SwitchDefaults.colors(
+            checkedThumbColor = Color.Black, checkedTrackColor = Accent))
+    }
+    if (!open) return
+    var key by rememberSaveable { mutableStateOf("") }
+    var secret by rememberSaveable { mutableStateOf("") }
+    var user by rememberSaveable { mutableStateOf(st.user) }
+    var pass by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(start = 64.dp, end = 24.dp, bottom = 8.dp)) {
+        if (st.linked) {
+            TextButton(onClick = vm::lastfmLogout) { Text("Unlink ${st.user}", color = Accent) }
+            return@Column
+        }
+        Text("Get a key at last.fm/api/account/create. Only a session key is kept; your password is never saved.",
+            style = MaterialTheme.typography.bodySmall, color = Dim)
+        OutlinedTextField(key, { key = it }, label = { Text("API key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(secret, { secret = it }, label = { Text("Shared secret") }, singleLine = true,
+            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(user, { user = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(pass, { pass = it }, label = { Text("Password") }, singleLine = true,
+            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(
+                onClick = {
+                    busy = true; msg = null
+                    vm.lastfmLogin(key, secret, user, pass) { err -> busy = false; msg = err; if (err == null) pass = "" }
+                },
+                enabled = !busy && key.isNotBlank() && secret.isNotBlank() && user.isNotBlank() && pass.isNotBlank()
+            ) { Text(if (busy) "Linking…" else "Link account", color = Accent) }
+            msg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Accent) }
         }
     }
 }

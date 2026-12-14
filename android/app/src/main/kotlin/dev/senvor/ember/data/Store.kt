@@ -24,6 +24,14 @@ object Store {
         val dataSaver: Boolean = true,
         val autoplay: Boolean = true,
         val glass: Boolean = true,
+        /** Even out loud and quiet songs with YouTube's loudness numbers. */
+        val normalize: Boolean = true,
+        /** Seconds the end of one song fades into the next. 0 = off. */
+        val crossfadeSec: Int = 0,
+        /** Keep today's Daily Mix and On repeat downloaded in the background. */
+        val autoOffline: Boolean = true,
+        val offlineWifiOnly: Boolean = true,
+        val offlineCapMb: Int = 500,
     )
 
     fun init(context: Context) {
@@ -33,12 +41,18 @@ object Store {
             dataSaver = prefs.getBoolean("data_saver", true),
             autoplay = prefs.getBoolean("autoplay", true),
             glass = prefs.getBoolean("glass", true),
+            normalize = prefs.getBoolean("normalize", true),
+            crossfadeSec = prefs.getInt("crossfade", 0).coerceIn(0, 8),
+            autoOffline = prefs.getBoolean("auto_offline", true),
+            offlineWifiOnly = prefs.getBoolean("offline_wifi_only", true),
+            offlineCapMb = prefs.getInt("offline_cap_mb", 500).coerceIn(100, 10_000),
         )
         _playlists.value = loadPlaylists()
     }
 
     val dataSaver get() = _settings.value.dataSaver
     val autoplay get() = _settings.value.autoplay
+    val current: Settings get() = _settings.value
 
     fun update(block: (Settings) -> Settings) {
         val s = block(_settings.value)
@@ -47,6 +61,11 @@ object Store {
             .putBoolean("data_saver", s.dataSaver)
             .putBoolean("autoplay", s.autoplay)
             .putBoolean("glass", s.glass)
+            .putBoolean("normalize", s.normalize)
+            .putInt("crossfade", s.crossfadeSec)
+            .putBoolean("auto_offline", s.autoOffline)
+            .putBoolean("offline_wifi_only", s.offlineWifiOnly)
+            .putInt("offline_cap_mb", s.offlineCapMb)
             .apply()
     }
 

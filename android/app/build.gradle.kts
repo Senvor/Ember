@@ -19,7 +19,7 @@ val emberVersionCode: Int = emberVersion.split(".").map { it.toInt() }
 val sharedPy = layout.buildDirectory.dir("shared/python").get().asFile
 val sharedRes = layout.buildDirectory.dir("shared/res").get().asFile
 copy {
-    from(repoRoot) { include("ytm.py", "taste.py", "storage.py") }
+    from(repoRoot) { include("ytm.py", "taste.py", "storage.py", "lyrics.py", "spotify.py", "lastfm.py") }
     into(sharedPy)
 }
 copy {
@@ -134,6 +134,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.4")
 
     androidTestImplementation(composeBom)

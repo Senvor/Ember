@@ -2,12 +2,14 @@ package dev.senvor.ember.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.media.audiofx.LoudnessEnhancer
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -16,36 +18,44 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dev.senvor.ember.R
+import dev.senvor.ember.data.Likes
 import dev.senvor.ember.data.Py
 import dev.senvor.ember.data.Store
+import dev.senvor.ember.data.Streams
 import dev.senvor.ember.data.Track
+import dev.senvor.ember.data.parseDuration
 import dev.senvor.ember.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.pow
 
 /**
  * Plays music in the background, with the notification, lock screen controls,
- * headphone buttons and Bluetooth. It also does what the desktop app's player
- * loop does: learns your taste, fills the queue when it runs out, and remembers
- * the queue between launches.
+ * headphone buttons, Bluetooth, the home-screen widget and Android Auto. It
+ * also does what the desktop app's player loop does: learns your taste, fills
+ * the queue when it runs out, evens out loudness, fades between songs,
+ * scrobbles to Last.fm, and remembers the queue between launches.
  */
 @UnstableApi
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
     private lateinit var player: ExoPlayer
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val handler = Handler(Looper.getMainLooper())
 
@@ -56,6 +66,22 @@ class PlaybackService : MediaSessionService() {
     private var current: Track? = null
     private var autoplayJob: Job? = null
     private var sleepAt = 0L
+
+    // loudness normalisation: a volume cut, or a LoudnessEnhancer boost
+    private var normVolume = 1f
+    private var enhancer: LoudnessEnhancer? = null
+    private var gainJob: Job? = null
+
+    // crossfade: fade in after an automatic song change, fade out before the next
+    private var fadeIn = false
+    private var prefetched: String? = null
+
+    // Android Auto: songs shown while browsing, so a pick (which arrives as a bare id) plays right
+    private val browsed = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Track>>()
+
+    // Last.fm
+    private var startedAtSec = 0L
+    private var scrobbled = false
 
     override fun onCreate() {
         super.onCreate()
@@ -85,9 +111,8 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        session = MediaSession.Builder(this, player)
+        session = MediaLibrarySession.Builder(this, player, callback)
             .setSessionActivity(open)
-            .setCallback(callback)
             .build()
 
         setMediaNotificationProvider(
@@ -99,10 +124,12 @@ class PlaybackService : MediaSessionService() {
         Store.loadQueue()?.let { q ->
             player.setMediaItems(q.tracks.map { it.toMediaItem() }, q.index, q.positionMs)
         }
+        current = player.currentMediaItem?.track()
         handler.post(ticker)
+        updateWidget()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Swiped away from recents: stop the music and close for real, even
@@ -110,6 +137,7 @@ class PlaybackService : MediaSessionService() {
         saveQueue()
         player.pause()
         player.stop()
+        EmberWidget.update(this, current, false)
         pauseAllPlayersAndStopSelf()
     }
 
@@ -117,12 +145,14 @@ class PlaybackService : MediaSessionService() {
         saveQueue()
         handler.removeCallbacksAndMessages(null)
         scope.cancel()
+        runCatching { enhancer?.release() }
+        enhancer = null
         session?.run { release(); session = null }
         player.release()
         super.onDestroy()
     }
 
-    // ---------- learning ----------
+    // ---------- learning, crossfade, scrobbling ----------
     private val ticker = object : Runnable {
         override fun run() {
             val now = System.currentTimeMillis()
@@ -133,14 +163,82 @@ class PlaybackService : MediaSessionService() {
                     reported = true
                     scope.launch { Py.played(t) }
                 }
+                if (!scrobbled && t != null) {
+                    val dur = player.duration.takeIf { it > 0 } ?: (parseDuration(t.duration) * 1000)
+                    // Last.fm's rule: songs over 30 s, after half of it or 4 minutes
+                    if (dur >= 30_000 && playedMs >= minOf(dur / 2, 240_000L)) {
+                        scrobbled = true
+                        val started = startedAtSec
+                        scope.launch { Py.lastfmScrobble(t, started, dur / 1000) }
+                    }
+                }
+                prefetchNext()
             }
             lastTick = now
             if (sleepAt > 0 && now >= sleepAt) {
                 sleepAt = 0
                 player.pause()
             }
-            handler.postDelayed(this, 1000)
+            val fading = applyVolume()
+            handler.postDelayed(this, if (fading) 100 else 500)
         }
+    }
+
+    /** Volume = loudness normalisation x crossfade ramp. True while a fade is running. */
+    private fun applyVolume(): Boolean {
+        val xf = Store.current.crossfadeSec * 1000L
+        var fade = 1f
+        var fading = false
+        if (xf > 0 && player.mediaItemCount > 0) {
+            val pos = player.currentPosition
+            val dur = player.duration
+            if (fadeIn && pos < xf) { fade = (pos.toFloat() / xf).coerceIn(0f, 1f); fading = true }
+            val goesOn = player.hasNextMediaItem() && player.repeatMode != Player.REPEAT_MODE_ONE
+            if (dur > xf * 2 && goesOn && dur - pos < xf) {
+                fade = minOf(fade, ((dur - pos).toFloat() / xf).coerceIn(0f, 1f)); fading = true
+            }
+        }
+        val v = (normVolume * fade).coerceIn(0f, 1f)
+        if (kotlin.math.abs(player.volume - v) > 0.005f) player.volume = v
+        return fading
+    }
+
+    /** Gapless: ExoPlayer already plays one song straight into the next; we just
+     *  look the next song's audio address up early so there's nothing to wait for. */
+    private fun prefetchNext() {
+        val dur = player.duration
+        if (dur <= 0 || dur - player.currentPosition > 30_000 || !player.hasNextMediaItem()) return
+        val next = player.getMediaItemAt(player.nextMediaItemIndex)
+        val id = next.mediaId
+        if (id == prefetched || dev.senvor.ember.data.Downloads.fileFor(id) != null) return
+        prefetched = id
+        scope.launch(Dispatchers.IO) {
+            runCatching { Streams.resolve(id, lowData = Streams.lowDataNow()) }
+            if (Store.current.normalize) runCatching { Py.loudnessGain(id) }
+        }
+    }
+
+    // ---------- loudness ----------
+    private fun applyGain(t: Track?) {
+        gainJob?.cancel()
+        if (t == null || !Store.current.normalize) { setGain(0f); return }
+        gainJob = scope.launch {
+            val db = runCatching { Py.loudnessGain(t.id) }.getOrDefault(0f)
+            if (player.currentMediaItem?.mediaId == t.id) setGain(db)
+        }
+    }
+
+    private fun setGain(db: Float) {
+        normVolume = if (db < 0) 10f.pow(db / 20f) else 1f
+        val mb = if (db > 0) (db * 100).toInt() else 0
+        runCatching {
+            if (mb > 0) {
+                val e = enhancer ?: LoudnessEnhancer(player.audioSessionId).also { enhancer = it }
+                e.setTargetGain(mb)
+                e.enabled = true
+            } else enhancer?.enabled = false
+        }
+        applyVolume()
     }
 
     private val listener = object : Player.Listener {
@@ -152,9 +250,17 @@ class PlaybackService : MediaSessionService() {
                 scope.launch { Py.skipped(prev) }
             }
             current = item?.track()
-            playedMs = 0; reported = false
+            playedMs = 0; reported = false; scrobbled = false
+            startedAtSec = System.currentTimeMillis() / 1000
+            fadeIn = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+            applyGain(current)
+            current?.let { t ->
+                val dur = parseDuration(t.duration)
+                scope.launch { Py.lastfmNowPlaying(t, dur) }
+            }
             saveQueue()
             maybeAutoplay()
+            updateWidget()
         }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
@@ -172,6 +278,19 @@ class PlaybackService : MediaSessionService() {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (!isPlaying) saveQueue()
+            updateWidget()
+        }
+
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            runCatching { enhancer?.release() }
+            enhancer = null
+            applyGain(current)
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) fadeIn = false
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -182,6 +301,10 @@ class PlaybackService : MediaSessionService() {
                 player.play()
             }
         }
+    }
+
+    private fun updateWidget() {
+        EmberWidget.update(this, player.currentMediaItem?.track(), player.isPlaying || player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
     }
 
     /** When the queue is about to run out, add related songs (like desktop Auto play). */
@@ -211,18 +334,105 @@ class PlaybackService : MediaSessionService() {
         scope.launch(Dispatchers.IO) { Store.saveQueue(tracks, index, pos) }
     }
 
+    // ---------- Android Auto: what you can browse in the car ----------
+    private fun folder(id: String, title: String, sub: String = ""): MediaItem =
+        MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setSubtitle(sub)
+                    .setIsBrowsable(true)
+                    .setIsPlayable(false)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
+                    .build()
+            )
+            .build()
+
+    private suspend fun section(id: String): List<Track> = withContext(Dispatchers.IO) {
+        runCatching {
+            when {
+                id == ROOT_DAILY -> Py.dailyMix()
+                id == ROOT_REPEAT -> Py.topSongs()
+                id == ROOT_RECENT -> Py.recent(25)
+                id == ROOT_LIKED -> { Likes.load(force = true); Likes.songs.value }
+                id.startsWith(PL_PREFIX) -> Store.playlists.value[id.removePrefix(PL_PREFIX)].orEmpty()
+                else -> emptyList()
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun children(parentId: String): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+        scope.future {
+            val items: List<MediaItem> = when (parentId) {
+                ROOT -> listOf(
+                    folder(ROOT_DAILY, "Daily Mix", "Made from your plays"),
+                    folder(ROOT_REPEAT, "On repeat", "Your most played"),
+                    folder(ROOT_RECENT, "Recently played"),
+                    folder(ROOT_LIKED, "Liked Songs"),
+                    folder(ROOT_PLAYLISTS, "Playlists"),
+                )
+                ROOT_PLAYLISTS -> Store.playlists.value.map { (name, tracks) ->
+                    folder(PL_PREFIX + name, name, "${tracks.size} songs")
+                }
+                else -> section(parentId).map { t ->
+                    browsed[t.id] = parentId to t
+                    t.toMediaItem(parentId)
+                }
+            }
+            LibraryResult.ofItemList(ImmutableList.copyOf(items), null)
+        }
+
+    /** The song an incoming item stands for: its own info, or what we showed in Android Auto. */
+    private fun resolve(item: MediaItem): Track? {
+        if (item.mediaMetadata.extras?.containsKey("ember.track") != true) {
+            browsed[item.mediaId]?.let { return it.second }
+        }
+        return item.track()
+    }
+
     // ---------- session ----------
-    private val callback = object : MediaSession.Callback {
+    private val callback = object : MediaLibrarySession.Callback {
         override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo
         ): MediaSession.ConnectionResult {
-            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                 .add(SessionCommand(CMD_SLEEP, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
                 .build()
+        }
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<MediaItem>> =
+            Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, "Ember"), params))
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = children(parentId)
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val names = mapOf(ROOT to "Ember", ROOT_DAILY to "Daily Mix", ROOT_REPEAT to "On repeat",
+                ROOT_RECENT to "Recently played", ROOT_LIKED to "Liked Songs", ROOT_PLAYLISTS to "Playlists")
+            names[mediaId]?.let { return Futures.immediateFuture(LibraryResult.ofItem(folder(mediaId, it), null)) }
+            if (mediaId.startsWith(PL_PREFIX)) {
+                return Futures.immediateFuture(LibraryResult.ofItem(folder(mediaId, mediaId.removePrefix(PL_PREFIX)), null))
+            }
+            return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
         }
 
         // Items sent from the app (or Bluetooth/Assistant) arrive without their
@@ -233,8 +443,47 @@ class PlaybackService : MediaSessionService() {
             mediaItems: MutableList<MediaItem>
         ): ListenableFuture<MutableList<MediaItem>> =
             Futures.immediateFuture(
-                mediaItems.mapNotNull { it.track()?.toMediaItem() }.toMutableList()
+                mediaItems.mapNotNull { resolve(it)?.toMediaItem() }.toMutableList()
             )
+
+        // A song picked in Android Auto plays with the rest of its section after it.
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val one = mediaItems.singleOrNull()
+            val parent = one?.parentId() ?: one?.let { browsed[it.mediaId]?.first }
+            if (parent == null) {
+                val items = mediaItems.mapNotNull { resolve(it)?.toMediaItem() }
+                return Futures.immediateFuture(
+                    MediaSession.MediaItemsWithStartPosition(items, startIndex.coerceAtLeast(0), startPositionMs))
+            }
+            val picked = mediaItems.single().mediaId
+            return scope.future {
+                val list = section(parent)
+                val at = list.indexOfFirst { it.id == picked }
+                if (at < 0) {
+                    MediaSession.MediaItemsWithStartPosition(
+                        mediaItems.mapNotNull { resolve(it)?.toMediaItem() }, 0, startPositionMs)
+                } else {
+                    MediaSession.MediaItemsWithStartPosition(list.map { it.toMediaItem() }, at, C.TIME_UNSET)
+                }
+            }
+        }
+
+        // Play pressed on the widget, headphones or the car while Ember was closed.
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val q = Store.loadQueue()
+                ?: return Futures.immediateFailedFuture(UnsupportedOperationException("Nothing to resume"))
+            return Futures.immediateFuture(
+                MediaSession.MediaItemsWithStartPosition(q.tracks.map { it.toMediaItem() }, q.index, q.positionMs))
+        }
 
         override fun onCustomCommand(
             session: MediaSession,
@@ -245,6 +494,11 @@ class PlaybackService : MediaSessionService() {
             if (customCommand.customAction == CMD_SLEEP) {
                 val minutes = args.getInt(ARG_MINUTES, 0)
                 setSleep(minutes)
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            if (customCommand.customAction == CMD_SETTINGS) {
+                // Normalisation or crossfade changed in Settings: apply now.
+                applyGain(current)
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
             return super.onCustomCommand(session, controller, customCommand, args)
@@ -263,6 +517,15 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         const val CMD_SLEEP = "ember.sleep"
+        const val CMD_SETTINGS = "ember.settings"
         const val ARG_MINUTES = "minutes"
+
+        const val ROOT = "ember.root"
+        const val ROOT_DAILY = "ember.daily"
+        const val ROOT_REPEAT = "ember.repeat"
+        const val ROOT_RECENT = "ember.recent"
+        const val ROOT_LIKED = "ember.liked"
+        const val ROOT_PLAYLISTS = "ember.playlists"
+        const val PL_PREFIX = "ember.pl:"
     }
 }

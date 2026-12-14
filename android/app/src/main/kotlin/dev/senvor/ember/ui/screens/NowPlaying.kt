@@ -5,6 +5,13 @@ import dev.senvor.ember.ui.turnOnChange
 import dev.senvor.ember.ui.wiggleOnChange
 import dev.senvor.ember.ui.popOnChange
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.core.animate
+import kotlinx.coroutines.Job
+import dev.senvor.ember.ui.forBackdrop
+import dev.senvor.ember.ui.theme.Fg
+import dev.senvor.ember.ui.theme.OnGlass
+import dev.senvor.ember.ui.theme.OnGlassTrack
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -37,6 +44,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,6 +62,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -117,7 +128,6 @@ import kotlin.math.roundToInt
 fun NowPlaying(
     vm: EmberViewModel,
     onClose: () -> Unit,
-    onQueue: () -> Unit,
     share: (Track) -> Unit,
 ) {
     val p by vm.player.collectAsStateWithLifecycle()
@@ -125,14 +135,27 @@ fun NowPlaying(
     val downloading by vm.downloading.collectAsStateWithLifecycle()
     val sleep by vm.sleep.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val likedSongs by vm.liked.collectAsStateWithLifecycle()
     val t = p.current
     if (t == null) {
         androidx.compose.runtime.LaunchedEffect(Unit) { onClose() }
         return
     }
-    val tint = rememberArtColor(t.bigArt)
+    // Clamped so the backdrop is never near-black or bright: light text and
+    // icons stay readable on it (see forBackdrop).
+    val tint = rememberArtColor(t.bigArt).forBackdrop()
     val drag = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    var showLyrics by rememberSaveable { mutableStateOf(false) }
+    // The "Up next" sheet: 0 closed .. 1 open. Follows the finger, springs when let go.
+    var sheet by remember { mutableFloatStateOf(0f) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+    val settle: (Float) -> Unit = { to ->
+        settleJob?.cancel()
+        settleJob = scope.launch {
+            animate(sheet, to, animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { v, _ -> sheet = v }
+        }
+    }
     // The cover sits back a little while paused and springs forward when music plays.
     val artScale by animateFloatAsState(
         if (p.isPlaying || p.buffering) 1f else 0.86f,
@@ -141,189 +164,288 @@ fun NowPlaying(
     )
 
     BackHandler(onBack = onClose)
+    BackHandler(enabled = sheet > 0f) { settle(0f) }
 
-    // Swipe down: the player follows your finger, shrinks a touch and rounds its corners.
-    val pull = (drag.value / 900f).coerceIn(0f, 1f)
-    Box(
-        Modifier.fillMaxSize()
-            .graphicsLayer {
-                translationY = drag.value
-                val sc = 1f - 0.08f * pull
-                scaleX = sc; scaleY = sc
-                shape = RoundedCornerShape((32 * pull).dp)
-                clip = pull > 0f
-                alpha = 1f - 0.25f * pull
-            }
-            .background(Bg)
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragEnd = {
-                        if (drag.value > 260f) scope.launch {
-                            drag.animateTo(drag.value + 400f, tween(140))
-                            onClose()
-                            drag.snapTo(0f)
-                        }
-                        else scope.launch { drag.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)) }
-                    },
-                    onDragCancel = { scope.launch { drag.animateTo(0f, spring()) } },
-                ) { _, dy -> scope.launch { drag.snapTo((drag.value + dy).coerceAtLeast(0f)) } }
-            }
-            .testTag("nowPlaying")
-    ) {
-        // Glass: the cover, blurred and tinted, behind everything (like desktop glass.py)
-        if (settings.glass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Art(t.bigArt, Modifier.fillMaxSize().blur(70.dp), corner = 0.dp)
-        }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Bg)) {
+        val sheetH = constraints.maxHeight * 0.9f
+        val sheetHdp = maxHeight * 0.9f
+        // Swipe down: the player follows your finger, shrinks a touch and rounds its corners.
+        // Swipe up: the Up next sheet rises.
+        val pull = (drag.value / 900f).coerceIn(0f, 1f)
         Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    listOf(tint.copy(alpha = 0.55f), Bg.copy(alpha = 0.82f), Bg),
+            Modifier.fillMaxSize()
+                .graphicsLayer {
+                    translationY = drag.value
+                    val sc = 1f - 0.08f * pull - 0.05f * sheet
+                    scaleX = sc; scaleY = sc
+                    shape = RoundedCornerShape((32 * maxOf(pull, sheet)).dp)
+                    clip = pull > 0f || sheet > 0f
+                    alpha = 1f - 0.25f * pull
+                }
+                .background(Bg)
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragStart = { settleJob?.cancel() },
+                        onDragEnd = {
+                            when {
+                                sheet > 0f -> settle(if (sheet > 0.18f) 1f else 0f)
+                                drag.value > 260f -> scope.launch {
+                                    drag.animateTo(drag.value + 400f, tween(140))
+                                    onClose()
+                                    drag.snapTo(0f)
+                                }
+                                else -> scope.launch { drag.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)) }
+                            }
+                        },
+                        onDragCancel = {
+                            if (sheet > 0f) settle(0f)
+                            scope.launch { drag.animateTo(0f, spring()) }
+                        },
+                    ) { _, dy ->
+                        if (sheet > 0f || (drag.value == 0f && dy < 0f)) {
+                            sheet = (sheet - dy / sheetH).coerceIn(0f, 1f)
+                        } else {
+                            scope.launch { drag.snapTo((drag.value + dy).coerceAtLeast(0f)) }
+                        }
+                    }
+                }
+                .testTag("nowPlaying")
+        ) {
+            // Glass: the cover, blurred and tinted, behind everything (like desktop glass.py)
+            if (settings.glass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Art(t.bigArt, Modifier.fillMaxSize().blur(70.dp), corner = 0.dp)
+                // keeps a bright cover from washing out the text
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)))
+            }
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        listOf(tint.copy(alpha = 0.55f), Bg.copy(alpha = 0.82f), Bg),
+                    )
                 )
             )
-        )
-
-        Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose, modifier = Modifier.offset(x = (-12).dp)) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, "Close", modifier = Modifier.size(32.dp))
-                }
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("PLAYING FROM QUEUE", style = MaterialTheme.typography.labelSmall, color = Dim, letterSpacing = 1.2.sp)
-                    Text("${p.index + 1} of ${p.queue.size}", style = MaterialTheme.typography.labelMedium)
-                }
-                SleepButton(sleep, vm::setSleep, Modifier.offset(x = 12.dp))
-            }
-
-            Spacer(Modifier.weight(0.6f))
-            AnimatedContent(
-                targetState = p.index to t,
-                contentKey = { it.second.id },
-                transitionSpec = {
-                    val dir = if (targetState.first >= initialState.first) 1 else -1
-                    (slideInHorizontally(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) { w -> dir * w } +
-                        fadeIn(tween(250))) togetherWith
-                        (slideOutHorizontally(tween(280)) { w -> -dir * w / 2 } + fadeOut(tween(200)) +
-                            scaleOut(targetScale = 0.9f))
-                },
-                label = "art",
-            ) { (_, shown) ->
-                var swipe by remember { mutableFloatStateOf(0f) }
-                Art(
-                    shown.bigArt,
-                    Modifier.fillMaxWidth().aspectRatio(1f)
-                        .pointerInput(Unit) {
-                            detectHorizontalDragGestures(
-                                onDragEnd = {
-                                    when {
-                                        swipe < -160f -> vm.next()
-                                        swipe > 160f -> vm.previous()
-                                    }
-                                    swipe = 0f
-                                },
-                                onDragCancel = { swipe = 0f },
-                            ) { _, dx -> swipe += dx }
-                        }
-                        .graphicsLayer { translationX = swipe * 0.5f; rotationZ = swipe / 90f }
-                        .graphicsLayer { scaleX = artScale; scaleY = artScale }
-                        .shadow(28.dp, RoundedCornerShape(18.dp), ambientColor = tint, spotColor = tint),
-                    corner = 18.dp
+            // A soft scrim under the controls so they read on any cover.
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.38f))
                 )
-            }
-            Spacer(Modifier.weight(0.5f))
+            )
 
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                AnimatedContent(
-                    targetState = t,
-                    contentKey = { it.id },
-                    transitionSpec = {
-                        (fadeIn(tween(260, delayMillis = 80)) + slideInVertically(tween(300)) { h -> h / 3 }) togetherWith
-                            fadeOut(tween(150)) using SizeTransform(clip = false)
-                    },
-                    modifier = Modifier.weight(1f),
-                    label = "titles",
-                ) { shown ->
-                    Column {
-                        Text(shown.title, style = MaterialTheme.typography.headlineSmall, maxLines = 1,
-                            modifier = Modifier.basicMarquee())
-                        Text(shown.artist, style = MaterialTheme.typography.titleMedium, color = Dim, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                val prog = downloading[t.id]
-                when {
-                    prog != null -> CircularProgressIndicator(progress = { prog }, color = Accent,
-                        strokeWidth = 2.5.dp, modifier = Modifier.padding(12.dp).size(24.dp))
-                    t.id in saved -> IconButton(onClick = {}) { Icon(Icons.Rounded.DownloadDone, "Saved", tint = Accent, modifier = Modifier.popOnChange(t.id in saved, 1.45f)) }
-                    else -> IconButton(onClick = { vm.download(t) }) { Icon(Icons.Rounded.Download, "Download") }
-                }
-            }
-
-            Spacer(Modifier.height(18.dp))
-            Seekbar(p.positionMs, p.durationMs.takeIf { it > 0 } ?: (parseDuration(t.duration) * 1000), vm::seekTo)
-
-            Row(
-                Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                IconButton(onClick = vm::toggleShuffle) {
-                    Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (p.shuffle) Accent else Dim, modifier = Modifier.wiggleOnChange(p.shuffle).popOnChange(p.shuffle, 1.2f))
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onClose, modifier = Modifier.offset(x = (-12).dp)) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, "Close", tint = Fg, modifier = Modifier.size(32.dp))
+                    }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("PLAYING FROM QUEUE", style = MaterialTheme.typography.labelSmall, color = OnGlass, letterSpacing = 1.2.sp)
+                        Text("${p.index + 1} of ${p.queue.size}", style = MaterialTheme.typography.labelMedium, color = Fg)
+                    }
+                    SleepButton(sleep, vm::setSleep, Modifier.offset(x = 12.dp))
                 }
-                val prevPress = remember { MutableInteractionSource() }
-                IconButton(onClick = vm::previous, interactionSource = prevPress,
-                    modifier = Modifier.size(56.dp).pressScale(prevPress, 0.85f)) {
-                    Icon(Icons.Rounded.SkipPrevious, "Previous", modifier = Modifier.size(38.dp))
-                }
-                val playPress = remember { MutableInteractionSource() }
-                Box(
-                    Modifier.size(76.dp).pressScale(playPress, 0.88f).clip(CircleShape).background(Accent)
-                        .clickable(interactionSource = playPress, indication = ripple(), onClick = vm::toggle)
-                        .testTag("playPause"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val state = when { p.buffering -> 2; p.isPlaying -> 1; else -> 0 }
+
+                Spacer(Modifier.height(12.dp))
+                // The cover, or the lyrics in the same space
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     AnimatedContent(
-                        targetState = state,
+                        targetState = showLyrics,
                         transitionSpec = {
-                            (scaleIn(initialScale = 0.5f, animationSpec = spring(dampingRatio = 0.6f)) + fadeIn(tween(150))) togetherWith
-                                (scaleOut(targetScale = 0.5f) + fadeOut(tween(120)))
+                            (fadeIn(tween(260)) + scaleIn(initialScale = 0.94f)) togetherWith
+                                (fadeOut(tween(180)) + scaleOut(targetScale = 0.96f))
                         },
-                        label = "playIcon",
-                    ) { st ->
-                        when (st) {
-                            2 -> CircularProgressIndicator(color = Color.Black, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
-                            1 -> Icon(Icons.Rounded.Pause, "Pause", tint = Color.Black, modifier = Modifier.size(42.dp))
-                            else -> Icon(Icons.Rounded.PlayArrow, "Play", tint = Color.Black, modifier = Modifier.size(42.dp))
+                        label = "artOrLyrics",
+                    ) { lyricsOn ->
+                        if (lyricsOn) {
+                            LyricsView(vm, t, p.positionMs, Modifier.fillMaxSize())
+                        } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            AnimatedContent(
+                                targetState = p.index to t,
+                                contentKey = { it.second.id },
+                                transitionSpec = {
+                                    val dir = if (targetState.first >= initialState.first) 1 else -1
+                                    (slideInHorizontally(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) { w -> dir * w } +
+                                        fadeIn(tween(250))) togetherWith
+                                        (slideOutHorizontally(tween(280)) { w -> -dir * w / 2 } + fadeOut(tween(200)) +
+                                            scaleOut(targetScale = 0.9f))
+                                },
+                                label = "art",
+                            ) { (_, shown) ->
+                                var swipe by remember { mutableFloatStateOf(0f) }
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Art(
+                                        shown.bigArt,
+                                        Modifier.fillMaxWidth().aspectRatio(1f)
+                                            .pointerInput(Unit) {
+                                                detectHorizontalDragGestures(
+                                                    onDragEnd = {
+                                                        when {
+                                                            swipe < -160f -> vm.next()
+                                                            swipe > 160f -> vm.previous()
+                                                        }
+                                                        swipe = 0f
+                                                    },
+                                                    onDragCancel = { swipe = 0f },
+                                                ) { _, dx -> swipe += dx }
+                                            }
+                                            .graphicsLayer { translationX = swipe * 0.5f; rotationZ = swipe / 90f }
+                                            .graphicsLayer { scaleX = artScale; scaleY = artScale }
+                                            .shadow(28.dp, RoundedCornerShape(18.dp), ambientColor = tint, spotColor = tint),
+                                        corner = 18.dp
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-                val nextPress = remember { MutableInteractionSource() }
-                IconButton(onClick = vm::next, interactionSource = nextPress,
-                    modifier = Modifier.size(56.dp).pressScale(nextPress, 0.85f)) {
-                    Icon(Icons.Rounded.SkipNext, "Next", modifier = Modifier.size(38.dp))
-                }
-                IconButton(onClick = vm::cycleRepeat) {
-                    Icon(if (p.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        "Repeat", tint = if (p.repeat == Player.REPEAT_MODE_OFF) Dim else Accent, modifier = Modifier.turnOnChange(p.repeat))
-                }
-            }
+                Spacer(Modifier.height(16.dp))
 
-            p.error?.let {
-                Text(it, color = Accent, style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 10.dp).clickable(onClick = vm::dismissError))
-            }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    AnimatedContent(
+                        targetState = t,
+                        contentKey = { it.id },
+                        transitionSpec = {
+                            (fadeIn(tween(260, delayMillis = 80)) + slideInVertically(tween(300)) { h -> h / 3 }) togetherWith
+                                fadeOut(tween(150)) using SizeTransform(clip = false)
+                        },
+                        modifier = Modifier.weight(1f),
+                        label = "titles",
+                    ) { shown ->
+                        Column {
+                            Text(shown.title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, color = Fg,
+                                modifier = Modifier.basicMarquee())
+                            Text(shown.artist, style = MaterialTheme.typography.titleMedium, color = OnGlass, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    val liked = likedSongs.any { it.id == t.id }
+                    IconButton(onClick = { vm.toggleLike(t) }, modifier = Modifier.testTag("like")) {
+                        Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            if (liked) "Unlike" else "Like", tint = if (liked) Accent else OnGlass,
+                            modifier = Modifier.popOnChange(liked, 1.4f))
+                    }
+                    val prog = downloading[t.id]
+                    when {
+                        prog != null -> CircularProgressIndicator(progress = { prog }, color = Accent,
+                            strokeWidth = 2.5.dp, modifier = Modifier.padding(12.dp).size(24.dp))
+                        t.id in saved -> IconButton(onClick = {}) { Icon(Icons.Rounded.DownloadDone, "Saved", tint = Accent, modifier = Modifier.popOnChange(t.id in saved, 1.45f)) }
+                        else -> IconButton(onClick = { vm.download(t) }) { Icon(Icons.Rounded.Download, "Download", tint = OnGlass) }
+                    }
+                }
 
-            Spacer(Modifier.weight(0.4f))
-            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                var shared by remember { mutableIntStateOf(0) }
-                var radio by remember { mutableIntStateOf(0) }
-                IconButton(onClick = { shared++; share(t) }) { Icon(Icons.Rounded.Share, "Share", tint = Dim, modifier = Modifier.popOnChange(shared)) }
-                IconButton(onClick = { radio++; vm.startRadio(t) }) { Icon(Icons.Rounded.Radio, "Start radio", tint = Dim, modifier = Modifier.wiggleOnChange(radio)) }
-                IconButton(onClick = onQueue) { Icon(QueueIcon, "Queue", tint = Dim) }
+                Spacer(Modifier.height(14.dp))
+                Seekbar(p.positionMs, p.durationMs.takeIf { it > 0 } ?: (parseDuration(t.duration) * 1000), vm::seekTo)
+
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = vm::toggleShuffle) {
+                        Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (p.shuffle) Accent else OnGlass, modifier = Modifier.wiggleOnChange(p.shuffle).popOnChange(p.shuffle, 1.2f))
+                    }
+                    val prevPress = remember { MutableInteractionSource() }
+                    IconButton(onClick = vm::previous, interactionSource = prevPress,
+                        modifier = Modifier.size(56.dp).pressScale(prevPress, 0.85f)) {
+                        Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Fg, modifier = Modifier.size(38.dp))
+                    }
+                    val playPress = remember { MutableInteractionSource() }
+                    Box(
+                        Modifier.size(76.dp).pressScale(playPress, 0.88f)
+                            .shadow(14.dp, CircleShape, ambientColor = Accent, spotColor = Accent)
+                            .clip(CircleShape).background(Accent)
+                            .clickable(interactionSource = playPress, indication = ripple(), onClick = vm::toggle)
+                            .testTag("playPause"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val state = when { p.buffering -> 2; p.isPlaying -> 1; else -> 0 }
+                        AnimatedContent(
+                            targetState = state,
+                            transitionSpec = {
+                                (scaleIn(initialScale = 0.5f, animationSpec = spring(dampingRatio = 0.6f)) + fadeIn(tween(150))) togetherWith
+                                    (scaleOut(targetScale = 0.5f) + fadeOut(tween(120)))
+                            },
+                            label = "playIcon",
+                        ) { st ->
+                            // Black on fire-orange: 7:1 contrast.
+                            when (st) {
+                                2 -> CircularProgressIndicator(color = Color.Black, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
+                                1 -> Icon(Icons.Rounded.Pause, "Pause", tint = Color.Black, modifier = Modifier.size(42.dp))
+                                else -> Icon(Icons.Rounded.PlayArrow, "Play", tint = Color.Black, modifier = Modifier.size(42.dp))
+                            }
+                        }
+                    }
+                    val nextPress = remember { MutableInteractionSource() }
+                    IconButton(onClick = vm::next, interactionSource = nextPress,
+                        modifier = Modifier.size(56.dp).pressScale(nextPress, 0.85f)) {
+                        Icon(Icons.Rounded.SkipNext, "Next", tint = Fg, modifier = Modifier.size(38.dp))
+                    }
+                    IconButton(onClick = vm::cycleRepeat) {
+                        Icon(if (p.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                            "Repeat", tint = if (p.repeat == Player.REPEAT_MODE_OFF) OnGlass else Accent, modifier = Modifier.turnOnChange(p.repeat))
+                    }
+                }
+
+                p.error?.let {
+                    Text(it, color = Accent, style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 8.dp).clickable(onClick = vm::dismissError))
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    var shared by remember { mutableIntStateOf(0) }
+                    var radio by remember { mutableIntStateOf(0) }
+                    IconButton(onClick = { shared++; share(t) }) { Icon(Icons.Rounded.Share, "Share", tint = OnGlass, modifier = Modifier.popOnChange(shared)) }
+                    IconButton(onClick = { radio++; vm.startRadio(t) }) { Icon(Icons.Rounded.Radio, "Start radio", tint = OnGlass, modifier = Modifier.wiggleOnChange(radio)) }
+                    IconButton(onClick = { showLyrics = !showLyrics }, modifier = Modifier.testTag("lyricsToggle")) {
+                        Icon(Icons.Rounded.Lyrics, if (showLyrics) "Hide lyrics" else "Lyrics",
+                            tint = if (showLyrics) Accent else OnGlass, modifier = Modifier.popOnChange(showLyrics, 1.2f))
+                    }
+                    IconButton(onClick = { settle(1f) }) { Icon(QueueIcon, "Queue", tint = OnGlass) }
+                }
+                // Up next handle: tap, or drag up anywhere on the player
+                val nextUp = p.queue.getOrNull(p.index + 1)
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .clickable { settle(1f) }
+                        .padding(top = 2.dp, bottom = 8.dp)
+                        .testTag("upNextHandle"),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(OnGlass.copy(alpha = 0.7f)))
+                    Text(
+                        if (nextUp != null) "UP NEXT  ·  ${nextUp.title}" else "UP NEXT",
+                        style = MaterialTheme.typography.labelMedium, color = OnGlass, letterSpacing = 1.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 6.dp, start = 24.dp, end = 24.dp)
+                    )
+                }
             }
+        }
+
+        // Dim the player as the sheet rises; tap the dim part to close.
+        if (sheet > 0f) {
+            Box(
+                Modifier.fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.55f * sheet))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { settle(0f) }
+            )
+            QueueSheet(
+                p = p,
+                progress = sheet,
+                sheetHeightPx = sheetH,
+                tint = tint,
+                onProgress = { settleJob?.cancel(); sheet = it },
+                onSettle = settle,
+                onJump = vm::jumpTo,
+                onMove = vm::move,
+                onRemove = vm::removeAt,
+                onClearUpcoming = vm::clearUpcoming,
+                modifier = Modifier.align(Alignment.BottomCenter).height(sheetHdp)
+                    .graphicsLayer { translationY = (1f - sheet) * sheetH },
+            )
         }
     }
 }
@@ -342,15 +464,15 @@ private fun Seekbar(position: Long, duration: Long, onSeek: (Long) -> Unit) {
             },
             colors = SliderDefaults.colors(
                 thumbColor = Color.White, activeTrackColor = Accent,
-                inactiveTrackColor = Color.White.copy(alpha = 0.18f)
+                inactiveTrackColor = OnGlassTrack
             ),
             modifier = Modifier.fillMaxWidth().height(28.dp)
         )
         Row(Modifier.fillMaxWidth()) {
             val shown = dragging?.let { (it * duration).toLong() } ?: position
-            Text(formatTime(shown), fontFamily = Mono, fontSize = 12.sp, color = Dim)
+            Text(formatTime(shown), fontFamily = Mono, fontSize = 12.sp, color = OnGlass)
             Spacer(Modifier.weight(1f))
-            Text(if (duration > 0) formatTime(duration) else "--:--", fontFamily = Mono, fontSize = 12.sp, color = Dim)
+            Text(if (duration > 0) formatTime(duration) else "--:--", fontFamily = Mono, fontSize = 12.sp, color = OnGlass)
         }
     }
 }
@@ -360,7 +482,7 @@ private fun SleepButton(sleep: Long, onSet: (Int) -> Unit, modifier: Modifier = 
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         IconButton(onClick = { open = true }) {
-            Icon(Icons.Rounded.Bedtime, "Sleep timer", tint = if (sleep != 0L) Accent else Dim, modifier = Modifier.wiggleOnChange(sleep != 0L))
+            Icon(Icons.Rounded.Bedtime, "Sleep timer", tint = if (sleep != 0L) Accent else OnGlass, modifier = Modifier.wiggleOnChange(sleep != 0L))
         }
         DropdownMenu(open, onDismissRequest = { open = false }) {
             Text("Sleep timer", style = MaterialTheme.typography.labelMedium, color = Dim,

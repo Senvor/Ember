@@ -24,6 +24,11 @@ import glass
 from widgets import Equalizer, NeonSlider
 import storage
 import updater
+import time
+import lyrics
+import spotify
+import lastfm
+import discord_rpc
 from player import Player
 from taste import Taste
 from version import VERSION
@@ -31,6 +36,10 @@ from ytm import YTM
 
 BG, PANEL, CARD = "#121212", "#1b1b1b", "#242424"
 FG, DIM, ACCENT = "#eaeaea", "#9a9a9a", "#ff6a1a"
+# Slider tracks and scrollbar thumbs: light enough to read on dark glass
+# (at least 3:1 against any panel colour, WCAG AA for controls).
+TRACK, THUMB = "#767676", "#6a6a6a"
+LYRIC, LYRIC_PAST = "#c4c4c4", "#9a9a9a"
 ART = 120
 ISSUES = "https://github.com/Senvor/Ember/issues/new/choose"
 
@@ -72,8 +81,21 @@ class App:
         self.counted = False  # has the current song been counted as a play
         self.events = queue.Queue()
         self.player = Player(on_end=lambda: self.events.put((self._track_ended, ())),
-                             on_error=lambda c: self.events.put((self._play_failed, (c,))))
+                             on_error=lambda c: self.events.put((self._play_failed, (c,))),
+                             on_advance=lambda: self.events.put((self._advanced, ())))
         self.player.set_volume(self.settings["volume"])
+        self.presence = discord_rpc.Presence()
+        self.lyr = None            # lyrics of the current song
+        self._lyr_line = -1
+        self._lyr_for = None
+        self._queued = None        # queue index lined up in mpv for gapless play
+        self._fade_started = False
+        self._listen = 0.0         # seconds of the current song actually heard
+        self._last_tick = time.monotonic()
+        self._started_at = 0
+        self._scrobbled = False
+        self._lfm_on = False
+        self.np_view = "queue"
 
         self.results = []
         self.queue = list(self.settings.get("queue", []))
@@ -105,6 +127,8 @@ class App:
         self.root.after(1500, self._warm_up)
         self.root.after(4000, lambda: self.run_bg(updater.check, done=self._got_update,
                                                   fail=lambda e: None))
+        self.root.after(8000, lambda: self.run_bg(lastfm.flush, fail=lambda e: None))
+        self.root.after(60000, self._auto_offline)
 
     def _set_icon(self):
         assets = os.path.join(storage.RES, "assets")
@@ -229,9 +253,17 @@ class App:
                     sliderthickness=px(10), sliderlength=px(10), borderwidth=0,
                     bordercolor="#3a3a3a", lightcolor="#3a3a3a", darkcolor="#3a3a3a",
                     troughrelief="flat")
-        s.configure("Vertical.TScrollbar", background=EDGE, troughcolor=PANEL,
+        s.configure("Vertical.TScrollbar", background=THUMB, troughcolor=PANEL,
                     arrowcolor=PANEL, gripcount=0, arrowsize=8, relief="flat", **flat)
-        s.map("Vertical.TScrollbar", background=[("active", "#555555")])
+        s.map("Vertical.TScrollbar", background=[("active", "#8a8a8a")])
+        s.configure("Heart.TLabel", background=CARD, foreground=ACCENT, font=fonts.semi(16))
+        s.configure("HeartOff.TLabel", background=CARD, foreground="#b0b0b0", font=fonts.semi(16))
+        s.configure("TCheckbutton", background=PANEL, foreground=FG, font=(fonts.UI, 10),
+                    indicatorbackground=CARD, indicatorforeground="#000000",
+                    indicatorcolor=CARD, upperbordercolor=TRACK, lowerbordercolor=TRACK)
+        s.map("TCheckbutton", background=[("active", PANEL)],
+              indicatorcolor=[("selected", ACCENT), ("!selected", CARD)])
+        s.configure("Panel.TLabel", background=PANEL, foreground=FG)
 
     # ---------- glass ----------
     def toggle_glass(self):
@@ -280,9 +312,11 @@ class App:
                 t.tag_configure("odd", background=self._row)
         if hasattr(self, "status_lbl"):
             self.status_lbl.config(bg=self._panel)
-            self.seek.recolor(self._panel, self._edge)
-            self.vol.recolor(self._panel, self._edge)
+            self.seek.recolor(self._panel, TRACK)
+            self.vol.recolor(self._panel, TRACK)
             self.eq.config(bg=self._card)
+        if hasattr(self, "lyr_text"):
+            self.lyr_text.config(bg=self._panel)
 
     def _build(self):
         r = self.root
@@ -312,7 +346,7 @@ class App:
         self.tab = "search"
         self._mix_req = None
         for key, txt in (("search", "Search"), ("daily", "Daily Mix"), ("new", "New Finds"), ("picks", "Senvor's Picks"),
-                         ("saved", "Saved")):
+                         ("saved", "Saved"), ("liked", "Liked")):
             b = ttk.Button(top, text=txt, style="Tab.TButton",
                            command=lambda k=key: self.show_tab(k))
             b.pack(side="left", padx=px((0, 4)))
@@ -322,6 +356,8 @@ class App:
                                      command=self.do_update)
         ttk.Button(top, text="Help", style="Tab.TButton",
                    command=self.show_help).pack(side="right")
+        ttk.Button(top, text="\u2699", style="Tab.TButton", width=3,
+                   command=self.show_settings).pack(side="right", padx=px((0, 4)))
         ttk.Label(top, text=f"v{VERSION}", style="Dim.TLabel").pack(side="right",
                                                                     padx=px((0, 4)))
         self.glass_btn = ttk.Button(top, text="Glass", style="Tab.TButton",
@@ -355,7 +391,8 @@ class App:
                 ("Play", "Accent.TButton", self.play_result),
                 ("Play all", "Small.TButton", self.play_all),
                 ("+ Queue", "Small.TButton", self.add_selected),
-                ("+ Playlist", "Small.TButton", self.add_to_playlist)]):
+                ("+ Playlist", "Small.TButton", self.add_to_playlist),
+                ("\u2665 Like", "Small.TButton", self.like_selected)]):
             ttk.Button(btns, text=txt, style=sty, width=len(txt) + 2,
                        command=cmd).pack(side="left", padx=(0 if i == 0 else 6, 0))
         # Beside the heading so it never gets cut off on a narrow window.
@@ -386,23 +423,58 @@ class App:
         self.np_artist = ttk.Label(card, text="Search for a song", style="CardDim.TLabel",
                                    wraplength=px(220))
         self.np_artist.grid(row=2, column=1, sticky="nw", padx=px(12))
+        self.heart = ttk.Label(card, text="\u2661", style="HeartOff.TLabel", cursor="hand2")
+        self.heart.grid(row=0, column=2, rowspan=3, sticky="e", padx=px((0, 4)))
+        self.heart.bind("<Button-1>", lambda e: self.toggle_like())
         card.rowconfigure(0, weight=1)
         card.rowconfigure(2, weight=1)
 
+        # "Up next" and "Lyrics" slide up into the space under Now Playing.
         qhead = ttk.Frame(right, style="Panel.TFrame")
         qhead.grid(row=1, column=0, sticky="ew", pady=px((10, 4)))
-        ttk.Label(qhead, text="Up next", style="Head.TLabel").pack(side="left")
+        self.view_btns = {}
+        for key, txt in (("queue", "Up next"), ("lyrics", "Lyrics")):
+            b = ttk.Button(qhead, text=txt, style="Tab.TButton",
+                           command=lambda k=key: self.show_np_view(k))
+            b.pack(side="left", padx=px((0, 4)))
+            self.view_btns[key] = b
+        self.q_actions = ttk.Frame(qhead, style="Panel.TFrame")
+        self.q_actions.pack(side="right")
         for txt, cmd in (("Clear", self.clear_queue), ("Down", lambda: self.move(1)),
                          ("Up", lambda: self.move(-1)), ("Remove", self.remove)):
-            ttk.Button(qhead, text=txt, style="Small.TButton",
+            ttk.Button(self.q_actions, text=txt, style="Small.TButton",
                        command=cmd).pack(side="right", padx=px((4, 0)))
-        q_frame, self.q_tree = self._tree(right, ("title", "artist"))
-        q_frame.grid(row=2, column=0, sticky="nsew")
+        self.np_body = ttk.Frame(right, style="Panel.TFrame")
+        self.np_body.grid(row=2, column=0, sticky="nsew")
+        q_frame, self.q_tree = self._tree(self.np_body, ("title", "artist"))
+        self.q_frame = q_frame
+        self.q_tree.tag_configure("current", foreground=ACCENT)
         self.q_tree.bind("<Double-1>", lambda e: self.play_queue_item())
+        self.q_tree.bind("<Return>", lambda e: self.play_queue_item())
+        self.q_tree.bind("<Delete>", lambda e: self.remove())
+        # drag a song to move it in the queue
+        self.q_tree.bind("<ButtonPress-1>", self._q_press, add="+")
+        self.q_tree.bind("<B1-Motion>", self._q_drag, add="+")
+        self.q_tree.bind("<ButtonRelease-1>", lambda e: setattr(self, "_q_from", None), add="+")
+        self._q_from = None
+        self.lyr_frame = tk.Frame(self.np_body, bg=PANEL, bd=0)
+        self.lyr_text = tk.Text(self.lyr_frame, bg=PANEL, fg=LYRIC, bd=0, highlightthickness=0,
+                                wrap="word", cursor="hand2", font=(fonts.UI, 11),
+                                padx=px(6), pady=px(6), spacing1=px(3), spacing3=px(3),
+                                selectbackground=PANEL, inactiveselectbackground=PANEL)
+        self.lyr_text.tag_configure("cur", foreground=ACCENT, font=fonts.semi(12))
+        self.lyr_text.tag_configure("past", foreground=LYRIC_PAST)
+        self.lyr_text.tag_configure("note", foreground=DIM, font=(fonts.UI, 9))
+        self.lyr_text.pack(fill="both", expand=True)
+        self.lyr_text.bind("<Button-1>", self._lyric_click)
+        self.lyr_text.config(state="disabled")
+        q_frame.place(x=0, rely=0, relwidth=1, relheight=1)
+        self.view_btns["queue"].config(style="TabOn.TButton")
         pl = ttk.Frame(right, style="Panel.TFrame")
         pl.grid(row=3, column=0, sticky="w", pady=px((6, 0)))
-        ttk.Button(pl, text="Save queue as playlist", command=self.save_playlist).pack(side="left")
-        ttk.Button(pl, text="Open playlist", command=self.open_playlist).pack(side="left", padx=px(6))
+        ttk.Button(pl, text="Save queue", command=self.save_playlist).pack(side="left")
+        ttk.Button(pl, text="Playlists", command=self.open_playlist).pack(side="left", padx=px(6))
+        ttk.Button(pl, text="Import Spotify", command=self.import_spotify).pack(side="left")
 
         # Bottom: player bar
         bar = ttk.Frame(r, style="Glass.TFrame", padding=px((10, 8)))
@@ -422,7 +494,7 @@ class App:
         self.pos_lbl = ttk.Label(bar, text="0:00", style="Time.TLabel", width=6, anchor="e")
         self.pos_lbl.grid(row=0, column=5, padx=px((12, 6)))
         self.seek_var = tk.DoubleVar()
-        self.seek = NeonSlider(bar, self.seek_var, ACCENT, "#3a3a3a", PANEL,
+        self.seek = NeonSlider(bar, self.seek_var, ACCENT, TRACK, PANEL,
                                on_press=lambda: setattr(self, "seeking", True),
                                on_release=self._seek_release)
         self.seek.grid(row=0, column=6, sticky="ew")
@@ -430,7 +502,7 @@ class App:
         self.dur_lbl.grid(row=0, column=7, padx=px((6, 12)))
         ttk.Label(bar, text="VOL", style="Time.TLabel").grid(row=0, column=8)
         self.vol_var = tk.DoubleVar(value=self.settings["volume"])
-        self.vol = NeonSlider(bar, self.vol_var, ACCENT, "#3a3a3a", PANEL, length=110,
+        self.vol = NeonSlider(bar, self.vol_var, ACCENT, TRACK, PANEL, length=110,
                               command=lambda v: self.player.set_volume(v))
         self.vol.grid(row=0, column=9, padx=px(4))
         # thin neon line along the top of the player bar
@@ -640,7 +712,8 @@ class App:
         self.results = tracks
         self.res_tree.delete(*self.res_tree.get_children())
         for i, t in enumerate(tracks):
-            mark = "\u2713 " if t["id"] in self.saved else ""
+            mark = ("\u2665 " if self.taste.is_liked(t["id"]) else "") + \
+                ("\u2713 " if t["id"] in self.saved else "")
             self.res_tree.insert("", "end", iid=str(i), tags=("odd",) if i % 2 else (),
                                  values=(mark + t["title"], t["artist"], t["duration"]))
         if tracks:
@@ -660,6 +733,8 @@ class App:
             self.search_entry.focus_set()
         elif key == "saved":
             self.show_saved()
+        elif key == "liked":
+            self.show_liked()
         elif key == "picks":
             self.show_picks()
         else:
@@ -740,6 +815,10 @@ class App:
             return self.delete_saved(t)
         tid = t["id"]
         if tid in self.saved:
+            if self.saved[tid].get("auto"):  # smart offline got it: now it's yours to keep
+                self.saved[tid]["auto"] = False
+                storage.save_saved(self.saved)
+                return self.status(f"Kept for good: {t['title']}")
             return self.status(f"Already saved: {t['title']}")
         if tid in self.downloading:
             return self.status(f"Already downloading: {t['title']}")
@@ -783,11 +862,42 @@ class App:
 
     # ---------- queue ----------
     def _refresh_queue(self):
+        self._drop_gapless()  # the order may have changed: line up the next song again
         self.q_tree.delete(*self.q_tree.get_children())
         for i, t in enumerate(self.queue):
             mark = "\u25b6 " if i == self.index else ""
-            self.q_tree.insert("", "end", iid=str(i), tags=("odd",) if i % 2 else (),
+            tags = ("odd",) if i % 2 else ()
+            if i == self.index:
+                tags += ("current",)
+            self.q_tree.insert("", "end", iid=str(i), tags=tags,
                                values=(mark + t["title"], t["artist"]))
+
+    def _drop_gapless(self):
+        self.player.drop_appended()
+        self._queued = None
+
+    def _q_press(self, e):
+        self._q_from = self.q_tree.identify_row(e.y) or None
+
+    def _q_drag(self, e):
+        """Drag a song up or down the queue."""
+        if self._q_from is None:
+            return
+        to = self.q_tree.identify_row(e.y)
+        if not to or to == self._q_from:
+            return
+        i, j = int(self._q_from), int(to)
+        item = self.queue.pop(i)
+        self.queue.insert(j, item)
+        if self.index == i:
+            self.index = j
+        elif i < self.index <= j:
+            self.index -= 1
+        elif j <= self.index < i:
+            self.index += 1
+        self._refresh_queue()
+        self.q_tree.selection_set(to)
+        self._q_from = to
 
     def add_selected(self):
         if self.view == "playlists":
@@ -850,25 +960,64 @@ class App:
         self._refresh_queue()
 
     # ---------- playback ----------
-    def play_index(self, i, retry=False):
+    def _start_track(self, t):
+        """Show a song as the current one and reset everything that follows it."""
+        self.current = t
+        self.counted = False
+        self._fade_started = False
+        self._listen = 0.0
+        self._started_at = int(time.time())
+        self._scrobbled = False
+        self._lfm_on = lastfm.enabled()
+        self._refresh_queue()
+        self.np_title.config(text=t["title"])
+        self.np_artist.config(text=t["artist"])
+        self.play_btn.config(text="\u2016")
+        self._show_heart()
+        self._load_art(t)
+        self.lyr, self._lyr_line, self._lyr_for = None, -1, None
+        if self.np_view == "lyrics":
+            self._fetch_lyrics()
+        self._presence()
+        if self._lfm_on:
+            self.run_bg(lastfm.now_playing, (t,), fail=lambda e: None)
+
+    def _gain_now(self, tid, then=None):
+        """Normalisation gain for a song: known right away if YouTube's loudness
+        is cached, otherwise looked up in the background and applied when it lands."""
+        if not self.settings.get("normalize", True):
+            return 0.0
+        cache = self.ytm.__dict__.get("_loud") or {}
+        if tid in cache:
+            return self.ytm.gain_for(cache[tid])
+
+        def got(db):
+            if self.current and self.current["id"] == tid and self.settings.get("normalize", True):
+                self.player.set_gain(self.ytm.gain_for(db))
+        self.run_bg(self.ytm.loudness, (tid,), done=got, fail=lambda e: None)
+        return 0.0
+
+    def _load(self, url, headers, fade, gain):
+        if fade and self.player.position() > 0 and not self.player.paused:
+            self.player.crossfade(url, headers, fade, gain)
+        else:
+            self.player.play(url, headers, gain)
+
+    def play_index(self, i, retry=False, fade=False):
         if not 0 <= i < len(self.queue):
             return
         self.index = i
         t = self.queue[i]
         self._note_skip()
-        self.current = t
-        self.counted = False
-        self._refresh_queue()
-        self.np_title.config(text=t["title"])
-        self.np_artist.config(text=t["artist"])
-        self.play_btn.config(text="\u2016")
+        self._start_track(t)
         self.status(f"Loading {t['title']}\u2026")
-        self._load_art(t)
         tid = t["id"]
+        xf = int(self.settings.get("crossfade", 0) or 0) if fade else 0
+        gain = self._gain_now(tid)
         local = self.saved.get(tid)
         if local and os.path.isfile(local["file"]):  # downloaded: no internet needed
             self._retried = True
-            self.player.play(local["file"])
+            self._load(local["file"], None, xf, gain)
             self.status(f"Playing {t['title']}  (saved)")
             self.root.after(5000, lambda: self._prefetch_next(tid))
             return
@@ -877,7 +1026,7 @@ class App:
             if self.current and self.current["id"] == tid:
                 url, headers = hit
                 self._retried = retry
-                self.player.play(url, headers)
+                self._load(url, headers, xf, gain)
                 self.status(f"Playing {t['title']}")
                 self.root.after(5000, lambda: self._prefetch_next(tid))
 
@@ -891,6 +1040,67 @@ class App:
             else:
                 self._error(e)
         self.run_bg(self.ytm.stream_url, (tid, retry), done=done, fail=fail)
+
+    def _advanced(self):
+        """mpv went straight into the song we lined up (gapless)."""
+        i = self._queued
+        self._queued = None
+        if i is None or not 0 <= i < len(self.queue):
+            return self.next()
+        self.counted = True  # the last song finished: never a skip
+        self.index = i
+        t = self.queue[i]
+        self._start_track(t)
+        self._retried = False
+        if self.settings.get("normalize", True):
+            self.player.set_gain(self._gain_now(t["id"]))
+        else:
+            self.player.set_gain(0.0)
+        self.status(f"Playing {t['title']}")
+        self.root.after(5000, lambda: self._prefetch_next(t["id"]))
+
+    def _upcoming(self):
+        """The queue index that plays after this song, or None."""
+        if self.repeat == "one" or not self.queue:
+            return None
+        n = self.index + 1
+        if n < len(self.queue):
+            return n
+        return 0 if self.repeat == "all" else None
+
+    def _source(self, tid):
+        """(url or file, headers) if the song can start right now, else None."""
+        local = self.saved.get(tid)
+        if local and os.path.isfile(local["file"]):
+            return local["file"], None
+        hit = self.ytm._stream_cache.get(tid)
+        if hit and hit[1] > time.time():
+            return hit[0]
+        return None
+
+    def _transition_check(self, pos, dur):
+        """Near the end of a song: start the crossfade, or line the next song
+        up inside mpv so it follows with no gap."""
+        if not self.current or not dur or self.player.paused or self.player.fading:
+            return
+        n = self._upcoming()
+        if n is None:
+            return
+        left = dur - pos
+        nid = self.queue[n]["id"]
+        xf = int(self.settings.get("crossfade", 0) or 0)
+        if xf > 0:
+            if left <= xf and not self._fade_started and dur > xf * 2 + 5:
+                if self._source(nid):
+                    self._fade_started = True
+                    self.play_index(n, fade=True)
+                elif left > 1:
+                    self._prefetch_next(self.current["id"])
+        elif self.settings.get("gapless", True) and left <= 15 and self._queued is None \
+                and not self.player.appended:
+            src = self._source(nid)
+            if src and self.player.append(*src):
+                self._queued = n
 
     # ---------- speed ----------
     def _warm_up(self):
@@ -906,9 +1116,15 @@ class App:
         if not self.current or self.current["id"] != tid:
             return
         nxt = self.index + 1
-        if (nxt < len(self.queue) and self.queue[nxt]["id"] not in self.saved
-                and not self.ytm.has_stream(self.queue[nxt]["id"])):
-            self.run_bg(self.ytm.stream_url, (self.queue[nxt]["id"],), fail=lambda e: None)
+        if nxt >= len(self.queue) and self.repeat == "all" and self.queue:
+            nxt = 0
+        if nxt >= len(self.queue):
+            return
+        nid = self.queue[nxt]["id"]
+        if nid not in self.saved and not self.ytm.has_stream(nid):
+            self.run_bg(self.ytm.stream_url, (nid,), fail=lambda e: None)
+        if self.settings.get("normalize", True) and nid not in (self.ytm.__dict__.get("_loud") or {}):
+            self.run_bg(self.ytm.loudness, (nid,), fail=lambda e: None)
 
     # ---------- updates ----------
     def _got_update(self, found):
@@ -971,6 +1187,7 @@ class App:
             return
         self.player.toggle()
         self.play_btn.config(text="\u25b6" if self.player.paused else "\u2016")
+        self._presence()
 
     def next(self):
         if self.index + 1 < len(self.queue):
@@ -1104,13 +1321,19 @@ class App:
         dur = self.player.duration()
         if dur:
             self.player.seek(self.seek_var.get() / 100 * dur)
+            self._fade_started = False
+            self._drop_gapless()
+            self.root.after(300, self._presence)
         self.seeking = False
 
     def _tick(self):
-        # Two updates a second keeps CPU near zero.
+        # Two updates a second keeps CPU near zero (four while lyrics are open).
+        now = time.monotonic()
+        step, self._last_tick = now - self._last_tick, now
         try:
             pos, dur = self.player.position(), self.player.duration()
-            self.eq.step(bool(self.current) and bool(pos) and not self.player.paused)
+            playing = bool(self.current) and bool(pos) and not self.player.paused
+            self.eq.step(playing)
             p, d = fmt(pos), fmt(dur)
             if p != self.pos_lbl.cget("text"):  # skip redraws when nothing changed
                 self.pos_lbl.config(text=p)
@@ -1123,9 +1346,286 @@ class App:
                     pos > 30 or (dur and pos > dur * 0.6)):
                 self.counted = True
                 self.taste.played(self.current)
+            if playing:
+                self._listen += min(step, 2.0)
+                if self._lfm_on and not self._scrobbled and \
+                        lastfm.should_scrobble(self._listen, dur):
+                    self._scrobbled = True
+                    self.run_bg(lastfm.scrobble, (self.current, self._started_at, dur),
+                                fail=lambda e: None)
+            self._transition_check(pos, dur)
+            if self.lyr and self.np_view == "lyrics":
+                self._lyrics_follow(pos)
         except Exception:
             pass
-        self.root.after(500, self._tick)
+        self.root.after(250 if self.np_view == "lyrics" else 500, self._tick)
+
+    # ---------- now playing: up next / lyrics ----------
+    def show_np_view(self, key):
+        """Slide "Up next" or "Lyrics" up into the space under Now Playing."""
+        if key == self.np_view:
+            return
+        self.np_view = key
+        for k, b in self.view_btns.items():
+            b.config(style="TabOn.TButton" if k == key else "Tab.TButton")
+        show = self.q_frame if key == "queue" else self.lyr_frame
+        hide = self.lyr_frame if key == "queue" else self.q_frame
+        if key == "queue":
+            self.q_actions.pack(side="right")
+        else:
+            self.q_actions.pack_forget()
+            if self.current and self._lyr_for != self.current["id"]:
+                self._fetch_lyrics()
+        show.place(x=0, rely=1, relwidth=1, relheight=1)
+        show.lift()
+        steps = (0.55, 0.28, 0.12, 0.04, 0.0)  # eases out, five frames
+
+        def slide(k=0):
+            show.place_configure(rely=steps[k])
+            if k + 1 < len(steps):
+                self.root.after(16, lambda: slide(k + 1))
+            else:
+                hide.place_forget()
+                if key == "lyrics" and self._lyr_line >= 0:
+                    self._lyrics_scroll(self._lyr_line)
+        slide()
+
+    def _lyr_set(self, parts):
+        t = self.lyr_text
+        t.config(state="normal")
+        t.delete("1.0", "end")
+        for text, tag in parts:
+            t.insert("end", text, tag)
+        t.config(state="disabled")
+        t.yview_moveto(0)
+
+    def _fetch_lyrics(self):
+        t = self.current
+        if not t:
+            return self._lyr_set([("Play a song to see its lyrics.", "note")])
+        self._lyr_for = t["id"]
+        self.lyr, self._lyr_line = None, -1
+        self._lyr_set([("Looking for lyrics\u2026", "note")])
+
+        def done(res):
+            if self.current is not t:
+                return
+            self.lyr = res if res.get("lines") else None
+            if not self.lyr:
+                self._lyr_for = None  # try again next time (maybe offline now)
+                return self._lyr_set([("No lyrics found for this song.", "note")])
+            parts = [(line[1] or "\u266a", "") for line in res["lines"]]
+            parts = [(p + "\n", tag) for p, tag in parts]
+            src = res.get("source", "")
+            note = ("synced" if res.get("synced") else "not synced") + (f" \u00b7 {src}" if src else "")
+            self._lyr_set(parts + [("\n" + note, "note")])
+            self._lyr_line = -1
+        self.run_bg(lyrics.get, (dict(t), self.ytm), done=done,
+                    fail=lambda e: self._lyr_set([("Couldn't load lyrics.", "note")]))
+
+    def _lyrics_follow(self, pos):
+        if not self.lyr.get("synced"):
+            return
+        i = lyrics.line_at(self.lyr["lines"], pos + 0.25)
+        if i == self._lyr_line:
+            return
+        t = self.lyr_text
+        t.tag_remove("cur", "1.0", "end")
+        t.tag_remove("past", "1.0", "end")
+        if i > 0:
+            t.tag_add("past", "1.0", f"{i + 1}.0")
+        if i >= 0:
+            t.tag_add("cur", f"{i + 1}.0", f"{i + 1}.end")
+            self._lyrics_scroll(i)
+        self._lyr_line = i
+
+    def _lyrics_scroll(self, i):
+        """Keep the sung line a little above the middle."""
+        n = max(len(self.lyr["lines"]) if self.lyr else 1, 1)
+        try:
+            first, last = self.lyr_text.yview()
+            shown = max(last - first, 0.05)
+        except tk.TclError:
+            shown = 0.3
+        self.lyr_text.yview_moveto(max(0.0, (i + 0.5) / (n + 2) - shown * 0.4))
+
+    def _lyric_click(self, e):
+        """Tap a synced line to jump there."""
+        if not self.lyr or not self.lyr.get("synced"):
+            return
+        line = int(self.lyr_text.index(f"@{e.x},{e.y}").split(".")[0]) - 1
+        if 0 <= line < len(self.lyr["lines"]):
+            self.player.seek(self.lyr["lines"][line][0])
+            self._fade_started = False
+            self._drop_gapless()
+            self._lyr_line = -2  # force a redraw on the next tick
+
+    # ---------- likes ----------
+    def _show_heart(self):
+        on = bool(self.current) and self.taste.is_liked(self.current["id"])
+        self.heart.config(text="\u2665" if on else "\u2661",
+                          style="Heart.TLabel" if on else "HeartOff.TLabel")
+
+    def toggle_like(self, t=None):
+        t = t or self.current
+        if not t:
+            return
+        on = self.taste.toggle_like(t)
+        self._show_heart()
+        self.status(("Added to Liked Songs: " if on else "Removed from Liked Songs: ") + t["title"])
+        if self.tab == "liked":
+            self.show_liked()
+        elif self.view == "tracks" and self.results:
+            sel = self.res_tree.selection()
+            self._show_results(self.results)
+            if sel:
+                self.res_tree.selection_set(sel)
+
+    def like_selected(self):
+        t = self._selected_result()
+        if t:
+            self.toggle_like(t)
+
+    def show_liked(self):
+        self._tab_on("liked")
+        self.res_head.config(text="Liked Songs")
+        tracks = self.taste.liked()
+        self._show_results(tracks)
+        self.status(f"{len(tracks)} liked songs" if tracks
+                    else "No liked songs yet. Press \u2661 next to a playing song")
+
+    # ---------- Discord ----------
+    def _presence(self):
+        if not self.settings.get("discord", True) or not self.current:
+            return self.presence.clear()
+        try:
+            self.presence.show(self.current, self.player.position(), self.player.duration(),
+                               self.player.paused)
+        except Exception:
+            pass
+
+    # ---------- Spotify ----------
+    def import_spotify(self):
+        link = simpledialog.askstring(
+            "Import from Spotify", "Paste a public Spotify playlist or album link:",
+            parent=self.root)
+        if not link:
+            return
+        if not spotify.parse_link(link):
+            return self.status("That isn't a Spotify playlist or album link")
+        self.status("Reading the Spotify playlist\u2026")
+
+        def work():
+            info = spotify.fetch(link)
+            total, found, missed, seen = len(info["tracks"]), [], [], set()
+            for k, song in enumerate(info["tracks"], 1):
+                hit = spotify.match(self.ytm, song)
+                if hit and hit["id"] not in seen:
+                    seen.add(hit["id"])
+                    found.append(hit)
+                elif not hit:
+                    missed.append(song)
+                self.events.put((self.status, (f"Importing \u201c{info['name']}\u201d  "
+                                               f"{k}/{total}  \u00b7  {len(found)} found",)))
+            return info["name"], found, missed, total
+
+        def done(res):
+            name, found, missed, total = res
+            if not found:
+                return self.status("None of those songs were found on YouTube Music")
+            name = name.strip() or "Spotify playlist"
+            base, n = name, 2
+            while name in self.playlists:
+                name = f"{base} ({n})"
+                n += 1
+            self.playlists[name] = found
+            storage.save_playlists(self.playlists)
+            self.status(f"Imported \u201c{name}\u201d: {len(found)} of {total} songs"
+                        + (f", {len(missed)} not found on YouTube Music" if missed else ""))
+        self.run_bg(work, done=done)
+
+    # ---------- smart offline ----------
+    def _auto_offline(self):
+        """Every few hours: keep today's Daily Mix and your On repeat songs downloaded."""
+        self.root.after(6 * 3600 * 1000, self._auto_offline)
+        if self.settings.get("auto_offline"):
+            self._auto_offline_once()
+
+    def _auto_offline_once(self):
+        if getattr(self, "_offline_busy", False):
+            return
+        self._offline_busy = True
+        cap = int(self.settings.get("offline_cap_mb", 500) or 500) * 1024 * 1024
+        saved = dict(self.saved)
+
+        def size(e):
+            try:
+                return os.path.getsize(e["file"])
+            except OSError:
+                return 0
+
+        def work():
+            want = self.taste.daily_mix()[:30] + \
+                [v["track"] for _, v in self.taste._top(self.taste.h["songs"], 20)]
+            seen, keep = set(), []
+            for t in want:
+                if t.get("id") and t["id"] not in seen:
+                    seen.add(t["id"])
+                    keep.append(t)
+            used = sum(size(e) for e in saved.values() if e.get("auto") and e["track"]["id"] in seen)
+            got = 0
+            for t in keep:
+                if t["id"] in saved or t["id"] in self.downloading:
+                    continue
+                if used >= cap:
+                    break
+                try:
+                    path = self.ytm.download(t["id"], storage.music_dir())
+                except Exception:
+                    continue
+                used += size({"file": path})
+                got += 1
+                self.events.put((self._auto_saved, (t, path)))
+            return seen, got
+
+        def done(res):
+            self._offline_busy = False
+            seen, got = res
+            self._auto_cleanup(seen, cap)
+            if got:
+                self.status(f"Smart offline: {got} songs ready to play without internet")
+        self.run_bg(work, done=done, fail=lambda e: setattr(self, "_offline_busy", False))
+
+    def _auto_saved(self, t, path):
+        if t["id"] not in self.saved:
+            self.saved[t["id"]] = {"track": dict(t), "file": path, "auto": True,
+                                   "added": time.time()}
+            storage.save_saved(self.saved)
+
+    def _auto_cleanup(self, keep_ids, cap):
+        """Delete auto-downloads that left the mixes, then the oldest, until under the cap.
+        Songs you downloaded yourself are never touched."""
+        auto = [(k, v) for k, v in self.saved.items() if v.get("auto")]
+        auto.sort(key=lambda kv: (kv[0] in keep_ids, kv[1].get("added", 0)))
+        total = 0
+        for _, v in auto:
+            try:
+                total += os.path.getsize(v["file"])
+            except OSError:
+                pass
+        for k, v in auto:
+            if k in keep_ids and total <= cap:
+                continue
+            if self.current and self.current["id"] == k:
+                continue
+            try:
+                n = os.path.getsize(v["file"])
+                os.remove(v["file"])
+            except OSError:
+                n = 0
+            total -= n
+            self.saved.pop(k, None)
+        storage.save_saved(self.saved)
 
     # ---------- album art ----------
     def _load_art(self, t):
@@ -1224,6 +1724,161 @@ class App:
         ttk.Button(row, text="Delete", command=delete).pack(side="left")
         lb.bind("<Double-1>", lambda e: load(True))
 
+    # ---------- settings ----------
+    def show_settings(self):
+        if getattr(self, "_settings_win", None) and self._settings_win.winfo_exists():
+            self._settings_win.lift()
+            return
+        win = self._settings_win = tk.Toplevel(self.root, bg=PANEL)
+        win.title("Ember settings")
+        win.transient(self.root)
+        win.resizable(False, False)
+        body = ttk.Frame(win, style="Panel.TFrame", padding=px(16))
+        body.pack(fill="both", expand=True)
+        st = self.settings
+
+        def head(text):
+            ttk.Label(body, text=text, style="Head.TLabel").pack(anchor="w", pady=px((10, 2)))
+
+        def note(text):
+            ttk.Label(body, text=text, style="Dim.TLabel", wraplength=px(380),
+                      justify="left").pack(anchor="w", pady=px((0, 4)))
+
+        def check(text, key, then=None):
+            var = tk.BooleanVar(value=bool(st.get(key)))
+
+            def flip():
+                st[key] = var.get()
+                storage.save_settings(st)
+                if then:
+                    then()
+            ttk.Checkbutton(body, text=text, variable=var, command=flip).pack(anchor="w", pady=px(2))
+            return var
+
+        head("Playback")
+
+        def norm_changed():
+            if not st["normalize"]:
+                self.player.set_gain(0.0)
+            elif self.current:
+                self.player.set_gain(self._gain_now(self.current["id"]))
+        check("Even out volume between songs (uses YouTube's loudness)", "normalize", norm_changed)
+        check("Gapless playback", "gapless", self._drop_gapless)
+        row = ttk.Frame(body, style="Panel.TFrame")
+        row.pack(anchor="w", fill="x", pady=px((4, 0)))
+        xf_lbl = ttk.Label(row, style="Panel.TLabel", width=18)
+        xf_lbl.pack(side="left")
+        xf = tk.DoubleVar(value=float(st.get("crossfade", 0) or 0))
+
+        def set_xf(v):
+            n = int(round(float(v) / 100 * 8))
+            st["crossfade"] = n
+            xf_lbl.config(text=f"Crossfade: {n} s" if n else "Crossfade: off")
+            storage.save_settings(st)
+        xf.set(float(st.get("crossfade", 0) or 0) / 8 * 100)
+        set_xf(xf.get())
+        NeonSlider(row, xf, ACCENT, TRACK, PANEL, length=200, command=set_xf).pack(side="left")
+
+        head("Smart offline")
+        check("Keep today's Daily Mix and On repeat downloaded", "auto_offline",
+              lambda: st["auto_offline"] and self.root.after(500, self._auto_offline_now))
+        cap_row = ttk.Frame(body, style="Panel.TFrame")
+        cap_row.pack(anchor="w", pady=px((2, 0)))
+        ttk.Label(cap_row, text="Use up to", style="Panel.TLabel").pack(side="left")
+        cap = tk.StringVar(value=str(st.get("offline_cap_mb", 500)))
+        sp = tk.Spinbox(cap_row, from_=100, to=10000, increment=100, width=6, textvariable=cap,
+                        bg=CARD, fg=FG, buttonbackground=CARD, insertbackground=FG,
+                        highlightthickness=0, relief="flat", font=(fonts.UI, 10))
+        sp.pack(side="left", padx=px(6))
+        ttk.Label(cap_row, text="MB. Songs you download yourself never count.",
+                  style="Dim.TLabel").pack(side="left")
+
+        def set_cap(*_):
+            try:
+                st["offline_cap_mb"] = max(50, int(cap.get()))
+                storage.save_settings(st)
+            except ValueError:
+                pass
+        cap.trace_add("write", set_cap)
+
+        head("Discord")
+        check("Show what I'm listening to on Discord", "discord", self._presence)
+        if not discord_rpc.DISCORD_CLIENT_ID:
+            note("Rich Presence needs Ember's Discord app ID, which this build doesn't have yet.")
+
+        head("Last.fm")
+        conf, info = lastfm.load(), lastfm.status()
+        lf_status = ttk.Label(body, style="Dim.TLabel", wraplength=px(380), justify="left")
+
+        def show_status():
+            i = lastfm.status()
+            lf_status.config(text=(f"Scrobbling as {i['user']}" if i["linked"] and i["on"]
+                                   else f"Linked to {i['user']}, paused" if i["linked"]
+                                   else "Not linked. Use your own API key from "
+                                        "last.fm/api/account/create")
+                             + (f"  \u00b7  {i['pending']} waiting to send" if i["pending"] else ""))
+        on = tk.BooleanVar(value=info["on"])
+
+        def flip_on():
+            lastfm.set_on(on.get())
+            self._lfm_on = lastfm.enabled()
+            show_status()
+        ttk.Checkbutton(body, text="Scrobble to Last.fm", variable=on,
+                        command=flip_on).pack(anchor="w", pady=px(2))
+        grid = ttk.Frame(body, style="Panel.TFrame")
+        grid.pack(anchor="w", pady=px((4, 2)))
+        fields = {}
+        for r, (key, label, hide, val) in enumerate((
+                ("key", "API key", False, conf.get("key", "")),
+                ("secret", "Shared secret", True, conf.get("secret", "")),
+                ("user", "Username", False, conf.get("user", "")),
+                ("password", "Password", True, ""))):
+            ttk.Label(grid, text=label, style="Panel.TLabel").grid(row=r, column=0, sticky="w",
+                                                                   padx=px((0, 8)), pady=px(2))
+            e = ttk.Entry(grid, width=34, show="\u2022" if hide else "")
+            e.insert(0, val)
+            e.grid(row=r, column=1, sticky="w", pady=px(2))
+            fields[key] = e
+        btns = ttk.Frame(body, style="Panel.TFrame")
+        btns.pack(anchor="w", pady=px((4, 2)))
+
+        def link():
+            vals = {k: e.get() for k, e in fields.items()}
+            if not all(vals.values()):
+                return lf_status.config(text="Fill in all four fields to link Last.fm")
+            lf_status.config(text="Linking\u2026")
+
+            def ok(user):
+                fields["password"].delete(0, "end")
+                on.set(True)
+                self._lfm_on = lastfm.enabled()
+                show_status()
+                self.status(f"Last.fm linked: {user}")
+            self.run_bg(lastfm.login, (vals["key"], vals["secret"], vals["user"], vals["password"]),
+                        done=ok, fail=lambda e: lf_status.config(text=f"Last.fm: {str(e)[:120]}"))
+
+        def unlink():
+            lastfm.logout()
+            on.set(False)
+            self._lfm_on = False
+            show_status()
+        ttk.Button(btns, text="Link account", style="Accent.TButton", command=link).pack(side="left")
+        ttk.Button(btns, text="Unlink", command=unlink).pack(side="left", padx=px(6))
+        lf_status.pack(anchor="w", pady=px((2, 0)))
+        show_status()
+        note("Only a session key is kept. Your password is sent to Last.fm once and never saved.")
+        ttk.Button(body, text="Done", command=win.destroy).pack(anchor="e", pady=px((10, 0)))
+        win.bind("<Escape>", lambda e: win.destroy())
+        win.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - win.winfo_width()) // 2
+        y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - win.winfo_height()) // 3)
+        win.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+
+    def _auto_offline_now(self):
+        if not getattr(self, "_offline_busy", False):
+            self.status("Smart offline: getting your mixes ready\u2026")
+            self._auto_offline_once()
+
     # ---------- lifecycle ----------
     def quit(self):
         self.settings.update(volume=int(self.vol_var.get()), glass=self.glass_on,
@@ -1233,6 +1888,7 @@ class App:
         try:
             storage.save_settings(self.settings)
         finally:
+            self.presence.clear()
             self.player.close()
             self.root.destroy()
 

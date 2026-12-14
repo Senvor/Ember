@@ -71,6 +71,12 @@ def load_settings():
     s.setdefault("volume", 70)
     s.setdefault("geometry", "980x600")
     s.setdefault("queue", [])
+    s.setdefault("normalize", True)     # even out loud and quiet songs
+    s.setdefault("crossfade", 0)        # seconds, 0 = off
+    s.setdefault("gapless", True)
+    s.setdefault("auto_offline", False)  # keep Daily Mix and On repeat downloaded
+    s.setdefault("offline_cap_mb", 500)
+    s.setdefault("discord", True)       # Rich Presence (needs a client ID, see discord_rpc.py)
     return s
 
 
