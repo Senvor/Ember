@@ -138,4 +138,32 @@ class AppTest {
         runCatching { onNode(androidx.compose.ui.test.hasContentDescription(d)).performClick() }
         Thread.sleep(800)
     }
+
+    @Test
+    fun playlistSearch() {
+        val api = runBlocking { runCatching { Py.searchPlaylists("arijit singh") } }
+        log("python playlist search: ${api.map { "${it.size} playlists, first=${it.firstOrNull()?.title}" }.getOrElse { "FAILED $it" }}")
+        waitFor(45_000) { rule.onAllNodesWithTag("navSearch").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("navSearch").performClick()
+        rule.onNodeWithTag("mode_Playlists").performClick()
+        rule.onNodeWithTag("search").performTextInput("arijit singh")
+        rule.onNodeWithTag("search").performImeAction()
+        val found = waitFor(30_000) { rule.onAllNodesWithTag("playlist_result").fetchSemanticsNodes().isNotEmpty() }
+        log("ui playlist search: ${if (found) rule.onAllNodesWithTag("playlist_result").fetchSemanticsNodes().size else 0} rows")
+        Thread.sleep(2500)
+        shot("10-playlist-results")
+        assertTrue("playlist search shows results", found)
+        rule.onAllNodesWithTag("playlist_result").onFirst().performClick()
+        val songs = waitFor(30_000) { rule.onAllNodesWithTag("pl_track").fetchSemanticsNodes().isNotEmpty() }
+        log("playlist opened: ${if (songs) rule.onAllNodesWithTag("pl_track").fetchSemanticsNodes().size else 0} songs")
+        Thread.sleep(2500)
+        shot("11-playlist-open")
+        assertTrue("playlist shows songs", songs)
+        rule.onNodeWithTag("pl_save").performClick()
+        val kept = runCatching { dev.senvor.ember.data.Store.playlists.value.isNotEmpty() }.getOrDefault(false)
+        log("playlist saved to library: $kept")
+        rule.onNodeWithTag("pl_back").performClick()
+        Thread.sleep(800)
+        log("back to list: ${rule.onAllNodesWithTag("playlist_result").fetchSemanticsNodes().isNotEmpty()}")
+    }
 }

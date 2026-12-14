@@ -1,6 +1,21 @@
 package dev.senvor.ember.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.LibraryAdd
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedButton
+import dev.senvor.ember.data.OnlinePlaylist
+import dev.senvor.ember.ui.Art
+import dev.senvor.ember.ui.SearchMode
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -84,6 +99,8 @@ fun SearchScreen(
     val saved by vm.saved.collectAsStateWithLifecycle()
     val downloading by vm.downloading.collectAsStateWithLifecycle()
     val fm = LocalFocusManager.current
+    val open = s.open
+    BackHandler(enabled = open != null) { vm.closePlaylist() }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item {
@@ -94,7 +111,7 @@ fun SearchScreen(
             TextField(
                 value = s.query,
                 onValueChange = vm::setQuery,
-                placeholder = { Text("Songs, artists, moods") },
+                placeholder = { Text(if (s.mode == SearchMode.Playlists) "Playlists, moods, artists" else "Songs, artists, moods") },
                 leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Dim) },
                 trailingIcon = {
                     if (s.query.isNotEmpty()) IconButton(onClick = { vm.setQuery("") }) {
@@ -115,11 +132,29 @@ fun SearchScreen(
             )
         }
         item {
+            Row(Modifier.padding(start = 16.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(SearchMode.Songs to "Songs", SearchMode.Playlists to "Playlists").forEach { (m, label) ->
+                    FilterChip(
+                        selected = s.mode == m,
+                        onClick = { vm.setSearchMode(m) },
+                        label = { Text(label) },
+                        shape = RoundedCornerShape(20.dp),
+                        border = null,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Card, selectedContainerColor = Accent,
+                            selectedLabelColor = Color.Black,
+                        ),
+                        modifier = Modifier.testTag("mode_$label"),
+                    )
+                }
+            }
+        }
+        item {
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 if (s.loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Card)
             }
         }
-        if (s.suggestions.isNotEmpty()) {
+        if (s.suggestions.isNotEmpty() && open == null) {
             itemsIndexed(s.suggestions, key = { _, q -> "q$q" }) { i, q ->
                 SuggestionRow(
                     q, typed = s.query,
@@ -130,12 +165,63 @@ fun SearchScreen(
             }
             item { Spacer(Modifier.height(8.dp)) }
         }
+        val empty = if (s.mode == SearchMode.Playlists) s.playlists.isEmpty() else s.results.isEmpty()
         when {
+            open != null -> {
+                item(key = "plhead") {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = vm::closePlaylist, modifier = Modifier.testTag("pl_back")) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to playlists")
+                            }
+                            Text("Playlists", color = Dim, style = MaterialTheme.typography.labelLarge)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                            Art(open.info.thumb, Modifier.size(112.dp), corner = 14.dp)
+                            Spacer(Modifier.width(16.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(open.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                                    maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                Text(open.author + if (open.tracks.isNotEmpty()) " · ${open.tracks.size} songs" else "",
+                                    color = Dim, style = MaterialTheme.typography.bodyMedium, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        Row(Modifier.padding(top = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { vm.playAll(open.tracks) }, enabled = open.tracks.isNotEmpty(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black),
+                                modifier = Modifier.testTag("pl_play"),
+                            ) { Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(4.dp)); Text("Play") }
+                            OutlinedButton(onClick = { vm.playAll(open.tracks, start = open.tracks.indices.random(), shuffle = true) },
+                                enabled = open.tracks.isNotEmpty()) {
+                                Icon(Icons.Rounded.Shuffle, null); Spacer(Modifier.width(4.dp)); Text("Shuffle")
+                            }
+                            OutlinedButton(onClick = { vm.keepPlaylist(open.title, open.tracks) },
+                                enabled = open.tracks.isNotEmpty(), modifier = Modifier.testTag("pl_save")) {
+                                Icon(Icons.Rounded.LibraryAdd, null); Spacer(Modifier.width(4.dp)); Text("Save")
+                            }
+                        }
+                        if (open.loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Card)
+                    }
+                }
+                if (open.error != null) item { EmptyNote(Icons.Rounded.CloudOff, "Can't play this one", open.error) }
+                itemsIndexed(open.tracks, key = { i, t -> "p$i" + t.id }) { i, t ->
+                    TrackRow(
+                        t, onClick = { vm.playAll(open.tracks, start = i); fm.clearFocus() },
+                        playing = t.id == player.current?.id,
+                        saved = t.id in saved,
+                        progress = downloading[t.id],
+                        actions = songActions(vm, t, t.id in saved, share),
+                        modifier = Modifier.animateItem().enterRise(i).testTag("pl_track")
+                    )
+                }
+            }
             s.error != null -> item { EmptyNote(Icons.Rounded.CloudOff, "No connection", s.error!!) }
-            s.results.isEmpty() && s.searched && !s.loading -> item {
+            empty && s.searched && !s.loading -> item {
                 EmptyNote(Icons.Rounded.SearchOff, "Nothing found", "Try a different spelling or just the artist's name.")
             }
-            s.results.isEmpty() -> {
+            empty -> {
                 item { SectionTitle("Try") }
                 item {
                     FlowRow(
@@ -153,6 +239,10 @@ fun SearchScreen(
                         }
                     }
                 }
+            }
+            s.mode == SearchMode.Playlists -> itemsIndexed(s.playlists, key = { _, p -> "l" + p.id }) { i, p ->
+                PlaylistRow(p, onClick = { vm.openPlaylist(p); fm.clearFocus() },
+                    modifier = Modifier.animateItem().enterRise(i).testTag("playlist_result"))
             }
             else -> items(s.results, key = { "s" + it.id }) { t ->
                 TrackRow(
@@ -197,5 +287,25 @@ private fun SuggestionRow(
         IconButton(onClick = onFill) {
             Icon(Icons.Rounded.NorthWest, "Fill in", tint = Dim, modifier = Modifier.size(20.dp))
         }
+    }
+}
+
+
+/** A YouTube Music playlist in search results. */
+@Composable
+private fun PlaylistRow(p: OnlinePlaylist, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Art(p.thumb, Modifier.size(60.dp), corner = 10.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(p.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(p.subtitle, style = MaterialTheme.typography.bodySmall, color = Dim,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = Dim, modifier = Modifier.size(22.dp))
     }
 }

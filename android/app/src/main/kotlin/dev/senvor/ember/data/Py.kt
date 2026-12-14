@@ -52,6 +52,16 @@ object Py {
         val a = org.json.JSONArray(s)
         return List(a.length()) { a.getString(it) }
     }
+    suspend fun searchPlaylists(query: String): List<OnlinePlaylist> =
+        OnlinePlaylist.listFrom(call("search_playlists", query, 20)?.toString())
+
+    /** Every playable song in a YouTube Music playlist: (title, author, tracks). */
+    suspend fun playlist(id: String): Triple<String, String, List<Track>> {
+        val o = JSONObject(call("playlist", id).toString())
+        return Triple(o.optString("title", "Playlist"), o.optString("author"),
+            Track.listFrom(o.optJSONArray("tracks")?.toString()))
+    }
+
     suspend fun related(id: String) = tracks("related", id, 15)
     suspend fun radio(id: String) = tracks("radio", id, 30)
     suspend fun dailyMix() = tracks("daily_mix", 30)

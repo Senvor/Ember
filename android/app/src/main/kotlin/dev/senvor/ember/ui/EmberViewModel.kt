@@ -13,6 +13,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import dev.senvor.ember.data.Downloads
+import dev.senvor.ember.data.OnlinePlaylist
 import dev.senvor.ember.data.Py
 import dev.senvor.ember.data.Store
 import dev.senvor.ember.data.Track
@@ -60,9 +61,24 @@ data class HomeState(
     val repeat: Shelf = Shelf(),
 )
 
+enum class SearchMode { Songs, Playlists }
+
+/** A YouTube Music playlist opened from search. */
+data class OpenPlaylist(
+    val info: OnlinePlaylist,
+    val title: String = info.title,
+    val author: String = info.author,
+    val tracks: List<Track> = emptyList(),
+    val loading: Boolean = true,
+    val error: String? = null,
+)
+
 data class SearchState(
     val query: String = "",
+    val mode: SearchMode = SearchMode.Songs,
     val results: List<Track> = emptyList(),
+    val playlists: List<OnlinePlaylist> = emptyList(),
+    val open: OpenPlaylist? = null,
     val loading: Boolean = false,
     val error: String? = null,
     val searched: Boolean = false,
@@ -258,8 +274,17 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
         if (query.isEmpty()) return
         searchJob?.cancel()
         suggestJob?.cancel()
-        _search.update { it.copy(query = q, loading = true, error = null, suggestions = emptyList()) }
+        _search.update { it.copy(query = q, loading = true, error = null, suggestions = emptyList(), open = null) }
+        val mode = _search.value.mode
         searchJob = viewModelScope.launch {
+            if (mode == SearchMode.Playlists) {
+                val r = runCatching { Py.searchPlaylists(query) }
+                _search.update {
+                    it.copy(playlists = r.getOrDefault(emptyList()), loading = false, searched = true,
+                        error = if (r.isFailure) "Search didn't go through. Check your connection." else null)
+                }
+                return@launch
+            }
             val r = runCatching { Py.search(query) }
             _search.update {
                 it.copy(
@@ -270,6 +295,51 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
         }
+    }
+
+    /** Switch between finding songs and finding playlists, re-running the last search. */
+    fun setSearchMode(mode: SearchMode) {
+        if (_search.value.mode == mode) return
+        _search.update { it.copy(mode = mode, open = null, searched = false, error = null) }
+        if (_search.value.query.isNotBlank()) runSearch()
+    }
+
+    private var playlistJob: Job? = null
+
+    fun openPlaylist(p: OnlinePlaylist) {
+        playlistJob?.cancel()
+        _search.update { it.copy(open = OpenPlaylist(p)) }
+        playlistJob = viewModelScope.launch {
+            val r = runCatching { Py.playlist(p.id) }
+            _search.update { s ->
+                val o = s.open ?: return@update s
+                if (o.info.id != p.id) return@update s
+                val (title, author, tracks) = r.getOrDefault(Triple(p.title, p.author, emptyList<Track>()))
+                s.copy(open = o.copy(title = title, author = author.ifBlank { p.author }, tracks = tracks,
+                    loading = false,
+                    error = when {
+                        r.isFailure -> "Couldn't open this playlist. Check your connection."
+                        tracks.isEmpty() -> "This playlist has no songs Ember can play."
+                        else -> null
+                    }))
+            }
+        }
+    }
+
+    fun closePlaylist() { playlistJob?.cancel(); _search.update { it.copy(open = null) } }
+
+    /** Keep an online playlist in Library, under its own name. */
+    fun keepPlaylist(name: String, tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        var n = name.trim().ifBlank { "Playlist" }
+        val existing = Store.playlists.value
+        if (n in existing && existing[n] != tracks) {
+            var i = 2
+            while ("$n ($i)" in existing) i++
+            n = "$n ($i)"
+        }
+        Store.savePlaylist(n, tracks)
+        _toasts.tryEmit("Saved \"$n\" to your playlists")
     }
 
     // ---------- playback ----------

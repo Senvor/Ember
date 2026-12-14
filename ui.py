@@ -333,17 +333,24 @@ class App:
         self.search_entry.grid(row=0, column=0, sticky="ew")
         self.search_entry.bind("<Return>", self._enter)
         self._suggest_box(left)
+        # Songs or Playlists: what the search box looks for.
+        self.search_mode = "songs"
+        self.view = "tracks"        # what the results list holds right now
+        self.pl_results = []
+        self.mode_btn = ttk.Button(left, text="Songs", style="Small.TButton", width=10,
+                                   command=self.toggle_search_mode)
+        self.mode_btn.grid(row=0, column=1, padx=px((6, 0)))
         self.search_btn = ttk.Button(left, text="Search", style="Accent.TButton",
                                      command=self.search)
-        self.search_btn.grid(row=0, column=1, padx=px((6, 0)))
+        self.search_btn.grid(row=0, column=2, padx=px((6, 0)))
         self.res_head = ttk.Label(left, text="Results", style="Head.TLabel")
         self.res_head.grid(row=1, column=0, sticky="w", pady=px((12, 4)))
         res_frame, self.res_tree = self._tree(left, ("title", "artist", "dur"))
-        res_frame.grid(row=2, column=0, columnspan=2, sticky="nsew")
+        res_frame.grid(row=2, column=0, columnspan=3, sticky="nsew")
         self.res_tree.bind("<Double-1>", lambda e: self.play_result())
         self.res_tree.bind("<Return>", lambda e: self.play_result())
         btns = ttk.Frame(left, style="Panel.TFrame")
-        btns.grid(row=3, column=0, columnspan=2, sticky="w", pady=px((8, 0)))
+        btns.grid(row=3, column=0, columnspan=3, sticky="w", pady=px((8, 0)))
         for i, (txt, sty, cmd) in enumerate([
                 ("Play", "Accent.TButton", self.play_result),
                 ("Play all", "Small.TButton", self.play_all),
@@ -354,7 +361,7 @@ class App:
         # Beside the heading so it never gets cut off on a narrow window.
         self.dl_btn = ttk.Button(left, text="Download", style="Small.TButton",
                                  width=10, command=self.download_selected)
-        self.dl_btn.grid(row=1, column=1, sticky="e", pady=px((12, 4)))
+        self.dl_btn.grid(row=1, column=1, columnspan=2, sticky="e", pady=px((12, 4)))
 
         # Right: now playing + queue
         right = ttk.Frame(r, style="Glass.TFrame", padding=px(10))
@@ -569,14 +576,67 @@ class App:
         self._tab_on("search")
         self.res_head.config(text=f"Results for \u201c{q}\u201d")
         self.status(f"Searching \u201c{q}\u201d\u2026")
-        self._mix_req = None
+        self._mix_req = token = object()
+        if self.search_mode == "playlists":
+            self.res_head.config(text=f"Playlists for \u201c{q}\u201d")
+
+            def got(lists):
+                if self._mix_req is token and self.tab == "search":
+                    self._show_playlists(lists)
+            return self.run_bg(self.ytm.search_playlists, (q,), done=got)
 
         def done(tracks):
-            if self.tab == "search":
+            if self._mix_req is token and self.tab == "search":
                 self._show_results(tracks)
         self.run_bg(self.ytm.search, (q,), done=done)
 
+    def toggle_search_mode(self):
+        self.search_mode = "playlists" if self.search_mode == "songs" else "songs"
+        self.mode_btn.config(text="Playlists" if self.search_mode == "playlists" else "Songs")
+        if self.search_var.get().strip():
+            self.search()
+        else:
+            self.status("Search finds playlists now" if self.search_mode == "playlists"
+                        else "Search finds songs now")
+
+    # ---------- online playlists ----------
+    def _show_playlists(self, lists):
+        self.view = "playlists"
+        self.pl_results = lists
+        self.results = []
+        self.res_tree.delete(*self.res_tree.get_children())
+        for i, p in enumerate(lists):
+            self.res_tree.insert("", "end", iid=str(i), tags=("odd",) if i % 2 else (),
+                                 values=("\u25a4 " + p["title"], p["author"], p["count"]))
+        if lists:
+            self.res_tree.selection_set("0")
+            self.res_tree.focus_set()
+        self.status(f"{len(lists)} playlists. Double-click one to open it" if lists
+                    else "No playlists found")
+
+    def _selected_playlist(self):
+        sel = self.res_tree.selection()
+        return self.pl_results[int(sel[0])] if sel and self.view == "playlists" else None
+
+    def _with_playlist(self, then):
+        """Fetch the selected online playlist's songs, then call then(info)."""
+        p = self._selected_playlist()
+        if not p:
+            return
+        self.status(f"Loading \u201c{p['title']}\u201d\u2026")
+        self.run_bg(self.ytm.playlist, (p["id"],), done=then)
+
+    def open_online_playlist(self):
+        def done(info):
+            if self.tab != "search":
+                return
+            self.res_head.config(text=f"{info['title']} \u00b7 {info['author']}")
+            self._show_results(info["tracks"])
+            self.status(f"{len(info['tracks'])} songs. Play all, or + Playlist to keep one")
+        self._with_playlist(done)
+
     def _show_results(self, tracks):
+        self.view = "tracks"
         self.results = tracks
         self.res_tree.delete(*self.res_tree.get_children())
         for i, t in enumerate(tracks):
@@ -644,6 +704,12 @@ class App:
         self.run_bg(fn, done=done)
 
     def play_all(self):
+        if self.view == "playlists":
+            def go(info):
+                if info["tracks"]:
+                    self.queue = list(info["tracks"])
+                    self.play_index(0)
+            return self._with_playlist(go)
         if not self.results:
             return
         self.queue = list(self.results)
@@ -651,7 +717,9 @@ class App:
 
     def _selected_result(self):
         sel = self.res_tree.selection()
-        return self.results[int(sel[0])] if sel else None
+        if not sel or self.view != "tracks":
+            return None
+        return self.results[int(sel[0])]
 
     # ---------- downloads ----------
     def show_saved(self):
@@ -663,6 +731,8 @@ class App:
                     else "Nothing saved yet. Pick a song and press Download")
 
     def download_selected(self):
+        if self.view == "playlists":
+            return self.status("Open the playlist first, then download songs from it")
         t = self._selected_result()
         if not t:
             return
@@ -720,6 +790,12 @@ class App:
                                values=(mark + t["title"], t["artist"]))
 
     def add_selected(self):
+        if self.view == "playlists":
+            def go(info):
+                self.queue.extend(info["tracks"])
+                self._refresh_queue()
+                self.status(f"Queued {len(info['tracks'])} songs from {info['title']}")
+            return self._with_playlist(go)
         t = self._selected_result()
         if t:
             self.queue.append(t)
@@ -727,6 +803,8 @@ class App:
             self.status(f"Queued: {t['title']}")
 
     def play_result(self):
+        if self.view == "playlists":
+            return self.open_online_playlist()
         t = self._selected_result()
         if not t:
             return
@@ -1082,6 +1160,13 @@ class App:
 
     # ---------- playlists ----------
     def add_to_playlist(self):
+        if self.view == "playlists":
+            def keep(info):
+                name = info["title"].strip() or "Playlist"
+                self.playlists[name] = list(info["tracks"])
+                storage.save_playlists(self.playlists)
+                self.status(f"Saved \u201c{name}\u201d to your playlists ({len(info['tracks'])} songs)")
+            return self._with_playlist(keep)
         t = self._selected_result()
         if not t:
             return
