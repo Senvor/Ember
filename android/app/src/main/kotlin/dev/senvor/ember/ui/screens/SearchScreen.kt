@@ -69,6 +69,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.remember
 import androidx.media3.common.util.UnstableApi
 import dev.senvor.ember.data.Track
 import dev.senvor.ember.ui.EmberViewModel
@@ -98,6 +99,8 @@ fun SearchScreen(
     val player by vm.player.collectAsStateWithLifecycle()
     val saved by vm.saved.collectAsStateWithLifecycle()
     val downloading by vm.downloading.collectAsStateWithLifecycle()
+    val likedSongs by vm.liked.collectAsStateWithLifecycle()
+    val likedIds = remember(likedSongs) { likedSongs.map { it.id }.toSet() }
     val fm = LocalFocusManager.current
     val open = s.open
     BackHandler(enabled = open != null) { vm.closePlaylist() }
@@ -211,6 +214,7 @@ fun SearchScreen(
                         t, onClick = { vm.playAll(open.tracks, start = i); fm.clearFocus() },
                         playing = t.id == player.current?.id,
                         saved = t.id in saved,
+                        liked = t.id in likedIds,
                         progress = downloading[t.id],
                         actions = songActions(vm, t, t.id in saved, share),
                         modifier = Modifier.animateItem().enterRise(i).testTag("pl_track")
@@ -249,6 +253,7 @@ fun SearchScreen(
                     t, onClick = { vm.play(t); fm.clearFocus() },
                     playing = t.id == player.current?.id,
                     saved = t.id in saved,
+                    liked = t.id in likedIds,
                     progress = downloading[t.id],
                     actions = songActions(vm, t, t.id in saved, share),
                     modifier = Modifier.animateItem().enterRise(s.results.indexOf(t)).testTag("result")

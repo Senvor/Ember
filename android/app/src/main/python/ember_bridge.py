@@ -181,3 +181,77 @@ def song(video_id):
     tracks = [t for t in wp.get("tracks", []) if t.get("videoId")]
     hit = next((t for t in tracks if t["videoId"] == video_id), None)
     return _out(_ytm._track(hit) if hit else None)
+
+
+# ---------- lyrics, likes, loudness, Spotify import, Last.fm (v1.3.8) ----------
+def lyrics(track_json):
+    """Synced or plain lyrics for a song, cached on disk (see lyrics.py)."""
+    import lyrics as _lyrics
+    return _out(_lyrics.get(json.loads(track_json), _ytm))
+
+
+def loudness(video_id):
+    """{"db": YouTube's loudness or None, "gain": dB to apply}."""
+    db = _ytm.loudness(video_id)
+    return _out({"db": db, "gain": _ytm.gain_for(db)})
+
+
+def liked():
+    return _out(_taste.liked())
+
+
+def like(track_json):
+    _taste.like(json.loads(track_json))
+    return True
+
+
+def unlike(video_id):
+    _taste.unlike(video_id)
+    return True
+
+
+def spotify_fetch(link):
+    """{"name", "tracks": [{"title", "artist", "duration_ms"}]} from a public Spotify link."""
+    import spotify as _spotify
+    return _out(_spotify.fetch(link))
+
+
+def spotify_match(song_json):
+    """The YouTube Music song for one Spotify track, or null."""
+    import spotify as _spotify
+    return _out(_spotify.match(_ytm, json.loads(song_json)))
+
+
+def lastfm_status():
+    import lastfm as _lastfm
+    return _out(_lastfm.status())
+
+
+def lastfm_login(key, secret, user, password):
+    import lastfm as _lastfm
+    return _lastfm.login(key, secret, user, password)
+
+
+def lastfm_logout():
+    import lastfm as _lastfm
+    _lastfm.logout()
+
+
+def lastfm_set_on(on):
+    import lastfm as _lastfm
+    _lastfm.set_on(bool(on))
+
+
+def lastfm_now_playing(track_json, duration):
+    import lastfm as _lastfm
+    return _lastfm.now_playing(json.loads(track_json), int(duration))
+
+
+def lastfm_scrobble(track_json, started_at, duration):
+    import lastfm as _lastfm
+    return _lastfm.scrobble(json.loads(track_json), int(started_at), int(duration))
+
+
+def lastfm_flush():
+    import lastfm as _lastfm
+    return _lastfm.flush()

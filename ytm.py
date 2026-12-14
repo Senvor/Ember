@@ -281,6 +281,63 @@ class YTM:
             arts = arts.get("items", [])
         return [a["browseId"] for a in arts if (a.get("browseId") or "").startswith("UC")]
 
+    # ---------- loudness ----------
+    def loudness(self, video_id):
+        """How loud YouTube measured this song, in dB against its own target
+        (positive = louder than most). None when YouTube didn't say.
+
+        Read from the player info YouTube Music sends (playerConfig.audioConfig,
+        or the audio formats' loudnessDb). Remembered on disk, so a song is
+        only asked about once and saved songs keep it offline."""
+        import json as _json
+        import storage
+        path = os.path.join(storage.DATA, "loudness.json")
+        cache = self.__dict__.get("_loud")
+        if cache is None:
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    cache = _json.load(f)
+            except (OSError, ValueError):
+                cache = {}
+            self._loud = cache
+        if video_id in cache:
+            return cache[video_id]
+        stamp = int(time.time() // 86400) - 1  # days since 1970, as ytmusicapi sends
+        params = {"playbackContext": {"contentPlaybackContext":
+                                      {"signatureTimestamp": stamp}},
+                  "video_id": video_id}
+        try:
+            # No lock: this runs beside the stream lookup and must not wait on a search.
+            resp = self.api._send_request("player", params)
+        except Exception:
+            return None
+        db = ((resp.get("playerConfig") or {}).get("audioConfig") or {}).get("loudnessDb")
+        if db is None:
+            for f in (resp.get("streamingData") or {}).get("adaptiveFormats") or []:
+                if "audio" in (f.get("mimeType") or "") and f.get("loudnessDb") is not None:
+                    db = f["loudnessDb"]
+                    break
+        if db is None:
+            return None
+        db = round(float(db), 2)
+        cache[video_id] = db
+        if len(cache) > 3000:  # keep the file small
+            for k in list(cache)[:1000]:
+                cache.pop(k, None)
+        try:
+            storage._save(path, cache)
+        except OSError:
+            pass
+        return db
+
+    @staticmethod
+    def gain_for(db, cap_up=4.0, cap_down=12.0):
+        """The gain (dB) that brings a song to YouTube's target loudness:
+        loud songs come down, quiet ones up a little (never enough to clip hard)."""
+        if db is None:
+            return 0.0
+        return max(-cap_down, min(cap_up, -float(db)))
+
     def has_stream(self, video_id):
         hit = self._stream_cache.get(video_id)
         return bool(hit and hit[1] > time.time())

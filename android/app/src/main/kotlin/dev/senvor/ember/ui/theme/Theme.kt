@@ -21,6 +21,11 @@ val Dim = Color(0xFF9A9A9A)
 val Accent = Color(0xFFFF6A1A)
 val Gold = Color(0xFFFFB020)
 
+// Full-screen player: secondary text and idle icons sit on a dark, cover-tinted
+// backdrop, so they get a lighter grey than Dim (WCAG AA, 4.5:1 or better there).
+val OnGlass = Color(0xFFD6D6D6)
+val OnGlassTrack = Color(0x52FFFFFF)
+
 val Grotesk = FontFamily(
     Font(R.font.space_grotesk_medium, FontWeight.Normal),
     Font(R.font.space_grotesk_medium, FontWeight.Medium),

@@ -110,4 +110,52 @@ object Py {
 
     suspend fun played(t: Track) { runCatching { call("played", t.toJson().toString()) } }
     suspend fun skipped(t: Track) { runCatching { call("skipped", t.toJson().toString()) } }
+    // ---------- v1.3.8: lyrics, likes, loudness, Spotify import, Last.fm ----------
+    suspend fun lyrics(t: Track): Lyrics = Lyrics.from(call("lyrics", t.toJson().toString())?.toString())
+
+    /** The gain (dB) that brings this song to YouTube's target loudness; 0 when unknown. */
+    suspend fun loudnessGain(id: String): Float = runCatching {
+        JSONObject(call("loudness", id).toString()).optDouble("gain", 0.0).toFloat()
+    }.getOrDefault(0f)
+
+    suspend fun liked() = tracks("liked")
+    suspend fun like(t: Track) { runCatching { call("like", t.toJson().toString()) } }
+    suspend fun unlike(id: String) { runCatching { call("unlike", id) } }
+
+    /** (playlist name, songs as (title, artist, durationMs)) from a public Spotify link. */
+    suspend fun spotifyFetch(link: String): Pair<String, List<SpotifySong>> {
+        val o = JSONObject(call("spotify_fetch", link).toString())
+        val arr = o.optJSONArray("tracks") ?: org.json.JSONArray()
+        val songs = (0 until arr.length()).map {
+            val t = arr.getJSONObject(it)
+            SpotifySong(t.optString("title"), t.optString("artist"), t.optLong("duration_ms"))
+        }
+        return o.optString("name", "Spotify playlist") to songs
+    }
+
+    suspend fun spotifyMatch(s: SpotifySong): Track? {
+        val json = JSONObject().put("title", s.title).put("artist", s.artist).put("duration_ms", s.durationMs)
+        val r = call("spotify_match", json.toString())?.toString()
+        if (r.isNullOrBlank() || r == "null") return null
+        return Track.fromJson(JSONObject(r)).takeIf { it.id.isNotBlank() }
+    }
+
+    suspend fun lastfmStatus(): LastFmStatus = runCatching {
+        val o = JSONObject(call("lastfm_status").toString())
+        LastFmStatus(o.optBoolean("on"), o.optString("user"), o.optBoolean("linked"), o.optInt("pending"))
+    }.getOrDefault(LastFmStatus())
+
+    /** Links the account; throws with Last.fm's own message when it fails. */
+    suspend fun lastfmLogin(key: String, secret: String, user: String, password: String): String =
+        call("lastfm_login", key, secret, user, password)?.toString() ?: user
+
+    suspend fun lastfmLogout() { runCatching { call("lastfm_logout") } }
+    suspend fun lastfmSetOn(on: Boolean) { runCatching { call("lastfm_set_on", on) } }
+    suspend fun lastfmNowPlaying(t: Track, durationSec: Long) {
+        runCatching { call("lastfm_now_playing", t.toJson().toString(), durationSec) }
+    }
+    suspend fun lastfmScrobble(t: Track, startedAtSec: Long, durationSec: Long) {
+        runCatching { call("lastfm_scrobble", t.toJson().toString(), startedAtSec, durationSec) }
+    }
+    suspend fun lastfmFlush() { runCatching { call("lastfm_flush") } }
 }

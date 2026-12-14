@@ -4,6 +4,8 @@ import android.app.Application
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import dev.senvor.ember.data.Downloads
+import dev.senvor.ember.data.Likes
+import dev.senvor.ember.data.OfflineWorker
 import dev.senvor.ember.data.Py
 import dev.senvor.ember.data.Store
 import dev.senvor.ember.net.Http
@@ -28,7 +30,12 @@ class EmberApp : Application() {
         Py.setup(this)
         // Starting the desktop code imports ytmusicapi; do it off the main thread
         // so the first frame isn't held up.
-        scope.launch(Dispatchers.IO) { Py.warmUp() }
+        scope.launch(Dispatchers.IO) {
+            Py.warmUp()
+            Likes.load()
+            Py.lastfmFlush()  // scrobbles that couldn't be sent last time
+        }
+        runCatching { OfflineWorker.schedule(this) }
     }
 
     companion object {

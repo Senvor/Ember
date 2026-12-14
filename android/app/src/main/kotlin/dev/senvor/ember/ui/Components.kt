@@ -25,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MoreVert
@@ -50,6 +52,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -61,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.palette.graphics.Palette
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.SubcomposeAsyncImage
 import coil.imageLoader
 import coil.request.ImageRequest
@@ -122,6 +126,19 @@ fun rememberArtColor(url: String?, fallback: Color = Accent): Color {
     return animateColorAsState(color, tween(600), label = "artColor").value
 }
 
+/**
+ * A cover colour that is safe to put behind white text: never near-black (where
+ * dark icons vanish) and never bright (where light text vanishes). Lightness is
+ * held between 20% and 36%, saturation capped, so the player keeps its colour.
+ */
+fun Color.forBackdrop(): Color {
+    val hsl = FloatArray(3)
+    androidx.core.graphics.ColorUtils.colorToHSL(this.toArgb(), hsl)
+    hsl[1] = hsl[1].coerceAtMost(0.8f)
+    hsl[2] = hsl[2].coerceIn(0.20f, 0.36f)
+    return Color(androidx.core.graphics.ColorUtils.HSLToColor(hsl))
+}
+
 data class TrackAction(val label: String, val icon: ImageVector, val onClick: () -> Unit)
 
 @Composable
@@ -131,6 +148,7 @@ fun TrackRow(
     modifier: Modifier = Modifier,
     playing: Boolean = false,
     saved: Boolean = false,
+    liked: Boolean = false,
     progress: Float? = null,
     actions: List<TrackAction> = emptyList(),
     leading: (@Composable () -> Unit)? = null,
@@ -163,6 +181,10 @@ fun TrackRow(
                 color = if (playing) Accent else MaterialTheme.colorScheme.onSurface
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (liked) {
+                    Icon(Icons.Rounded.Favorite, "Liked", tint = Accent, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
                 if (saved) {
                     Icon(Icons.Rounded.DownloadDone, "Saved", tint = Accent, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
@@ -213,13 +235,19 @@ fun songActions(
     track: Track,
     saved: Boolean,
     share: (Track) -> Unit,
-): List<TrackAction> = buildList {
+): List<TrackAction> {
+  val likedSongs by vm.liked.collectAsStateWithLifecycle()
+  val isLiked = likedSongs.any { it.id == track.id }
+  return buildList {
     add(TrackAction("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { vm.playNext(track) })
     add(TrackAction("Add to queue", Icons.AutoMirrored.Rounded.PlaylistAdd) { vm.enqueue(track) })
     add(TrackAction("Start radio", Icons.Rounded.Radio) { vm.startRadio(track) })
+    if (isLiked) add(TrackAction("Unlike", Icons.Rounded.Favorite) { vm.toggleLike(track) })
+    else add(TrackAction("Like", Icons.Rounded.FavoriteBorder) { vm.toggleLike(track) })
     if (saved) add(TrackAction("Remove download", Icons.Rounded.Delete) { vm.deleteDownload(track.id) })
     else add(TrackAction("Download", Icons.Rounded.Download) { vm.download(track) })
     add(TrackAction("Share", Icons.Rounded.Share) { share(track) })
+  }
 }
 
 /** Three bouncing bars, the "now playing" mark. */

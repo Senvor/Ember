@@ -13,6 +13,10 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import dev.senvor.ember.data.Downloads
+import dev.senvor.ember.data.LastFmStatus
+import dev.senvor.ember.data.Likes
+import dev.senvor.ember.data.Lyrics
+import dev.senvor.ember.data.OfflineWorker
 import dev.senvor.ember.data.OnlinePlaylist
 import dev.senvor.ember.data.Py
 import dev.senvor.ember.data.Store
@@ -89,6 +93,26 @@ data class HomeState(
 }
 
 enum class SearchMode { Songs, Playlists }
+
+/** Lyrics for the song on screen. */
+data class LyricsState(
+    val id: String? = null,
+    val loading: Boolean = false,
+    val lyrics: Lyrics = Lyrics(),
+    val failed: Boolean = false,
+)
+
+/** A Spotify playlist being matched on YouTube Music. */
+data class ImportState(
+    val running: Boolean = false,
+    val name: String = "",
+    val done: Int = 0,
+    val total: Int = 0,
+    val found: Int = 0,
+    val missed: List<String> = emptyList(),
+    val savedAs: String? = null,
+    val error: String? = null,
+)
 
 /** A YouTube Music playlist opened from search. */
 data class OpenPlaylist(
@@ -176,6 +200,20 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
     private val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toasts = _toasts.asSharedFlow()
 
+    val liked = Likes.songs
+
+    private val _lyrics = MutableStateFlow(LyricsState())
+    val lyrics = _lyrics.asStateFlow()
+
+    private val _import = MutableStateFlow(ImportState())
+    val spotifyImport = _import.asStateFlow()
+
+    private val _lastfm = MutableStateFlow(LastFmStatus())
+    val lastfm = _lastfm.asStateFlow()
+
+    /** Lyrics on screen: poll the position more often so the line changes on time. */
+    @Volatile var fastPoll = false
+
     val saved = Downloads.saved
     val downloading = Downloads.active
     val playlists = Store.playlists
@@ -186,6 +224,7 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
     init {
         connect()
         loadHome()
+        viewModelScope.launch { Likes.load() }
         viewModelScope.launch { _update.value = Updater.check() }
         viewModelScope.launch {
             Downloads.errors.collect { it?.let { msg -> _toasts.tryEmit(msg); Downloads.clearError() } }
@@ -203,7 +242,7 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val s = _sleep.value
                 if (s > 0 && System.currentTimeMillis() >= s) _sleep.value = 0
-                delay(500)
+                delay(if (fastPoll) 200 else 500)
             }
         }
     }
@@ -554,6 +593,110 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deletePlaylist(name: String) = Store.deletePlaylist(name)
+
+    // ---------- likes ----------
+    fun isLiked(id: String) = Likes.isLiked(id)
+
+    fun toggleLike(t: Track) {
+        viewModelScope.launch {
+            val on = Likes.toggle(t)
+            _toasts.tryEmit(if (on) "Added to Liked Songs" else "Removed from Liked Songs")
+        }
+    }
+
+    // ---------- lyrics ----------
+    fun loadLyrics(t: Track, force: Boolean = false) {
+        val cur = _lyrics.value
+        if (!force && cur.id == t.id && (cur.loading || !cur.lyrics.isEmpty)) return
+        _lyrics.value = LyricsState(id = t.id, loading = true)
+        viewModelScope.launch {
+            val r = runCatching { Py.lyrics(t) }
+            _lyrics.update {
+                if (it.id != t.id) it
+                else LyricsState(id = t.id, loading = false, lyrics = r.getOrDefault(Lyrics()), failed = r.isFailure)
+            }
+        }
+    }
+
+    // ---------- Spotify import ----------
+    private var importJob: Job? = null
+
+    /** Paste a public Spotify playlist link: every song is looked up on YouTube Music
+     *  and the ones found are saved as a playlist in Library. */
+    fun importSpotify(link: String) {
+        if (_import.value.running) return
+        _import.value = ImportState(running = true)
+        importJob = viewModelScope.launch {
+            val head = runCatching { Py.spotifyFetch(link.trim()) }
+            val (name, songs) = head.getOrElse {
+                _import.value = ImportState(error = it.message?.substringAfterLast(": ")?.take(140)
+                    ?: "Couldn't read that Spotify link")
+                return@launch
+            }
+            _import.value = ImportState(running = true, name = name, total = songs.size)
+            val found = mutableListOf<Track>()
+            val missed = mutableListOf<String>()
+            songs.forEachIndexed { i, song ->
+                val hit = runCatching { Py.spotifyMatch(song) }.getOrNull()
+                if (hit != null) { if (found.none { it.id == hit.id }) found += hit }
+                else missed += "${song.title} · ${song.artist}"
+                _import.update { it.copy(done = i + 1, found = found.size, missed = missed.toList()) }
+            }
+            var savedAs: String? = null
+            if (found.isNotEmpty()) {
+                var n = name.trim().ifBlank { "Spotify playlist" }
+                val have = Store.playlists.value
+                if (n in have) { var k = 2; while ("$n ($k)" in have) k++; n = "$n ($k)" }
+                Store.savePlaylist(n, found)
+                savedAs = n
+            }
+            _import.update {
+                it.copy(running = false, savedAs = savedAs,
+                    error = if (found.isEmpty()) "None of those songs were found on YouTube Music" else null)
+            }
+        }
+    }
+
+    fun clearImport() { if (!_import.value.running) _import.value = ImportState() }
+
+    // ---------- Last.fm ----------
+    fun refreshLastfm() { viewModelScope.launch { _lastfm.value = Py.lastfmStatus() } }
+
+    fun lastfmLogin(key: String, secret: String, user: String, password: String, done: (String?) -> Unit) {
+        viewModelScope.launch {
+            val r = runCatching { Py.lastfmLogin(key.trim(), secret.trim(), user.trim(), password) }
+            _lastfm.value = Py.lastfmStatus()
+            done(r.exceptionOrNull()?.let { e ->
+                (e.message ?: "Couldn't link Last.fm").lines().last().substringAfterLast("Error: ").take(140)
+            })
+        }
+    }
+
+    fun lastfmLogout() { viewModelScope.launch { Py.lastfmLogout(); _lastfm.value = Py.lastfmStatus() } }
+    fun lastfmSetOn(on: Boolean) { viewModelScope.launch { Py.lastfmSetOn(on); _lastfm.value = Py.lastfmStatus() } }
+
+    // ---------- playback settings ----------
+    private fun tellService() = withPlayer { c ->
+        c.sendCustomCommand(SessionCommand(PlaybackService.CMD_SETTINGS, Bundle.EMPTY), Bundle.EMPTY)
+    }
+
+    fun setNormalize(on: Boolean) { Store.update { it.copy(normalize = on) }; tellService() }
+    fun setCrossfade(sec: Int) = Store.update { it.copy(crossfadeSec = sec.coerceIn(0, 8)) }
+
+    fun setAutoOffline(on: Boolean) {
+        Store.update { it.copy(autoOffline = on) }
+        OfflineWorker.schedule(getApplication(), runNow = on)
+    }
+
+    fun setOfflineWifiOnly(on: Boolean) {
+        Store.update { it.copy(offlineWifiOnly = on) }
+        OfflineWorker.schedule(getApplication())
+    }
+
+    fun setOfflineCap(mb: Int) {
+        Store.update { it.copy(offlineCapMb = mb.coerceIn(100, 10_000)) }
+        OfflineWorker.schedule(getApplication())
+    }
 
     fun setDataSaver(on: Boolean) = Store.update { it.copy(dataSaver = on) }
     fun setAutoplay(on: Boolean) = Store.update { it.copy(autoplay = on) }

@@ -27,6 +27,12 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -40,7 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -82,17 +88,20 @@ fun LibraryScreen(
     Column(Modifier.fillMaxSize()) {
         Text("Library", style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.statusBarsPadding().padding(start = 20.dp, top = 16.dp, bottom = 8.dp))
-        PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.background,
-            contentColor = Accent) {
-            listOf("Queue", "Saved", "Playlists").forEachIndexed { i, label ->
+        // Four tabs: let each be as wide as its name so "Playlists" never wraps.
+        PrimaryScrollableTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.background,
+            contentColor = Accent, edgePadding = 8.dp) {
+            listOf("Queue", "Saved", "Liked", "Playlists").forEachIndexed { i, label ->
                 Tab(selected = tab == i, onClick = { onTab(i) },
-                    text = { Text(label, style = MaterialTheme.typography.titleSmall) },
+                    modifier = Modifier.testTag("libTab_$label"),
+                    text = { Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1) },
                     selectedContentColor = Accent, unselectedContentColor = Dim)
             }
         }
         when (tab) {
             0 -> QueueTab(vm, contentPadding, share)
             1 -> SavedTab(vm, contentPadding, share)
+            2 -> LikedTab(vm, contentPadding, share)
             else -> PlaylistsTab(vm, contentPadding)
         }
     }
@@ -176,14 +185,56 @@ private fun SavedTab(vm: EmberViewModel, pad: PaddingValues, share: (Track) -> U
 
 @UnstableApi
 @Composable
+private fun LikedTab(vm: EmberViewModel, pad: PaddingValues, share: (Track) -> Unit) {
+    val liked by vm.liked.collectAsStateWithLifecycle()
+    val saved by vm.saved.collectAsStateWithLifecycle()
+    val p by vm.player.collectAsStateWithLifecycle()
+    if (liked.isEmpty()) {
+        EmptyNote(Icons.Rounded.FavoriteBorder, "No liked songs yet",
+            "Tap the heart in the player. Songs you like show up more in your mixes.")
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize().testTag("likedList"), contentPadding = pad) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FilledTonalButton(onClick = { vm.playAll(liked) }) {
+                    Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Play all")
+                }
+                var mixed by remember { mutableIntStateOf(0) }
+                FilledTonalButton(onClick = { mixed++; vm.playAll(liked, shuffle = true) }) {
+                    Icon(Icons.Rounded.Shuffle, null, Modifier.size(18.dp).wiggleOnChange(mixed)); Spacer(Modifier.width(6.dp)); Text("Shuffle")
+                }
+            }
+        }
+        items(liked, key = { "l" + it.id }) { t ->
+            TrackRow(t, onClick = { vm.playAll(liked, liked.indexOf(t)) },
+                modifier = Modifier.animateItem().testTag("likedRow"),
+                playing = t.id == p.current?.id, saved = t.id in saved, liked = true,
+                actions = songActions(vm, t, saved = t.id in saved, share = share))
+        }
+    }
+}
+
+@UnstableApi
+@Composable
 private fun PlaylistsTab(vm: EmberViewModel, pad: PaddingValues) {
     val lists by vm.playlists.collectAsStateWithLifecycle()
-    if (lists.isEmpty()) {
-        EmptyNote(Icons.Rounded.LibraryMusic, "No playlists yet",
-            "Line up songs in your queue, then tap Save as playlist.")
+    val imp by vm.spotifyImport.collectAsStateWithLifecycle()
+    var importing by rememberSaveable { mutableStateOf(false) }
+    if (importing) SpotifyDialog(onDismiss = { importing = false }) { link -> importing = false; vm.importSpotify(link) }
+    val showImport = imp.running || imp.savedAs != null || imp.error != null
+    if (lists.isEmpty() && !showImport) {
+        Column {
+            ImportButton { importing = true }
+            EmptyNote(Icons.Rounded.LibraryMusic, "No playlists yet",
+                "Line up songs in your queue, then tap Save as playlist. Or bring one over from Spotify.")
+        }
         return
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
+        item { ImportButton { importing = true } }
+        if (showImport) item { ImportCard(imp, onClose = vm::clearImport) }
         items(lists.entries.toList(), key = { "p" + it.key }) { (name, tracks) ->
             Row(
                 Modifier.fillMaxWidth().clickable { vm.playAll(tracks) }
@@ -202,6 +253,75 @@ private fun PlaylistsTab(vm: EmberViewModel, pad: PaddingValues) {
             }
         }
     }
+}
+
+@Composable
+private fun ImportButton(onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).testTag("spotifyImport")) {
+        Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+        Text("Import a Spotify playlist")
+    }
+}
+
+@Composable
+private fun ImportCard(s: dev.senvor.ember.ui.ImportState, onClose: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp)).background(Card).padding(14.dp)
+            .testTag("importCard")
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when {
+                    s.running && s.total == 0 -> "Reading the Spotify playlist…"
+                    s.running -> "Importing \"${s.name}\""
+                    s.savedAs != null -> "Saved \"${s.savedAs}\""
+                    else -> "Import didn't work"
+                },
+                style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            if (!s.running) IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Rounded.Close, "Dismiss", tint = Dim)
+            }
+        }
+        if (s.total > 0) {
+            LinearProgressIndicator(progress = { s.done.toFloat() / s.total }, color = Accent,
+                trackColor = Color.White.copy(alpha = 0.15f),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+            Text("${s.found} of ${s.total} found on YouTube Music" +
+                if (s.missed.isNotEmpty()) " · ${s.missed.size} not found" else "",
+                style = MaterialTheme.typography.bodySmall, color = Dim, modifier = Modifier.testTag("importCount"))
+        }
+        s.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Accent, modifier = Modifier.padding(top = 4.dp)) }
+        if (!s.running && s.missed.isNotEmpty()) {
+            Text("Not found: " + s.missed.take(5).joinToString("; ") + if (s.missed.size > 5) "…" else "",
+                style = MaterialTheme.typography.bodySmall, color = Dim, maxLines = 3,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        }
+    }
+}
+
+@Composable
+private fun SpotifyDialog(onDismiss: () -> Unit, onImport: (String) -> Unit) {
+    var link by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Import from Spotify") },
+        text = {
+            Column {
+                Text("Paste a link to a public Spotify playlist or album. Each song is found on YouTube Music.",
+                    style = MaterialTheme.typography.bodySmall, color = Dim)
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(link, { link = it }, singleLine = true,
+                    placeholder = { Text("open.spotify.com/playlist/…") },
+                    modifier = Modifier.testTag("spotifyLink"))
+            }
+        },
+        confirmButton = { TextButton(onClick = { onImport(link) }, enabled = "spotify" in link) { Text("Import") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

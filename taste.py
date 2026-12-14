@@ -24,6 +24,7 @@ class Taste:
         self.h.setdefault("artists", {})  # id -> {name, score, last}
         self.h.setdefault("mixes", {})    # name -> {date, tracks}
         self.h.setdefault("recent", [])   # track dicts, newest first, no repeats
+        self.h.setdefault("liked", [])    # track dicts you hearted, newest first
 
     def _save(self):
         try:
@@ -65,6 +66,56 @@ class Taste:
             self._bump(self.h["artists"], t["artist_id"], -0.3)
         self._save()
 
+    # ---------- likes ----------
+    LIKE_SONG, LIKE_ARTIST = 3.0, 1.5
+
+    @staticmethod
+    def _small(t):
+        return {k: t.get(k, "") for k in ("id", "title", "artist", "duration", "thumb",
+                                          "artist_id")}
+
+    def liked(self):
+        """Your Liked Songs, newest first."""
+        return list(self.h.get("liked", []))
+
+    def is_liked(self, tid):
+        return any(t.get("id") == tid for t in self.h.get("liked", []))
+
+    def like(self, t):
+        """A heart counts like a few plays: the song and its artist show up more in mixes."""
+        if not t.get("id") or self.is_liked(t["id"]):
+            return False
+        track = self._small(t)
+        self.h["liked"] = [track] + self.h.get("liked", [])
+        self._bump(self.h["songs"], t["id"], self.LIKE_SONG, track=track)
+        if t.get("artist_id"):
+            self._bump(self.h["artists"], t["artist_id"], self.LIKE_ARTIST,
+                       name=(t.get("artist") or "").split(",")[0])
+        self._save()
+        return True
+
+    def unlike(self, tid):
+        """Takes the heart's boost back off again."""
+        hit = next((t for t in self.h.get("liked", []) if t.get("id") == tid), None)
+        if not hit:
+            return False
+        self.h["liked"] = [t for t in self.h["liked"] if t.get("id") != tid]
+        if tid in self.h["songs"]:
+            self._bump(self.h["songs"], tid, -self.LIKE_SONG)
+        aid = hit.get("artist_id")
+        if aid and aid in self.h["artists"]:
+            self._bump(self.h["artists"], aid, -self.LIKE_ARTIST)
+        self._save()
+        return True
+
+    def toggle_like(self, t):
+        """Returns True if the song is liked afterwards."""
+        if self.is_liked(t.get("id")):
+            self.unlike(t["id"])
+            return False
+        self.like(t)
+        return True
+
     def _top(self, table, n):
         now = time.time()
         ranked = sorted(table.items(), key=lambda kv: self._decayed(kv[1], now),
@@ -72,7 +123,7 @@ class Taste:
         return [(k, v) for k, v in ranked if self._decayed(v, now) > 0.2][:n]
 
     def has_history(self):
-        return bool(self._top(self.h["songs"], 1))
+        return bool(self._top(self.h["songs"], 1)) or bool(self.h.get("liked"))
 
     # ---------- home sections ----------
     def recent(self, n=10):
@@ -167,6 +218,8 @@ class Taste:
                 pass
         favs = [v["track"] for _, v in self._top(self.h["songs"], 20)]
         pool += rnd.sample(favs, min(5, len(favs)))
+        liked = self.liked()[:40]
+        pool += rnd.sample(liked, min(4, len(liked)))
         rnd.shuffle(pool)
         return self._store("daily", self._dedupe(pool)[:size])
 

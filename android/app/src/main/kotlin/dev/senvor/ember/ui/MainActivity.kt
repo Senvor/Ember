@@ -244,7 +244,6 @@ private fun EmberApp(
             NowPlaying(
                 vm,
                 onClose = { nowPlaying = false },
-                onQueue = { nowPlaying = false; tab = 2; libraryTab = 0 },
                 share = share,
             )
         }

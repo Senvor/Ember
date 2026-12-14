@@ -22,7 +22,15 @@ Ember is a small music player made in Python. The YouTube Music website is way t
 
 - **Search YouTube Music** - songs with title, artist and length
 - **Audio only streaming** - no video is ever downloaded, so it's light on CPU and data
-- **Queue** - add, remove, reorder and clear songs
+- **Queue** - add, remove, reorder and clear songs. The **Up next** panel slides up under Now Playing: double-click to jump, drag a song to move it, Delete to remove it
+- **Synced lyrics** - the **Lyrics** panel shows karaoke-style lyrics that follow the song (from LRCLIB, with YouTube Music's lyrics as a fallback). Click a line to jump there. Lyrics are cached, so they show offline too
+- **Liked Songs** - press the heart on the playing song (or **Like** on any result). Likes have their own tab and count extra in your Daily Mix
+- **Even volume** - loudness normalisation uses YouTube's own loudness number for each song, so nothing is suddenly loud or quiet (on by default, in Settings)
+- **Gapless and crossfade** - songs run straight into each other, or fade into the next over 1-8 seconds (Settings, off by default)
+- **Import from Spotify** - paste a public Spotify playlist or album link and Ember finds each song on YouTube Music and saves it as a playlist. No Spotify account needed (up to about 100 songs per link)
+- **Smart offline** - optionally keeps today's Daily Mix and your On repeat songs downloaded, within a size cap you choose, and cleans up old ones (Settings)
+- **Last.fm scrobbling** - optional, with your own Last.fm API key. Scrobbles after half a song or 4 minutes, and keeps scrobbles made offline until they can be sent
+- **Discord Rich Presence** - shows "Listening to Ember" with the song and artist while Discord is open (toggle in Settings)
 - **Shuffle and repeat** - shuffle mixes up what's next in the queue, and repeat goes through the queue again or loops one song
 - **Media keys** - the play/pause, next and previous keys on your keyboard work even when Ember is in the background (Windows)
 - **Daily Mix** - a fresh mix every day, built from the songs and artists you play the most
@@ -42,6 +50,16 @@ Ember is a small music player made in Python. The YouTube Music website is way t
 - **Sharp on any screen** - text stays crisp at 125%, 150% and higher display scaling
 - **Help built in** - press **Help** (or F1) for shortcuts, a Report a problem button and your log file
 - **Keeps your data in AppData** - settings, playlists and history go in `%APPDATA%\Ember`, and downloaded songs go in `%LOCALAPPDATA%\Ember\Songs`, so updating Ember never touches them. On macOS that's `~/Library/Application Support/Ember`, and on Linux it's `~/.local/share/Ember`. Files from older versions move over on first launch
+
+## Android
+
+The Android app (in `android/`) shares Ember's Python code for search, mixes, lyrics and Spotify import, and adds:
+
+- **Up next sheet** - swipe up on Now Playing (or tap the handle) to pull up the queue. Tap to jump, drag the handle to reorder, swipe a song away to remove it, swipe down to close
+- **Lyrics** in Now Playing, the **heart** on the player and in song menus, and a **Liked** tab in Library
+- **Home-screen widget** - cover, title, artist, previous, play/pause and next
+- **Android Auto** - browse Daily Mix, On repeat, Recently played, Liked Songs and your playlists in the car
+- **Smart offline** on Wi-Fi by default, even volume, crossfade, Spotify import and Last.fm, all in Settings
 
 ## Controls
 
@@ -169,6 +187,10 @@ Ember/
 ├── mediakeys.py         # keyboard media keys on Windows
 ├── crashlog.py          # writes errors to ember.log
 ├── dpi.py               # sharp text on scaled Windows displays
+├── lyrics.py            # synced lyrics (LRCLIB, YouTube Music), cached on disk
+├── spotify.py           # reads public Spotify playlists and matches them on YouTube Music
+├── lastfm.py            # optional Last.fm scrobbling with an offline queue
+├── discord_rpc.py       # Discord Rich Presence over Discord's local IPC
 ├── installer/ember.iss  # Inno Setup script for Ember-Setup-x64.exe
 ├── version.py           # app version
 ├── assets/              # logo and app icon
@@ -186,6 +208,7 @@ Ember wouldn't exist without these projects:
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) - audio stream URLs
 - [mpv](https://mpv.io/) and [python-mpv](https://github.com/jaseg/python-mpv) - playback
 - [mpv-winbuild](https://github.com/zhongfly/mpv-winbuild) - Windows builds of libmpv
+- [LRCLIB](https://lrclib.net) - synced lyrics
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) - fonts, under the SIL Open Font License (in `assets/fonts`)
 
 ## Disclaimer
