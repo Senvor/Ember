@@ -311,7 +311,7 @@ class App:
         self.tabs = {}
         self.tab = "search"
         self._mix_req = None
-        for key, txt in (("search", "Search"), ("daily", "Daily Mix"), ("new", "New Finds"),
+        for key, txt in (("search", "Search"), ("daily", "Daily Mix"), ("new", "New Finds"), ("picks", "Senvor's Picks"),
                          ("saved", "Saved")):
             b = ttk.Button(top, text=txt, style="Tab.TButton",
                            command=lambda k=key: self.show_tab(k))
@@ -600,8 +600,27 @@ class App:
             self.search_entry.focus_set()
         elif key == "saved":
             self.show_saved()
+        elif key == "picks":
+            self.show_picks()
         else:
             self.show_mix(key)
+
+    def show_picks(self):
+        """The creator's hand-picked shelf, read live from picks.json in the repo."""
+        self._tab_on("picks")
+        self.res_head.config(text="Senvor's Picks")
+        self.res_tree.delete(*self.res_tree.get_children())
+        self.results = []
+        self.status("Loading Senvor's Picks\u2026")
+        self._mix_req = token = object()
+
+        def done(res):
+            if self._mix_req is not token or self.tab != "picks":
+                return
+            title, sub, tracks = res
+            self.res_head.config(text=f"{title} \u00b7 {sub}" if sub else title)
+            self._show_results(tracks)
+        self.run_bg(self.ytm.creator_picks, done=done)
 
     def show_mix(self, kind):
         self._tab_on(kind)

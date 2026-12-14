@@ -78,7 +78,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun Art(url: String, modifier: Modifier = Modifier, corner: Dp = 8.dp) {
     SubcomposeAsyncImage(
-        model = ImageRequest.Builder(LocalContext.current).data(url).crossfade(250).build(),
+        model = ImageRequest.Builder(LocalContext.current).data(url).crossfade(150).build(),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = modifier.clip(RoundedCornerShape(corner)).background(Card),

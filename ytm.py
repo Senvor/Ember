@@ -110,6 +110,44 @@ class YTM:
         cache[key] = out
         return out
 
+    PICKS_URL = "https://raw.githubusercontent.com/Senvor/Ember/main/picks.json"
+
+    def creator_picks(self):
+        """Senvor's hand-picked shelf, read live from picks.json in the repo.
+
+        Each entry is {"id": videoId} or {"q": "artist title"}. Returns
+        (title, subtitle, tracks). Edit picks.json on main and every copy of
+        Ember sees the new list next time it opens, no release needed.
+        """
+        import json as _json, urllib.request
+        cached = self.__dict__.get("_picks")
+        if cached and time.time() - cached[0] < 1800:
+            return cached[1]
+        req = urllib.request.Request(self.PICKS_URL, headers={"User-Agent": "Ember"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            data = _json.loads(r.read().decode("utf-8"))
+        tracks = []
+        for e in data.get("songs", []):
+            try:
+                if e.get("id"):
+                    v = self.api.get_song(e["id"]).get("videoDetails", {})
+                    thumbs = (v.get("thumbnail") or {}).get("thumbnails") or []
+                    secs = int(v.get("lengthSeconds") or 0)
+                    tracks.append({"id": v.get("videoId") or e["id"], "title": v.get("title") or "Unknown",
+                                   "artist": v.get("author") or "Unknown",
+                                   "duration": f"{secs // 60}:{secs % 60:02d}" if secs else "",
+                                   "thumb": thumbs[0]["url"] if thumbs else "", "artist_id": v.get("channelId", "")})
+                elif e.get("q"):
+                    hit = self.search(e["q"], limit=5)
+                    if hit:
+                        tracks.append(hit[0])
+            except Exception:
+                continue
+        out = (data.get("title") or "Creator's Picks", data.get("subtitle") or "", tracks)
+        if tracks:
+            self._picks = (time.time(), out)
+        return out
+
     def related(self, video_id, limit=15):
         """Songs YouTube Music would play next after video_id."""
         with self._lock:

@@ -68,6 +68,12 @@ def artist(artist_id):
     return _out({"songs": songs, "related": [{"id": i, "name": n} for i, n in rel]})
 
 
+def picks():
+    """The creator's hand-picked shelf, shared by every Ember user."""
+    title, sub, tracks = _ytm.creator_picks()
+    return _out({"title": title, "subtitle": sub, "tracks": tracks})
+
+
 def daily_mix(size=30):
     return _out(_taste.daily_mix(int(size)))
 

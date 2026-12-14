@@ -30,16 +30,27 @@ fun Modifier.pressScale(source: MutableInteractionSource, pressed: Float = 0.94f
     graphicsLayer { scaleX = s; scaleY = s }
 }
 
-/** Fades and lifts into place when it first appears; `index` staggers a list. */
-fun Modifier.enterRise(index: Int = 0, distance: Int = 18): Modifier = composed {
+/** Items that already played their entrance, so scrolling back never blanks them again. */
+private val entered = java.util.Collections.synchronizedSet(HashSet<Any>())
+
+/**
+ * Fades and lifts into place when it first appears; `index` staggers a list.
+ * With a `key`, an item animates once per app session; later appearances
+ * (fast scrolling, coming back to a tab) show instantly.
+ */
+fun Modifier.enterRise(index: Int = 0, distance: Int = 18, key: Any? = null): Modifier = composed {
     val px = with(LocalDensity.current) { distance.dp.toPx() }
-    val a = remember { Animatable(0f) }
+    val done = key != null && key in entered
+    val a = remember { Animatable(if (done) 1f else 0f) }
     LaunchedEffect(Unit) {
-        delay((index.coerceIn(0, 8) * 45).toLong())
-        a.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+        if (a.value < 1f) {
+            delay((index.coerceIn(0, 5) * 30).toLong())
+            a.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
+        }
+        if (key != null) entered.add(key)
     }
     graphicsLayer {
-        alpha = a.value
+        alpha = 0.25f + 0.75f * a.value
         translationY = (1f - a.value) * px
     }
 }

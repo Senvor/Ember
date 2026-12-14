@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -63,6 +64,7 @@ import dev.senvor.ember.ui.enterRise
 import dev.senvor.ember.ui.pressScale
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.ripple
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import dev.senvor.ember.ui.TrackRow
 import dev.senvor.ember.ui.songActions
@@ -114,6 +116,15 @@ fun HomeScreen(
             onShuffle = { vm.playAll(home.daily.tracks, start = 0, shuffle = true) },
             onRetry = { vm.loadHome(force = true) }) }
 
+        if (home.picks.tracks.isNotEmpty() || home.picks.loading) {
+            item { SectionTitle(home.picksTitle) }
+            if (home.picksSub.isNotBlank()) item {
+                Text(home.picksSub, style = MaterialTheme.typography.bodySmall, color = Dim,
+                    modifier = Modifier.padding(start = 20.dp, bottom = 8.dp).offset(y = (-6).dp))
+            }
+            item { CoverRow(home.picks, playingId, "p") { i -> vm.playAll(home.picks.tracks, i) } }
+        }
+
         item { SectionTitle("New Finds") }
         item { CoverRow(home.finds, playingId) { i -> vm.playAll(home.finds.tracks, i) } }
 
@@ -122,7 +133,7 @@ fun HomeScreen(
             itemsIndexed(home.repeat.tracks.take(8), key = { _, t -> "r" + t.id }) { i, t ->
                 TrackRow(
                     t, onClick = { vm.playAll(home.repeat.tracks, i) },
-                    modifier = Modifier.enterRise(i),
+                    modifier = Modifier.enterRise(i, key = "r" + t.id),
                     playing = t.id == playingId, saved = t.id in saved,
                     actions = songActions(vm, t, t.id in saved, share)
                 )
@@ -230,7 +241,7 @@ private fun Collage(shelf: Shelf) {
 }
 
 @Composable
-private fun CoverRow(shelf: Shelf, playingId: String?, onPlay: (Int) -> Unit) {
+private fun CoverRow(shelf: Shelf, playingId: String?, prefix: String = "f", onPlay: (Int) -> Unit) {
     when {
         shelf.tracks.isEmpty() && shelf.loading -> LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
@@ -241,16 +252,24 @@ private fun CoverRow(shelf: Shelf, playingId: String?, onPlay: (Int) -> Unit) {
         ) {
             Icon(if (shelf.failed) Icons.Rounded.CloudOff else Icons.Rounded.AutoAwesome, null, tint = Dim)
             Spacer(Modifier.width(10.dp))
-            Text(if (shelf.failed) "Couldn't load new finds. Tap refresh up top." else "Play a few songs and new artists show up here.",
+            Text(if (shelf.failed) "Couldn't load ${if (prefix == "f") "new finds" else "these picks"}. Tap refresh up top." else "Play a few songs and new artists show up here.",
                 style = MaterialTheme.typography.bodyMedium, color = Dim)
         }
-        else -> LazyRow(
+        else -> {
+        // Warm the cover cache for the whole shelf so a fast fling finds art ready.
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        LaunchedEffect(shelf.tracks) {
+            shelf.tracks.forEach { t ->
+                coil.Coil.imageLoader(ctx).enqueue(coil.request.ImageRequest.Builder(ctx).data(t.bigArt).build())
+            }
+        }
+        LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            itemsIndexed(shelf.tracks, key = { _, t -> "f" + t.id }) { i, t ->
+            itemsIndexed(shelf.tracks, key = { _, t -> prefix + t.id }) { i, t ->
                 val press = remember { MutableInteractionSource() }
-                Column(Modifier.width(140.dp).enterRise(i, 24).pressScale(press).clip(RoundedCornerShape(10.dp))
+                Column(Modifier.width(140.dp).enterRise(if (i < 4) i else 0, 16, key = prefix + t.id).pressScale(press).clip(RoundedCornerShape(10.dp))
                     .clickable(interactionSource = press, indication = ripple()) { onPlay(i) }) {
                     Box {
                         Art(t.bigArt, Modifier.fillMaxWidth().aspectRatio(1f), corner = 10.dp)
@@ -268,6 +287,7 @@ private fun CoverRow(shelf: Shelf, playingId: String?, onPlay: (Int) -> Unit) {
                     Text(t.artist, style = MaterialTheme.typography.bodySmall, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
         }
     }
 }

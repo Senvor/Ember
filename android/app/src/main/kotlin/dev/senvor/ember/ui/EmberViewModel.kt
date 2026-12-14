@@ -54,6 +54,9 @@ data class Shelf(
 data class HomeState(
     val daily: Shelf = Shelf(),
     val finds: Shelf = Shelf(),
+    val picks: Shelf = Shelf(),
+    val picksTitle: String = "Senvor's Picks",
+    val picksSub: String = "",
     val repeat: Shelf = Shelf(),
 )
 
@@ -227,6 +230,11 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         shelf({ _home.value.daily }, { s -> _home.update { it.copy(daily = s) } }) { Py.dailyMix() }
+        shelf({ _home.value.picks }, { s -> _home.update { it.copy(picks = s) } }) {
+            val (t, sub, tracks) = Py.picks()
+            _home.update { it.copy(picksTitle = t, picksSub = sub) }
+            tracks
+        }
         shelf({ _home.value.finds }, { s -> _home.update { it.copy(finds = s) } }) { Py.newFinds() }
         shelf({ _home.value.repeat }, { s -> _home.update { it.copy(repeat = s) } }) { Py.topSongs() }
     }

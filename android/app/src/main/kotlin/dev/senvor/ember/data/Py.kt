@@ -58,6 +58,13 @@ object Py {
     suspend fun newFinds() = tracks("new_finds", 25)
     suspend fun topSongs() = tracks("top_songs", 20)
 
+    /** Creator's Picks: (title, subtitle, tracks), read live from picks.json in the repo. */
+    suspend fun picks(): Triple<String, String, List<Track>> {
+        val o = JSONObject(call("picks").toString())
+        return Triple(o.optString("title", "Creator's Picks"), o.optString("subtitle", ""),
+            Track.listFrom(o.optJSONArray("tracks")?.toString()))
+    }
+
     suspend fun song(id: String): Track? {
         val s = call("song", id)?.toString()
         if (s.isNullOrBlank() || s == "null") return null
