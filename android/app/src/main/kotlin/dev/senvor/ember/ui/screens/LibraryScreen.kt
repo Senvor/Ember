@@ -174,8 +174,8 @@ private fun SavedTab(vm: EmberViewModel, pad: PaddingValues, share: (Track) -> U
                 }
             }
         }
-        items(list, key = { "d" + it.id }) { t ->
-            TrackRow(t, onClick = { vm.playAll(list, list.indexOf(t)) },
+        itemsIndexed(list, key = { _, t -> "d" + t.id }) { i, t ->
+            TrackRow(t, onClick = { vm.playAll(list, i) },
                 modifier = Modifier.animateItem(),
                 playing = t.id == p.current?.id, saved = true,
                 actions = songActions(vm, t, saved = true, share = share))
@@ -207,8 +207,8 @@ private fun LikedTab(vm: EmberViewModel, pad: PaddingValues, share: (Track) -> U
                 }
             }
         }
-        items(liked, key = { "l" + it.id }) { t ->
-            TrackRow(t, onClick = { vm.playAll(liked, liked.indexOf(t)) },
+        itemsIndexed(liked.distinctBy { it.id }, key = { _, t -> "l" + t.id }) { i, t ->
+            TrackRow(t, onClick = { vm.playAll(liked, liked.indexOfFirst { it.id == t.id }.coerceAtLeast(0)) },
                 modifier = Modifier.animateItem().testTag("likedRow"),
                 playing = t.id == p.current?.id, saved = t.id in saved, liked = true,
                 actions = songActions(vm, t, saved = t.id in saved, share = share))
@@ -222,6 +222,19 @@ private fun PlaylistsTab(vm: EmberViewModel, pad: PaddingValues) {
     val lists by vm.playlists.collectAsStateWithLifecycle()
     val imp by vm.spotifyImport.collectAsStateWithLifecycle()
     var importing by rememberSaveable { mutableStateOf(false) }
+    // Deleting a playlist can't be undone, so it asks first.
+    var deleting by rememberSaveable { mutableStateOf<String?>(null) }
+    deleting?.let { name ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete \"$name\"?") },
+            text = { Text("The playlist is removed from your library. The songs stay on YouTube Music.",
+                style = MaterialTheme.typography.bodySmall, color = Dim) },
+            confirmButton = { TextButton(onClick = { vm.deletePlaylist(name); deleting = null },
+                modifier = Modifier.testTag("confirmDelete")) { Text("Delete", color = Accent) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
     if (importing) SpotifyDialog(onDismiss = { importing = false }) { link -> importing = false; vm.importSpotify(link) }
     val showImport = imp.running || imp.savedAs != null || imp.error != null
     if (lists.isEmpty() && !showImport) {
@@ -237,7 +250,7 @@ private fun PlaylistsTab(vm: EmberViewModel, pad: PaddingValues) {
         if (showImport) item { ImportCard(imp, onClose = vm::clearImport) }
         items(lists.entries.toList(), key = { "p" + it.key }) { (name, tracks) ->
             Row(
-                Modifier.fillMaxWidth().clickable { vm.playAll(tracks) }
+                Modifier.fillMaxWidth().animateItem().clickable { vm.playAll(tracks) }.testTag("playlistRow")
                     .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -249,7 +262,7 @@ private fun PlaylistsTab(vm: EmberViewModel, pad: PaddingValues) {
                     Text("${tracks.size} songs", style = MaterialTheme.typography.bodySmall, color = Dim)
                 }
                 IconButton(onClick = { vm.playAll(tracks) }) { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, "Play", tint = Accent) }
-                IconButton(onClick = { vm.deletePlaylist(name) }) { Icon(Icons.Rounded.Delete, "Delete", tint = Dim) }
+                IconButton(onClick = { deleting = name }) { Icon(Icons.Rounded.Delete, "Delete", tint = Dim) }
             }
         }
     }
@@ -282,7 +295,8 @@ private fun ImportCard(s: dev.senvor.ember.ui.ImportState, onClose: () -> Unit) 
                 style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
-            if (!s.running) IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+            // Full 48dp touch target; the old 32dp one was easy to miss.
+            if (!s.running) IconButton(onClick = onClose) {
                 Icon(Icons.Rounded.Close, "Dismiss", tint = Dim)
             }
         }

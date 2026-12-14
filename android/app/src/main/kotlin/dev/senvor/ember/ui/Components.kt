@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -261,15 +262,16 @@ fun PlayingBars(color: Color = Accent, height: Dp = 16.dp) {
                 initialValue = 0.25f, targetValue = 1f,
                 animationSpec = infiniteRepeatable(tween(ms), RepeatMode.Reverse), label = "bar$i"
             )
+            // Scaled in the draw layer, not resized: no relayout on every frame.
             Box(
-                Modifier.width(3.dp).fillMaxHeightFraction(h, height)
+                Modifier.width(3.dp).height(height)
+                    .graphicsLayer { scaleY = h; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f) }
                     .clip(RoundedCornerShape(2.dp)).background(color)
             )
         }
     }
 }
 
-private fun Modifier.fillMaxHeightFraction(f: Float, max: Dp) = this.height(max * f)
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {

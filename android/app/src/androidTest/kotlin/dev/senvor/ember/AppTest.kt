@@ -12,6 +12,10 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.media3.common.util.UnstableApi
@@ -55,6 +59,140 @@ class AppTest {
         android.util.Log.i("EMBER-TEST", line)
     }
 
+    /** Something that depends on YouTube/the network from a CI machine: worth seeing, not a failure. */
+    private fun warn(line: String) {
+        report.appendText("WARN " + line + "\n")
+        println("EMBER-TEST: WARN $line")
+        android.util.Log.w("EMBER-TEST", line)
+    }
+
+    /** A real problem in the app: logged as an ERROR, which fails the test in [noErrors]. */
+    private fun err(line: String) {
+        report.appendText("ERROR " + line + "\n")
+        println("EMBER-TEST: ERROR $line")
+        android.util.Log.e("EMBER-TEST", line)
+    }
+
+    private fun shell(cmd: String): String =
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand(cmd))
+            .bufferedReader().use { it.readText() }
+
+    @org.junit.Before
+    fun clearLog() { runCatching { shell("logcat -c") } }
+
+    /** Every test ends here: any ERROR under EMBER-TEST, or any crash in the app, fails it. */
+    @org.junit.After
+    fun noErrors() {
+        Thread.sleep(300)
+        val errors = runCatching { shell("logcat -d -v brief -s EMBER-TEST:E") }.getOrDefault("")
+            .lines().filter { it.contains("EMBER-TEST") }
+        val crashes = runCatching { shell("logcat -d -v brief -s AndroidRuntime:E") }.getOrDefault("")
+            // Only Ember's own crashes: system apps on the emulator sometimes crash too.
+            .lines().filter { it.contains("dev.senvor.ember") }
+        errors.forEach { println("EMBER-TEST found error: $it") }
+        crashes.forEach { println("EMBER-TEST found crash: $it") }
+        assertTrue("errors logged under EMBER-TEST:\n" + errors.joinToString("\n"), errors.isEmpty())
+        assertTrue("app crashed:\n" + crashes.joinToString("\n"), crashes.isEmpty())
+    }
+
+    // ---------- the player sheet (miniplayer <-> full screen) ----------
+    private fun expanded() = rule.onAllNodesWithTag("nowPlaying").fetchSemanticsNodes().isNotEmpty()
+    private fun shown(tag: String) = runCatching { rule.onNodeWithTag(tag).assertIsDisplayed(); true }.getOrDefault(false)
+    private fun collapsedWithHome() = !expanded() && shown("navHome") && shown("miniPlayer")
+    private fun back() {
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+    }
+    private fun sheetState(): String = runCatching {
+        rule.onNodeWithTag("playerSheet").fetchSemanticsNode().config
+            .getOrElse(androidx.compose.ui.semantics.SemanticsProperties.StateDescription) { "?" }
+    }.getOrDefault("none")
+    private fun queueOpen() = rule.onAllNodesWithTag("queueClose").fetchSemanticsNodes().isNotEmpty()
+
+    /** Tap, drag, back and the chevron on the player; the queue swipe inside it. Every step is an [err] on failure. */
+    private fun checkPlayerSheet(prefix: String) {
+        // Tap the miniplayer: it expands
+        rule.onNodeWithTag("miniPlayer").performClick()
+        val opened = waitFor(8_000) { expanded() }
+        if (opened) log("$prefix: tap miniplayer -> expanded") else err("$prefix: tapping the miniplayer did not expand the player")
+        Thread.sleep(600)
+        log("$prefix: bottom bar hidden while expanded: ${!shown("navHome")}")
+        if (shown("navHome")) err("$prefix: bottom bar still on screen with the player expanded")
+        shot("$prefix-a-expanded")
+
+        // Back collapses it and Home is visible again
+        back()
+        if (waitFor(8_000) { collapsedWithHome() }) log("$prefix: back -> collapsed, home visible")
+        else err("$prefix: back did not collapse the player back to the miniplayer with Home visible")
+        shot("$prefix-b-collapsed")
+
+        // Drag the miniplayer up: it follows and expands
+        rule.onNodeWithTag("miniPlayer").performTouchInput {
+            swipeUp(startY = centerY, endY = centerY - 1400f, durationMillis = 350)
+        }
+        if (waitFor(8_000) { expanded() }) log("$prefix: drag miniplayer up -> expanded")
+        else err("$prefix: dragging the miniplayer up did not expand the player")
+        Thread.sleep(600)
+
+        // Swipe up on the full player opens the Up next queue
+        rule.onNodeWithTag("nowPlaying").performTouchInput {
+            swipeUp(startY = height * 0.55f, endY = height * 0.15f, durationMillis = 300)
+        }
+        if (waitFor(8_000) { queueOpen() }) log("$prefix: swipe up in player -> queue open")
+        else err("$prefix: swiping up in the expanded player did not open the queue")
+        Thread.sleep(800)
+        shot("$prefix-c-queue")
+
+        // Swipe down closes the queue first; the player stays expanded
+        rule.onNodeWithTag("queueSheet").performTouchInput {
+            swipeDown(startY = 20f, endY = 20f + height * 0.8f, durationMillis = 300)
+        }
+        val qClosed = waitFor(8_000) { !queueOpen() }
+        Thread.sleep(600)
+        if (qClosed && expanded()) log("$prefix: swipe down -> queue closed, player still expanded")
+        else {
+            err("$prefix: swiping the queue down did not close it (closed=$qClosed) or also collapsed the player (expanded=${expanded()})")
+            runCatching { rule.onNodeWithTag("queueClose").performClick() }
+            waitFor(5_000) { !queueOpen() }
+        }
+
+        // Swipe down on the player (top area) collapses it
+        rule.onNodeWithTag("nowPlaying").performTouchInput {
+            swipeDown(startY = height * 0.12f, endY = height * 0.85f, durationMillis = 300)
+        }
+        if (waitFor(8_000) { collapsedWithHome() }) log("$prefix: drag player down -> collapsed, home visible")
+        else {
+            err("$prefix: dragging the player down did not collapse it to the miniplayer (sheet=${sheetState()})")
+            back(); waitFor(8_000) { collapsedWithHome() }
+        }
+
+        // The collapse chevron
+        rule.onNodeWithTag("miniPlayer").performClick()
+        waitFor(8_000) { expanded() }
+        Thread.sleep(400)
+        runCatching { rule.onNodeWithTag("collapse").performClick() }
+            .onFailure { err("$prefix: collapse chevron not clickable: $it") }
+        if (waitFor(8_000) { collapsedWithHome() }) log("$prefix: chevron -> collapsed")
+        else {
+            err("$prefix: the collapse chevron did not collapse the player (sheet=${sheetState()})")
+            back(); waitFor(8_000) { collapsedWithHome() }
+        }
+
+        // Back with the queue open closes the queue, not the player
+        rule.onNodeWithTag("miniPlayer").performClick()
+        waitFor(8_000) { expanded() }
+        Thread.sleep(400)
+        runCatching { rule.onNodeWithTag("upNextHandle").performClick() }
+        waitFor(8_000) { queueOpen() }
+        Thread.sleep(600)
+        back()
+        Thread.sleep(800)
+        if (!queueOpen() && expanded()) log("$prefix: back with queue open -> queue closed first")
+        else err("$prefix: back with the queue open did not close just the queue (queue=${queueOpen()}, expanded=${expanded()})")
+        back()
+        if (!waitFor(8_000) { collapsedWithHome() }) err("$prefix: second back did not collapse the player")
+    }
+
     private fun shot(name: String) {
         rule.waitForIdle()
         Thread.sleep(1200)
@@ -84,7 +222,7 @@ class AppTest {
         val home = waitFor(45_000) {
             rule.onAllNodesWithTag("navHome").fetchSemanticsNodes().isNotEmpty()
         }
-        log("app opened: $home")
+        if (home) log("app opened: true") else err("app did not open (no bottom bar after 45 s)")
         waitFor(40_000) {
             rule.onAllNodes(hasText("Mixing your songs…")).fetchSemanticsNodes().isEmpty()
         }
@@ -106,24 +244,36 @@ class AppTest {
         // 5. Play
         rule.onAllNodesWithTag("result").onFirst().performClick()
         val mini = waitFor(20_000) { rule.onAllNodesWithTag("miniPlayer").fetchSemanticsNodes().isNotEmpty() }
-        log("mini player shown: $mini")
+        if (mini) log("mini player shown: true") else err("mini player did not appear after tapping a song")
         val playing = waitFor(30_000) {
             rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Pause")).fetchSemanticsNodes().isNotEmpty()
         }
-        log("playback started: $playing")
+        if (playing) log("playback started: true") else warn("playback started: false (YouTube often blocks CI)")
         Thread.sleep(3000)
         shot("04-playing")
 
-        // 6. Now Playing
-        rule.onNodeWithTag("miniPlayer").performClick()
-        Thread.sleep(2500)
-        shot("05-now-playing")
-        rule.onNodeWithContentDescriptionSafe("Close")
+        // 6. Now Playing: one surface with the miniplayer
+        if (mini) {
+            rule.onNodeWithTag("miniPlayer").performClick()
+            if (!waitFor(8_000) { expanded() }) err("now playing did not open from the miniplayer")
+            Thread.sleep(1500)
+            shot("05-now-playing")
+            val closes = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Close")).fetchSemanticsNodes().size
+            log("close buttons on screen: $closes, sheet=${sheetState()}")
+            runCatching { rule.onNodeWithTag("collapse").performClick() }
+                .onFailure { err("collapse chevron: $it") }
+            if (!waitFor(8_000) { collapsedWithHome() }) {
+                err("now playing did not close back to Home with the chevron (sheet=${sheetState()})")
+                back()
+                waitFor(8_000) { collapsedWithHome() }
+            }
+        }
 
         // 7. Library
         rule.onNodeWithTag("navLibrary").performClick()
         shot("06-library-queue")
-        runCatching { rule.onNodeWithText("Saved").performClick(); shot("07-library-saved") }
+        runCatching { rule.onNodeWithTag("libTab_Saved").performClick(); shot("07-library-saved") }
+            .onFailure { err("library Saved tab: $it") }
 
         // 8. Settings
         rule.onNodeWithTag("navHome").performClick()
@@ -134,7 +284,7 @@ class AppTest {
             waitFor(20_000) { rule.onAllNodes(hasText("Checking…")).fetchSemanticsNodes().isEmpty() }
             shot("09-update-check")
             log("update check: ${if (rule.onAllNodes(hasText("latest version", substring = true)).fetchSemanticsNodes().isNotEmpty()) "up to date" else "update offered or failed"}")
-        }
+        }.onFailure { err("settings sheet: $it") }
         log("done")
     }
 
@@ -323,14 +473,15 @@ class AppTest {
         rule.onNodeWithTag("search").performTextInput("lil peep star shopping")
         rule.onNodeWithTag("search").performImeAction()
         val found = waitFor(30_000) { rule.onAllNodesWithTag("result").fetchSemanticsNodes().isNotEmpty() }
-        log("new features: search rows=$found")
+        if (found) log("new features: search rows=true") else warn("new features: search found nothing (network?)")
         if (found) {
             rule.onAllNodesWithTag("result").onFirst().performClick()
             waitFor(20_000) { rule.onAllNodesWithTag("miniPlayer").fetchSemanticsNodes().isNotEmpty() }
             Thread.sleep(2000)
+            checkPlayerSheet("22-sheet")
             rule.onNodeWithTag("miniPlayer").performClick()
             val np = waitFor(10_000) { rule.onAllNodesWithTag("nowPlaying").fetchSemanticsNodes().isNotEmpty() }
-            log("now playing open: $np")
+            if (np) log("now playing open: true") else err("now playing did not open")
             Thread.sleep(2000)
             shot("16-now-playing-contrast")
             runCatching {
@@ -347,7 +498,7 @@ class AppTest {
                 rule.onNodeWithTag("queueClose").performClick()
                 Thread.sleep(1200)
                 log("queue sheet closes: ${rule.onAllNodesWithTag("queueSheet").fetchSemanticsNodes().isEmpty()}")
-            }.onFailure { log("queue sheet: FAILED $it") }
+            }.onFailure { err("queue sheet: FAILED $it") }
             runCatching {
                 rule.onNodeWithTag("lyricsToggle").performClick()
                 val shown = waitFor(30_000) {
@@ -358,8 +509,17 @@ class AppTest {
                 log("lyrics view: lines shown=$shown")
                 shot("18-lyrics")
                 rule.onNodeWithTag("lyricsToggle").performClick()
-            }.onFailure { log("lyrics view: FAILED $it") }
+            }.onFailure { err("lyrics view: FAILED $it") }
+            // Survives rotation / activity recreation: still expanded afterwards
+            runCatching {
+                rule.activityRule.scenario.recreate()
+                rule.waitForIdle()
+                Thread.sleep(1500)
+                if (waitFor(10_000) { expanded() }) log("player stays open across recreation: true")
+                else err("player did not stay open across activity recreation")
+            }.onFailure { warn("recreate: $it") }
             rule.onNodeWithContentDescriptionSafe("Close")
+            if (!waitFor(8_000) { collapsedWithHome() }) err("player did not collapse at the end of newFeatures")
         }
         // Library: Liked tab and the Spotify import dialog
         runCatching {
@@ -375,7 +535,7 @@ class AppTest {
             Thread.sleep(800)
             shot("20-spotify-import")
             log("spotify import dialog: ${rule.onAllNodesWithTag("spotifyLink").fetchSemanticsNodes().isNotEmpty()}")
-        }.onFailure { log("library new tabs: FAILED $it") }
+        }.onFailure { err("library new tabs: FAILED $it") }
         // Settings with the new options
         runCatching {
             inst.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
@@ -385,6 +545,6 @@ class AppTest {
             Thread.sleep(1200)
             shot("21-settings-new")
             log("settings crossfade slider: ${rule.onAllNodesWithTag("crossfade").fetchSemanticsNodes().isNotEmpty()}")
-        }.onFailure { log("settings: FAILED $it") }
+        }.onFailure { err("settings: FAILED $it") }
     }
 }

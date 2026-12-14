@@ -4,7 +4,9 @@ Everything is stored locally in history.json. No account or sign-in needed.
 Both mixes are built once a day and cached, so they stay the same all day.
 """
 import datetime
+import functools
 import random
+import threading
 import time
 
 import storage
@@ -16,9 +18,21 @@ def _today():
     return datetime.date.today().isoformat()
 
 
+def _locked(fn):
+    """history.json is read and written from several threads (desktop workers,
+    Android coroutines). One lock per Taste keeps a save from iterating the dict
+    while a play is being counted ("dictionary changed size during iteration")."""
+    @functools.wraps(fn)
+    def run(self, *a, **k):
+        with self._lock:
+            return fn(self, *a, **k)
+    return run
+
+
 class Taste:
     def __init__(self, ytm):
         self.ytm = ytm
+        self._lock = threading.RLock()
         self.h = storage.load_history()
         self.h.setdefault("songs", {})    # id -> {track, score, last}
         self.h.setdefault("artists", {})  # id -> {name, score, last}
@@ -26,6 +40,7 @@ class Taste:
         self.h.setdefault("recent", [])   # track dicts, newest first, no repeats
         self.h.setdefault("liked", [])    # track dicts you hearted, newest first
 
+    @_locked
     def _save(self):
         try:
             storage.save_history(self.h)
@@ -47,6 +62,7 @@ class Taste:
             table[key] = dict(score=amount, last=now, **fields)
 
     # ---------- learning ----------
+    @_locked
     def played(self, t):
         """Called when a song has played for a while: you probably like it."""
         track = {k: t.get(k, "") for k in ("id", "title", "artist", "duration", "thumb",
@@ -59,6 +75,7 @@ class Taste:
         self.h["recent"] = ([track] + recent)[:50]
         self._save()
 
+    @_locked
     def skipped(self, t):
         """Skipped in the first few seconds: probably not your thing."""
         self._bump(self.h["songs"], t["id"], -0.7)
@@ -74,13 +91,16 @@ class Taste:
         return {k: t.get(k, "") for k in ("id", "title", "artist", "duration", "thumb",
                                           "artist_id")}
 
+    @_locked
     def liked(self):
         """Your Liked Songs, newest first."""
         return list(self.h.get("liked", []))
 
+    @_locked
     def is_liked(self, tid):
         return any(t.get("id") == tid for t in self.h.get("liked", []))
 
+    @_locked
     def like(self, t):
         """A heart counts like a few plays: the song and its artist show up more in mixes."""
         if not t.get("id") or self.is_liked(t["id"]):
@@ -94,6 +114,7 @@ class Taste:
         self._save()
         return True
 
+    @_locked
     def unlike(self, tid):
         """Takes the heart's boost back off again."""
         hit = next((t for t in self.h.get("liked", []) if t.get("id") == tid), None)
@@ -108,6 +129,7 @@ class Taste:
         self._save()
         return True
 
+    @_locked
     def toggle_like(self, t):
         """Returns True if the song is liked afterwards."""
         if self.is_liked(t.get("id")):
@@ -116,6 +138,7 @@ class Taste:
         self.like(t)
         return True
 
+    @_locked
     def _top(self, table, n):
         now = time.time()
         ranked = sorted(table.items(), key=lambda kv: self._decayed(kv[1], now),
@@ -126,10 +149,12 @@ class Taste:
         return bool(self._top(self.h["songs"], 1)) or bool(self.h.get("liked"))
 
     # ---------- home sections ----------
+    @_locked
     def recent(self, n=10):
         """The last songs you played, newest first, each one once."""
         return list(self.h.get("recent", []))[:n]
 
+    @_locked
     def last_played(self):
         """The song you played most recently (highest "last"), or None."""
         songs = [v for v in self.h["songs"].values() if v.get("track", {}).get("id")]
@@ -137,6 +162,7 @@ class Taste:
             return None
         return max(songs, key=lambda v: v["last"])["track"]
 
+    @_locked
     def top_artists(self, n=8):
         """Your most played artists right now, with the cover of their most played song."""
         now = time.time()
@@ -165,11 +191,13 @@ class Taste:
         rnd.shuffle(pool)
         tracks = self._dedupe(pool)
         if tracks:  # don't cache an empty list (e.g. no internet)
-            self.h["mixes"]["trend_in"] = {"date": _today(), "tracks": tracks}
-            self._save()
+            with self._lock:
+                self.h["mixes"]["trend_in"] = {"date": _today(), "tracks": tracks}
+                self._save()
         return tracks
 
     # ---------- mixes ----------
+    @_locked
     def _cached(self, name):
         m = self.h["mixes"].get(name)
         if not m or m.get("date") != _today() or not m.get("tracks"):
@@ -180,6 +208,7 @@ class Taste:
             return None  # you've played stuff since, make a real one
         return m["tracks"]
 
+    @_locked
     def _store(self, name, tracks):
         if tracks:  # don't cache an empty mix (e.g. no internet)
             self.h["mixes"][name] = {"date": _today(), "tracks": tracks,

@@ -50,6 +50,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -83,10 +89,13 @@ fun SettingsSheet(vm: EmberViewModel, onDismiss: () -> Unit, openUrl: (String) -
             Toggle(Icons.Rounded.OfflinePin, "Smart offline",
                 "Keeps today's Daily Mix and On repeat downloaded in the background, so they play without internet.",
                 s.autoOffline, vm::setAutoOffline)
-            if (s.autoOffline) {
-                Toggle(Icons.Rounded.Wifi, "Only on Wi-Fi",
-                    "Don't use mobile data for Smart offline.", s.offlineWifiOnly, vm::setOfflineWifiOnly)
-                CapRow(s.offlineCapMb, vm::setOfflineCap)
+            // Slides open instead of popping in under the switch.
+            AnimatedVisibility(s.autoOffline, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                Column {
+                    Toggle(Icons.Rounded.Wifi, "Only on Wi-Fi",
+                        "Don't use mobile data for Smart offline.", s.offlineWifiOnly, vm::setOfflineWifiOnly)
+                    CapRow(s.offlineCapMb, vm::setOfflineCap)
+                }
             }
             LastFmRow(vm)
             UpdateRow(vm)
@@ -138,7 +147,9 @@ private fun CrossfadeRow(sec: Int, set: (Int) -> Unit) {
 
 @Composable
 private fun CapRow(mb: Int, set: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 64.dp, end = 16.dp, bottom = 8.dp),
+    // Scrolls sideways on narrow phones instead of squashing the last chip off screen.
+    Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState())
+            .padding(start = 64.dp, end = 16.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Up to", style = MaterialTheme.typography.bodySmall, color = Dim)
         listOf(250, 500, 1000, 2000).forEach { n ->
@@ -173,7 +184,14 @@ private fun LastFmRow(vm: EmberViewModel) {
         if (st.linked) Switch(st.on, vm::lastfmSetOn, colors = SwitchDefaults.colors(
             checkedThumbColor = Color.Black, checkedTrackColor = Accent))
     }
-    if (!open) return
+    AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        LastFmForm(vm, st)
+    }
+}
+
+@UnstableApi
+@Composable
+private fun LastFmForm(vm: EmberViewModel, st: dev.senvor.ember.data.LastFmStatus) {
     var key by rememberSaveable { mutableStateOf("") }
     var secret by rememberSaveable { mutableStateOf("") }
     var user by rememberSaveable { mutableStateOf(st.user) }

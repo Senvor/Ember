@@ -294,8 +294,12 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            // Skip a song that won't load instead of stopping the music.
-            if (player.hasNextMediaItem()) {
+            // Skip a song that won't load instead of stopping the music. Not when the
+            // internet is down, though: every song would fail and the whole queue would
+            // be skipped through in seconds. Then it waits for the user to press play.
+            val offline = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+            if (!offline && player.hasNextMediaItem()) {
                 player.seekToNextMediaItem()
                 player.prepare()
                 player.play()

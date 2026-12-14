@@ -47,9 +47,24 @@ def _with_js(opts):
     return opts
 
 
+def art_url(track, size=544):
+    """A cover of about `size` pixels for a track dict (its thumb is the smallest
+    one, ~60 px). Same rules as Track.art() on Android."""
+    import re
+    t = (track or {}).get("thumb") or ""
+    vid = (track or {}).get("id") or ""
+    if "googleusercontent.com" in t or "ggpht.com" in t:
+        big = re.sub(r"=w\d+-h\d+.*$", f"=w{size}-h{size}-l90-rj", t)
+        return big if f"=w{size}" in big else f"{t}=w{size}-h{size}"
+    if "ytimg.com" in t or not t:
+        return f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg" if vid else t
+    return t
+
+
 class YTM:
     def __init__(self):
         self._api = None
+        self._api_lock = threading.Lock()
         self._lock = threading.Lock()
         self._search_cache = {}
         self._stream_cache = {}  # videoId -> (url, expires_at)
@@ -64,9 +79,12 @@ class YTM:
 
     @property
     def api(self):
-        # Created lazily so the window shows instantly on a slow PC.
+        # Created lazily so the window shows instantly on a slow PC. Several
+        # worker threads can ask at once, so only one of them builds it.
         if self._api is None:
-            self._api = YTMusic()
+            with self._api_lock:
+                if self._api is None:
+                    self._api = YTMusic()
         return self._api
 
     @staticmethod
@@ -93,7 +111,8 @@ class YTM:
         with self._lock:
             res = self.api.search(query, filter="songs", limit=limit)
         tracks = [self._track(r) for r in res if r.get("videoId")]
-        self._search_cache[key] = tracks
+        if tracks:  # never remember an empty answer: it may just have been a bad moment
+            self._search_cache[key] = tracks
         return tracks
 
     @staticmethod
@@ -152,11 +171,14 @@ class YTM:
         if key in self._search_cache:
             return self._search_cache[key]
 
+        errors = []
+
         def grab(flt):
             try:
                 with self._lock:
                     res = self.api.search(query, filter=flt, limit=limit)
-            except Exception:
+            except Exception as e:
+                errors.append(e)
                 return []
             return [p for p in map(self._plist, res) if p["id"]]
 
@@ -171,7 +193,12 @@ class YTM:
             if p["id"] not in seen:
                 seen.add(p["id"])
                 out.append(p)
-        self._search_cache[key] = out
+        if not out and errors:
+            # Every source failed (usually no internet): say so instead of
+            # showing "nothing found", and don't remember the empty answer.
+            raise errors[-1]
+        if out:
+            self._search_cache[key] = out
         return out
 
     def playlist(self, playlist_id, limit=300):
@@ -325,8 +352,8 @@ class YTM:
             for k in list(cache)[:1000]:
                 cache.pop(k, None)
         try:
-            storage._save(path, cache)
-        except OSError:
+            storage._save(path, dict(cache))  # a copy: another thread may add to it
+        except (OSError, ValueError, RuntimeError):
             pass
         return db
 

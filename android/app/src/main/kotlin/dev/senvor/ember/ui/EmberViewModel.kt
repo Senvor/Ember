@@ -169,9 +169,14 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
         if (_updateStep.value is UpdateStep.Checking || _updateStep.value is UpdateStep.Downloading) return
         viewModelScope.launch {
             _updateStep.value = UpdateStep.Checking
-            val u = Updater.check()
-            _update.value = u
-            _updateStep.value = if (u == null) UpdateStep.UpToDate else UpdateStep.Idle
+            val r = runCatching { Updater.checkOrThrow() }
+            r.onSuccess { u ->
+                _update.value = u
+                _updateStep.value = if (u == null) UpdateStep.UpToDate else UpdateStep.Idle
+            }.onFailure {
+                // Offline used to say "You're on the latest version".
+                _updateStep.value = UpdateStep.Failed("Couldn't check for updates. Check your connection.")
+            }
         }
     }
 
@@ -306,7 +311,9 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
             if (cur.loading || (!force && cur.tracks.isNotEmpty())) return
             set(cur.copy(loading = true, failed = false))
             viewModelScope.launch {
-                val r = runCatching { fetch() }
+                // One entry per song: YouTube Music sometimes repeats one, and a repeated
+                // key crashes a LazyRow/LazyColumn.
+                val r = runCatching { fetch().distinctBy { it.id } }
                 set(Shelf(tracks = r.getOrDefault(cur.tracks), loading = false,
                     failed = r.isFailure || r.getOrNull().isNullOrEmpty()))
             }
@@ -420,7 +427,7 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 return@launch
             }
-            val r = runCatching { Py.search(query) }
+            val r = runCatching { Py.search(query).distinctBy { it.id } }
             _search.update {
                 it.copy(
                     results = r.getOrDefault(emptyList()),
@@ -518,8 +525,13 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
     fun startRadio(track: Track) {
         _toasts.tryEmit("Starting a radio from ${track.title}")
         viewModelScope.launch {
-            val more = runCatching { Py.radio(track.id) }.getOrDefault(emptyList())
-            val list = listOf(track) + more.filter { it.id != track.id }
+            val r = runCatching { Py.radio(track.id) }
+            val more = r.getOrDefault(emptyList())
+            if (more.none { it.id != track.id }) {
+                _toasts.tryEmit("Couldn't start a radio. Check your connection.")
+                return@launch
+            }
+            val list = listOf(track) + more.filter { it.id != track.id }.distinctBy { it.id }
             playAll(list)
         }
     }
@@ -535,10 +547,16 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
     fun next() = withPlayer { c -> if (c.hasNextMediaItem()) { c.seekToNextMediaItem(); c.prepare(); c.play() } }
     fun previous() = withPlayer { c -> c.seekToPrevious(); c.prepare() }
     fun seekTo(ms: Long) = withPlayer { it.seekTo(ms) }
-    fun jumpTo(index: Int) = withPlayer { c -> c.seekTo(index, 0); c.prepare(); c.play() }
-    fun removeAt(index: Int) = withPlayer { it.removeMediaItem(index) }
+    // Indices come from the UI and can be a frame behind the player, so check them.
+    fun jumpTo(index: Int) = withPlayer { c ->
+        if (index !in 0 until c.mediaItemCount) return@withPlayer
+        c.seekTo(index, 0); c.prepare(); c.play()
+    }
+    fun removeAt(index: Int) = withPlayer { c ->
+        if (index in 0 until c.mediaItemCount && index != c.currentMediaItemIndex) c.removeMediaItem(index)
+    }
     fun move(from: Int, to: Int) = withPlayer { c ->
-        if (to in 0 until c.mediaItemCount) c.moveMediaItem(from, to)
+        if (from in 0 until c.mediaItemCount && to in 0 until c.mediaItemCount && from != to) c.moveMediaItem(from, to)
     }
 
     fun clearUpcoming() = withPlayer { c ->

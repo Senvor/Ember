@@ -94,6 +94,8 @@ fun SearchScreen(
     contentPadding: PaddingValues,
     focus: FocusRequester,
     share: (Track) -> Unit,
+    /** False while the player is open on top, so Back goes to the player first. */
+    backEnabled: Boolean = true,
 ) {
     val s by vm.search.collectAsStateWithLifecycle()
     val player by vm.player.collectAsStateWithLifecycle()
@@ -103,7 +105,7 @@ fun SearchScreen(
     val likedIds = remember(likedSongs) { likedSongs.map { it.id }.toSet() }
     val fm = LocalFocusManager.current
     val open = s.open
-    BackHandler(enabled = open != null) { vm.closePlaylist() }
+    BackHandler(enabled = open != null && backEnabled) { vm.closePlaylist() }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item {
@@ -248,7 +250,7 @@ fun SearchScreen(
                 PlaylistRow(p, onClick = { vm.openPlaylist(p); fm.clearFocus() },
                     modifier = Modifier.animateItem().enterRise(i).testTag("playlist_result"))
             }
-            else -> items(s.results, key = { "s" + it.id }) { t ->
+            else -> itemsIndexed(s.results, key = { _, t -> "s" + t.id }) { i, t ->
                 TrackRow(
                     t, onClick = { vm.play(t); fm.clearFocus() },
                     playing = t.id == player.current?.id,
@@ -256,7 +258,7 @@ fun SearchScreen(
                     liked = t.id in likedIds,
                     progress = downloading[t.id],
                     actions = songActions(vm, t, t.id in saved, share),
-                    modifier = Modifier.animateItem().enterRise(s.results.indexOf(t)).testTag("result")
+                    modifier = Modifier.animateItem().enterRise(i).testTag("result")
                 )
             }
         }
