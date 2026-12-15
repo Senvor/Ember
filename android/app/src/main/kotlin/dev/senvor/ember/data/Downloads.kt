@@ -42,13 +42,42 @@ object Downloads {
 
     fun clearError() { _errors.value = null }
 
-    fun download(track: Track) {
-        val have = _saved.value[track.id]
-        if (have != null) {
-            // Smart offline got it already: now it's yours, never cleaned up.
-            if (have.auto) { _saved.value = _saved.value + (track.id to have.copy(auto = false)); persist() }
-            return
+    /** Smart offline got it already: now it's yours, never cleaned up. */
+    private fun keep(id: String) {
+        val have = _saved.value[id] ?: return
+        if (have.auto) { _saved.value = _saved.value + (id to have.copy(auto = false)); persist() }
+    }
+
+    /** Playlists whose songs are downloading right now (by name). */
+    private val _playlistJobs = MutableStateFlow<Set<String>>(emptySet())
+    val playlistJobs: StateFlow<Set<String>> = _playlistJobs.asStateFlow()
+
+    /**
+     * Download every song of a playlist, one after another, skipping the ones
+     * already saved. Runs in the app's scope so it carries on when the screen closes.
+     */
+    fun downloadAll(name: String, tracks: List<Track>) {
+        synchronized(this) {
+            if (name in _playlistJobs.value) return
+            _playlistJobs.value = _playlistJobs.value + name
         }
+        EmberApp.instance.scope.launch(Dispatchers.IO) {
+            var failed = 0
+            try {
+                for (t in tracks.distinctBy { it.id }) {
+                    if (t.id in _saved.value) { keep(t.id); continue }
+                    if (t.id in _active.value) continue      // a single download of it is already running
+                    if (!fetch(t, auto = false)) failed++
+                }
+            } finally {
+                _playlistJobs.value = _playlistJobs.value - name
+            }
+            if (failed > 0) _errors.value = "Couldn't download $failed song${if (failed == 1) "" else "s"} from \"$name\""
+        }
+    }
+
+    fun download(track: Track) {
+        if (track.id in _saved.value) { keep(track.id); return }
         if (track.id in _active.value) return
         EmberApp.instance.scope.launch(Dispatchers.IO) {
             if (!fetch(track, auto = false)) _errors.value = "Couldn't download ${track.title}"

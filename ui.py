@@ -29,6 +29,8 @@ import lyrics
 import spotify
 import lastfm
 import netwatch
+import library
+import winplace
 import discord_rpc
 from player import Player
 from taste import Taste
@@ -49,6 +51,7 @@ TRACK, THUMB = "#767676", "#6a6a6a"
 LYRIC, LYRIC_PAST = "#d6d6d6", "#b3b3b3"
 ART = 120
 ISSUES = "https://github.com/Senvor/Ember/issues/new/choose"
+APP_ID = "Senvor.Ember"   # Windows AppUserModelID; the installer's shortcuts carry the same one
 
 
 def fmt(sec):
@@ -58,14 +61,15 @@ def fmt(sec):
 
 class App:
     def __init__(self):
-        if os.name == "nt":  # own taskbar entry, so Windows shows Ember's icon
+        if os.name == "nt":  # own taskbar entry, so Windows shows Ember's icon, not Python's
             try:
                 import ctypes
-                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Senvor.Ember")
+                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
             except Exception:
                 pass
         dpi.enable()
-        self.root = tk.Tk()
+        # className: the window's WM_CLASS on Linux, so docks match it to Ember.
+        self.root = tk.Tk(className="Ember")
         self.root.title("Ember")
         crashlog.tk_errors(self.root)
         global ART
@@ -79,8 +83,8 @@ class App:
             self.settings["geometry"] = dpi.scale_geometry(self.settings["geometry"],
                                                            old, dpi.SCALE)
             self.settings["scale"] = dpi.SCALE
-        self.root.geometry(self.settings["geometry"])
         self.root.minsize(px(760), px(480))
+        self._place_window()
         self.root.configure(bg=BG)
 
         self.ytm = YTM()
@@ -140,6 +144,7 @@ class App:
                                                   fail=lambda e: None))
         self.root.after(8000, lambda: self.run_bg(lastfm.flush, fail=lambda e: None))
         self.root.after(60000, self._auto_offline)
+        self.root.after(8000, self._resume_playlist_downloads)  # finish downloaded playlists
         # Internet watch: changes come back through the events queue, onto the Tk thread.
         self._net_banner = None
         self._net_job = None
@@ -149,23 +154,62 @@ class App:
     def _set_icon(self):
         assets = os.path.join(storage.RES, "assets")
         if os.name == "nt":
-            # Only the .ico: it holds every size Windows asks for (16-256 px),
-            # so the taskbar never stretches a small one. Adding iconphoto on
-            # top would replace it with resized copies and look blurry.
+            ico = os.path.join(assets, "logo.ico")
             try:
-                self.root.iconbitmap(default=os.path.join(assets, "logo.ico"))
-                return
+                # Every Toplevel (Settings, Help...) gets the .ico too.
+                self.root.iconbitmap(default=ico)
             except Exception:
                 pass
+            # Tk hands Windows one 32 px icon and lets it stretch it, which is what
+            # made the taskbar icon blurry at 125-200%. Give the window icons cut
+            # for the screen's scale instead, straight from the .ico's own sizes.
+            self.root.after_idle(lambda: self._win_icons(ico))
+            return
+        if sys.platform == "darwin" and getattr(sys, "frozen", False):
+            return  # the app bundle's .icns already has every size; iconphoto would replace it
         try:
             self._icons = []
-            for n in (256, 128, 64, 48, 32, 16):
+            for n in (256, 128, 96, 64, 48, 32, 24, 16):
                 p = os.path.join(assets, "icons", f"icon-{n}.png")
                 if os.path.exists(p):
                     self._icons.append(ImageTk.PhotoImage(Image.open(p)))
             self.root.iconphoto(True, *self._icons)
         except Exception:
             pass  # missing icon is fine
+
+    def _win_icons(self, ico):
+        """WM_SETICON with icons sized for this monitor's DPI (big: taskbar and
+        Alt+Tab, small: title bar), each picked from the .ico, never scaled."""
+        try:
+            import ctypes
+            from ctypes import wintypes
+            u = ctypes.windll.user32
+            u.LoadImageW.restype = wintypes.HANDLE
+            u.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+                                     ctypes.c_int, ctypes.c_int, wintypes.UINT]
+            u.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            self.root.update_idletasks()
+            hwnd = int(self.root.wm_frame(), 16)
+            try:
+                dpi_now = u.GetDpiForWindow(wintypes.HWND(hwnd)) or 96
+            except Exception:
+                dpi_now = int(96 * dpi.SCALE)
+
+            def metric(idx, fallback):
+                try:
+                    return u.GetSystemMetricsForDpi(idx, dpi_now) or fallback
+                except Exception:
+                    return round(fallback * dpi_now / 96)
+            big = metric(11, 32)     # SM_CXICON: 32 at 100%, 48 at 150%, 64 at 200%
+            small = metric(49, 16)   # SM_CXSMICON: 16, 24, 32
+            self._hicons = []
+            for which, size in ((1, big), (0, small)):          # ICON_BIG, ICON_SMALL
+                h = u.LoadImageW(None, ico, 1, size, size, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
+                if h:
+                    self._hicons.append(h)
+                    u.SendMessageW(wintypes.HWND(hwnd), 0x80, which, h)  # WM_SETICON
+        except Exception:
+            crashlog.log.debug("window icons", exc_info=True)
 
     # ---------- threading helpers ----------
     def run_bg(self, fn, args=(), done=None, fail=None):
@@ -420,7 +464,7 @@ class App:
         left = self.left_panel = ttk.Frame(r, style="Glass.TFrame", padding=px(10))
         left.grid(row=1, column=0, sticky="nsew", padx=px((14, 6)), pady=px((10, 6)))
         left.columnconfigure(0, weight=1)
-        left.rowconfigure(2, weight=1)
+        left.rowconfigure(3, weight=1)
         top = ttk.Frame(r, style="Glass.TFrame", padding=px((12, 8)))
         top.grid(row=0, column=0, columnspan=2, sticky="ew", padx=px(14), pady=px((14, 0)))
         try:
@@ -434,7 +478,7 @@ class App:
         self.tab = "search"
         self._mix_req = None
         for key, txt in (("search", "Search"), ("daily", "Daily Mix"), ("new", "New Finds"), ("picks", "Senvor's Picks"),
-                         ("saved", "Saved"), ("liked", "Liked")):
+                         ("library", "Library")):
             b = ttk.Button(top, text=txt, style="Tab.TButton",
                            command=lambda k=key: self.show_tab(k))
             b.pack(side="left", padx=px((0, 4)))
@@ -471,12 +515,20 @@ class App:
         self.search_btn.grid(row=0, column=2, padx=px((6, 0)))
         self.res_head = ttk.Label(left, text="Results", style="Head.TLabel")
         self.res_head.grid(row=1, column=0, sticky="w", pady=px((12, 4)))
+        self._build_library_bar(left)
         res_frame, self.res_tree = self._tree(left, ("title", "artist", "dur"))
-        res_frame.grid(row=2, column=0, columnspan=3, sticky="nsew")
-        self.res_tree.bind("<Double-1>", lambda e: self.play_result())
-        self.res_tree.bind("<Return>", lambda e: self.play_result())
+        res_frame.grid(row=3, column=0, columnspan=3, sticky="nsew")
+        self.res_tree.bind("<Double-1>", lambda e: self._activate_result())
+        self.res_tree.bind("<Return>", lambda e: self._activate_result())
+        self.res_tree.bind("<BackSpace>", lambda e: self.lib_back())
+        self.res_tree.bind("<Alt-Left>", lambda e: self.lib_back())
+        self.res_tree.bind("<<TreeviewSelect>>", lambda e: self._res_selected(), add="+")
+        # Right-click (and Ctrl-click / two-finger click on a Mac): the row's menu.
+        for ev in ("<Button-3>", "<Button-2>", "<Control-Button-1>"):
+            self.res_tree.bind(ev, self._res_menu, add="+")
+        self.res_tree.tag_configure("head", foreground=DIM)
         btns = ttk.Frame(left, style="Panel.TFrame")
-        btns.grid(row=3, column=0, columnspan=3, sticky="w", pady=px((8, 0)))
+        btns.grid(row=4, column=0, columnspan=3, sticky="w", pady=px((8, 0)))
         self.res_btns_frame, self.res_btns, self._res_cols = btns, [], None
         for i, (txt, sty, cmd) in enumerate([
                 ("Play", "Accent.TButton", self.play_result),
@@ -568,11 +620,11 @@ class App:
         pl.grid(row=3, column=0, sticky="w", pady=px((6, 0)))
         b1 = ttk.Button(pl, text="Save queue", command=self.save_playlist)
         b1.pack(side="left")
-        b2 = ttk.Button(pl, text="Playlists", command=self.open_playlist)
+        b2 = ttk.Button(pl, text="Library", command=lambda: self.show_library(library.PLAYLISTS))
         b2.pack(side="left", padx=px(6))
         b3 = ttk.Button(pl, text="Import Spotify", command=self.import_spotify)
         b3.pack(side="left")
-        self.pl_btns = {b1: ("Save queue", "Save"), b2: ("Playlists", "Playlists"),
+        self.pl_btns = {b1: ("Save queue", "Save"), b2: ("Library", "Library"),
                         b3: ("Import Spotify", "Spotify")}
 
         # Bottom: player bar
@@ -826,6 +878,7 @@ class App:
 
     def _show_results(self, tracks):
         self.view = "tracks"
+        self._headings(False)
         self.results = tracks
         self.res_tree.delete(*self.res_tree.get_children())
         for i, t in enumerate(tracks):
@@ -842,16 +895,21 @@ class App:
         self.tab = key
         for k, b in self.tabs.items():
             b.config(style="TabOn.TButton" if k == key else "Tab.TButton")
-        self.dl_btn.config(text="Delete" if key == "saved" else "Download")
+        self.dl_btn.config(text="Download", state="normal", width=10)
+        if key == "library":
+            self.lib_bar.grid()
+        else:
+            self.lib_bar.grid_remove()
+            self.lib_open = None
+            self.dl_btn.grid()
+            self._headings(False)
 
     def show_tab(self, key):
         if key == "search":
             self._tab_on("search")
             self.search_entry.focus_set()
-        elif key == "saved":
-            self.show_saved()
-        elif key == "liked":
-            self.show_liked()
+        elif key == "library":
+            self.show_library()
         elif key == "picks":
             self.show_picks()
         else:
@@ -901,6 +959,8 @@ class App:
         self.run_bg(fn, done=done)
 
     def play_all(self):
+        if self.view == "library":
+            return self._play_row(self._selected_row())
         if self.view == "playlists":
             def go(info):
                 if info["tracks"]:
@@ -914,27 +974,30 @@ class App:
 
     def _selected_result(self):
         sel = self.res_tree.selection()
+        if sel and self.view == "library":
+            row = self._selected_row()
+            return row.get("track") if row and row["kind"] == "song" else None
         if not sel or self.view != "tracks":
             return None
         return self.results[int(sel[0])]
 
     # ---------- downloads ----------
     def show_saved(self):
-        self._tab_on("saved")
-        self.res_head.config(text="Saved \u00b7 offline")
-        tracks = [v["track"] for v in self.saved.values()]
-        self._show_results(tracks)
-        self.status(f"{len(tracks)} saved songs in {storage.music_dir()}" if tracks
-                    else "Nothing saved yet. Pick a song and press Download")
+        self.show_library(library.DOWNLOADED)
 
     def download_selected(self):
         if self.view == "playlists":
             return self.status("Open the playlist first, then download songs from it")
+        if self.view == "library":
+            row = self._selected_row()
+            if row and row["kind"] == "pl":
+                return self._toggle_playlist_download(row["title"])
+            if row and row["kind"] == "song":
+                return self.delete_saved(row["track"])
+            return
         t = self._selected_result()
         if not t:
             return
-        if self.tab == "saved":
-            return self.delete_saved(t)
         tid = t["id"]
         if tid in self.saved:
             if self.saved[tid].get("auto"):  # smart offline got it: now it's yours to keep
@@ -956,10 +1019,12 @@ class App:
 
         def done(path):
             self.downloading.discard(tid)
-            self.saved[tid] = {"track": dict(t), "file": path}
+            self.saved[tid] = {"track": dict(t), "file": path, "added": time.time()}
             storage.save_saved(self.saved)
             self.status(f"Saved: {t['title']}")
-            if self.tab in ("search", "daily", "new"):
+            if self.tab == "library":
+                self._lib_render(keep_selection=True)
+            elif self.tab in ("search", "daily", "new", "picks") and self.view == "tracks":
                 self._show_results(self.results)  # show the tick
 
         def fail(e):
@@ -979,7 +1044,8 @@ class App:
             except OSError:
                 pass
             storage.save_saved(self.saved)
-        self.show_saved()
+        if self.tab == "library":
+            self._lib_render()
         self.status(f"Deleted: {t['title']}")
 
     # ---------- queue ----------
@@ -1022,6 +1088,11 @@ class App:
         self._q_from = to
 
     def add_selected(self):
+        if self.view == "library" and (self._selected_row() or {}).get("kind") not in (None, "song", "head"):
+            tracks = self._selected_row()["tracks"]
+            self.queue.extend(tracks)
+            self._refresh_queue()
+            return self.status(f"Queued {library.songs(len(tracks))}")
         if self.view == "playlists":
             def go(info):
                 self.queue.extend(info["tracks"])
@@ -1035,6 +1106,10 @@ class App:
             self.status(f"Queued: {t['title']}")
 
     def play_result(self):
+        if self.tab == "library" and self.lib_open and self.view == "tracks":
+            return self._activate_result()   # play from this song, within the collection
+        if self.view == "library" and (self._selected_row() or {}).get("kind") not in (None, "song"):
+            return self._play_row(self._selected_row())
         if self.view == "playlists":
             return self.open_online_playlist()
         t = self._selected_result()
@@ -1371,11 +1446,12 @@ class App:
         if not up and was:
             self._show_banner("You're offline \u2014 showing your saved songs", off=True)
             if self.tab in self.HOME_TABS and not self._busy_elsewhere():
-                self.show_saved()
+                self.show_library(library.DOWNLOADED)
         elif up and not was:
             self._show_banner("Back online", off=False)
             self.root.after(2500, lambda: self.online and self._hide_banner())
             self.status("Back online")
+            self.root.after(3000, self._resume_playlist_downloads)
 
     def _show_banner(self, text, off):
         """A strip that eases down from the top of the window."""
@@ -1500,6 +1576,7 @@ class App:
         keys = (("Space", "play / pause"), ("Ctrl + \u2192 / \u2190", "next / previous"),
                 ("Ctrl + \u2191 / \u2193", "volume"), ("Ctrl + S", "shuffle"),
                 ("Ctrl + R", "repeat"), ("Ctrl + F", "search"),
+                ("Backspace", "back, in Library"), ("Right-click", "more options on a row"),
                 ("Media keys", "play / pause, next, previous"))
         grid = tk.Frame(body, bg=self._panel)
         grid.pack(anchor="w")
@@ -1941,8 +2018,8 @@ class App:
         on = self.taste.toggle_like(t)
         self._show_heart()
         self.status(("Added to Liked Songs: " if on else "Removed from Liked Songs: ") + t["title"])
-        if self.tab == "liked":
-            self.show_liked()
+        if self.tab == "library":
+            self._lib_render(keep_selection=True)
         elif self.view == "tracks" and self.results:
             sel = self.res_tree.selection()
             self._show_results(self.results)
@@ -1955,12 +2032,8 @@ class App:
             self.toggle_like(t)
 
     def show_liked(self):
-        self._tab_on("liked")
-        self.res_head.config(text="Liked Songs")
-        tracks = self.taste.liked()
-        self._show_results(tracks)
-        self.status(f"{len(tracks)} liked songs" if tracks
-                    else "No liked songs yet. Press \u2661 next to a playing song")
+        self.show_library()
+        self.lib_open_key("liked")
 
     # ---------- Discord ----------
     def _presence(self):
@@ -2006,8 +2079,7 @@ class App:
             while name in self.playlists:
                 name = f"{base} ({n})"
                 n += 1
-            self.playlists[name] = found
-            storage.save_playlists(self.playlists)
+            self._save_playlist(name, found)
             self.status(f"Imported \u201c{name}\u201d: {len(found)} of {total} songs"
                         + (f", {len(missed)} not found on YouTube Music" if missed else ""))
         self.run_bg(work, done=done)
@@ -2147,70 +2219,538 @@ class App:
         self.run_bg(fetch, done=show, fail=lambda e: None)
 
     # ---------- playlists ----------
+    def _save_playlist(self, name, tracks):
+        """Save (or replace) a playlist. It moves to the end, so "Recent" shows it first."""
+        name = name.strip()
+        self.playlists.pop(name, None)
+        self.playlists[name] = list(tracks)
+        storage.save_playlists(self.playlists)
+        if self.tab == "library":
+            self._lib_render(keep_selection=True)
+        if name in self._offline_names():
+            self.root.after(500, lambda: self.download_playlist(name, quiet=True))
+        return name
+
+    def _keep_online(self, info, download=False):
+        name = info["title"].strip() or "Playlist"
+        if name in self.playlists and self.playlists[name] != info["tracks"]:
+            base, n = name, 2
+            while f"{base} ({n})" in self.playlists:
+                n += 1
+            name = f"{base} ({n})"
+        self._save_playlist(name, info["tracks"])
+        self.status(f"Saved \u201c{name}\u201d to your Library ({library.songs(len(info['tracks']))})")
+        if download:
+            self.download_playlist(name)
+
     def add_to_playlist(self):
         if self.view == "playlists":
-            def keep(info):
-                name = info["title"].strip() or "Playlist"
-                self.playlists[name] = list(info["tracks"])
-                storage.save_playlists(self.playlists)
-                self.status(f"Saved \u201c{name}\u201d to your playlists ({len(info['tracks'])} songs)")
-            return self._with_playlist(keep)
+            return self._with_playlist(self._keep_online)
         t = self._selected_result()
         if not t:
             return
         name = simpledialog.askstring("Add to playlist", "Playlist name:", parent=self.root)
-        if name:
-            self.playlists.setdefault(name.strip(), []).append(t)
+        if name and name.strip():
+            name = name.strip()
+            tracks = list(self.playlists.get(name, []))
+            if any(x["id"] == t["id"] for x in tracks):
+                return self.status(f"Already in {name}")
+            # Adding a song keeps the playlist's place: only the songs change.
+            self.playlists[name] = tracks + [t]
             storage.save_playlists(self.playlists)
+            if name in self._offline_names():
+                self.download_playlist(name, quiet=True)
+            if self.tab == "library":
+                self._lib_render(keep_selection=True)
             self.status(f"Added to {name}")
 
     def save_playlist(self):
         if not self.queue:
             return
         name = simpledialog.askstring("Save playlist", "Playlist name:", parent=self.root)
-        if name:
-            self.playlists[name.strip()] = list(self.queue)
-            storage.save_playlists(self.playlists)
+        if name and name.strip():
+            name = self._save_playlist(name, self.queue)
             self.status(f"Saved playlist {name}")
 
-    def open_playlist(self):
-        if not self.playlists:
-            messagebox.showinfo("Playlists", "No playlists yet.", parent=self.root)
+    def delete_playlist(self, name):
+        if not messagebox.askyesno("Delete playlist", f"Delete \u201c{name}\u201d?\n\n"
+                                   "Downloaded songs stay until you remove them.", parent=self.root):
             return
-        win = tk.Toplevel(self.root, bg=PANEL)
-        win.title("Playlists")
-        win.geometry(f"{px(280)}x{px(320)}")
-        lb = tk.Listbox(win, bg=PANEL, fg=FG, selectbackground="#383838",
-                        selectforeground=ACCENT, borderwidth=0, highlightthickness=0,
-                        font=(fonts.UI, 10))
-        for n in self.playlists:
-            lb.insert("end", f"{n}  ({len(self.playlists[n])})")
-        lb.pack(fill="both", expand=True, padx=px(8), pady=px(8))
-        names = list(self.playlists)
+        self.playlists.pop(name, None)
+        storage.save_playlists(self.playlists)
+        self._mark_offline(name, False)
+        if self.lib_open == "pl:" + name:
+            self.lib_open = None
+        if self.tab == "library":
+            self._lib_render()
+        self.status(f"Deleted playlist {name}")
 
-        def load(play):
-            sel = lb.curselection()
+    def remove_from_playlist(self, name, t):
+        if name not in self.playlists:
+            return
+        self.playlists[name] = [x for x in self.playlists[name] if x["id"] != t["id"]]
+        storage.save_playlists(self.playlists)
+        self._lib_render(keep_selection=True)
+        self.status(f"Removed from {name}: {t['title']}")
+
+    # ---------- downloaded playlists ----------
+    def _offline_names(self):
+        return [n for n in self.settings.get("offline_playlists", []) if n in self.playlists]
+
+    def _mark_offline(self, name, on):
+        names = [n for n in self.settings.get("offline_playlists", []) if n != name]
+        if on:
+            names.append(name)
+        self.settings["offline_playlists"] = names
+        storage.save_settings(self.settings)
+
+    def download_playlist(self, name, quiet=False):
+        """Keep every song of a playlist on this PC, one after another, skipping saved ones."""
+        tracks = self.playlists.get(name)
+        if tracks is None:
+            return
+        self._mark_offline(name, True)
+        if name in self.pl_jobs:
+            return
+        todo, seen, kept = [], set(), False
+        for t in tracks:
+            hit = self.saved.get(t["id"])
+            if hit and hit.get("auto"):      # Smart offline got it: now it's kept for good
+                hit["auto"] = False
+                kept = True
+            if t["id"] in seen or t["id"] in self.saved or t["id"] in self.downloading:
+                continue
+            seen.add(t["id"])
+            todo.append(t)
+        if kept:
+            storage.save_saved(self.saved)
+        if not todo:
+            if not quiet:
+                self.status(f"\u201c{name}\u201d is downloaded")
+            return self._lib_render(keep_selection=True)
+        if not self.online:
+            return self.status(f"You're offline. \u201c{name}\u201d downloads when you're back online")
+        self.pl_jobs[name] = True
+        for t in todo:
+            self.downloading.add(t["id"])
+        self.status(f"Downloading {library.songs(len(todo))} from \u201c{name}\u201d\u2026")
+        self._lib_render(keep_selection=True)
+        folder = storage.music_dir()
+
+        def work():
+            failed = 0
+            for t in todo:
+                try:
+                    path = self.ytm.download(t["id"], folder)
+                    self.events.put((self._pl_song_saved, (name, t, path)))
+                except Exception:
+                    failed += 1
+                    self.events.put((self.downloading.discard, (t["id"],)))
+            return failed
+
+        def done(failed):
+            self.pl_jobs.pop(name, None)
+            for t in todo:
+                self.downloading.discard(t["id"])
+            self.status(f"\u201c{name}\u201d is downloaded" if not failed else
+                        f"Couldn't download {library.songs(failed)} from \u201c{name}\u201d")
+            self._lib_render(keep_selection=True)
+
+        def fail(e):
+            self.pl_jobs.pop(name, None)
+            self._error(e)
+        self.run_bg(work, done=done, fail=fail)
+
+    def _pl_song_saved(self, name, t, path):
+        self.downloading.discard(t["id"])
+        if t["id"] not in self.saved:
+            self.saved[t["id"]] = {"track": dict(t), "file": path, "added": time.time()}
+            storage.save_saved(self.saved)
+        tracks = self.playlists.get(name, [])
+        label, have, total = library.download_state(tracks, self.saved, True, True)
+        self.status(f"Downloading \u201c{name}\u201d  {have}/{total}")
+        if self.tab == "library":
+            self._lib_render(keep_selection=True)
+
+    def remove_playlist_download(self, name, ask=True):
+        if ask and not messagebox.askyesno(
+                "Remove download", f"Remove the download of \u201c{name}\u201d?\n\n"
+                "It stays in your Library, but its songs won't play without internet.",
+                parent=self.root):
+            return
+        self._mark_offline(name, False)
+        keep = {t["id"] for n in self._offline_names() for t in self.playlists.get(n, [])}
+        playing = self.current["id"] if self.current else None
+        for t in self.playlists.get(name, []):
+            if t["id"] in keep or t["id"] == playing:
+                continue
+            hit = self.saved.pop(t["id"], None)
+            if hit:
+                try:
+                    os.remove(hit["file"])
+                except OSError:
+                    pass
+        storage.save_saved(self.saved)
+        self._lib_render(keep_selection=True)
+        self.status(f"Removed the download of {name}")
+
+    def _toggle_playlist_download(self, name):
+        label, have, total = library.download_state(
+            self.playlists.get(name, []), self.saved, name in self._offline_names(), name in self.pl_jobs)
+        if name in self.pl_jobs:
+            return self.status(f"Downloading \u201c{name}\u201d  {have}/{total}")
+        if label == "Downloaded":
+            return self.remove_playlist_download(name)
+        self.download_playlist(name)
+
+    def _resume_playlist_downloads(self):
+        """Finish playlists that gained songs or were cut off (app closed, offline)."""
+        if not self.online:
+            return
+        for name in self._offline_names():
+            if any(t["id"] not in self.saved for t in self.playlists.get(name, [])):
+                self.download_playlist(name, quiet=True)
+
+    # ---------- library ----------
+    def _build_library_bar(self, left):
+        """One row: filter chips + one Sort button, or Back + the open collection's actions."""
+        self.lib_filter = ""
+        self.lib_open = None
+        self.lib_rows = []
+        self.pl_jobs = {}
+        bar = self.lib_bar = ttk.Frame(left, style="Panel.TFrame")
+        bar.grid(row=2, column=0, columnspan=3, sticky="ew", pady=px((0, 6)))
+        self.lib_chips = ttk.Frame(bar, style="Panel.TFrame")
+        self.lib_chip_btns = {}
+        for key, txt in library.FILTERS:
+            b = ttk.Button(self.lib_chips, text=txt, style="Tab.TButton",
+                           command=lambda k=key: self.show_library(
+                               "" if self.lib_filter == k else k))
+            b.pack(side="left", padx=px((0, 6)))
+            self.lib_chip_btns[key] = b
+        self.lib_sort_btn = ttk.Button(bar, text="", style="Small.TButton", command=self._sort_menu)
+        self.lib_back_btn = ttk.Button(bar, text="\u2039 Library", style="Tab.TButton",
+                                       command=self.lib_back)
+        self.lib_dl_btn = ttk.Button(bar, text="Download", style="Small.TButton",
+                                     command=lambda: self.lib_open and self.lib_open.startswith("pl:")
+                                     and self._toggle_playlist_download(self.lib_open[3:]))
+        self.lib_more_btn = ttk.Button(bar, text="\u22ef", style="Small.TButton", width=3,
+                                       command=self._open_menu)
+        self.lib_sub = ttk.Label(bar, text="", style="Dim.TLabel")
+        bar.grid_remove()
+
+    def _headings(self, lib):
+        names = ({"title": "Title", "artist": "Type", "dur": ""} if lib
+                 else {"title": "Title", "artist": "Artist", "dur": "Time"})
+        for c, n in names.items():
+            try:
+                self.res_tree.heading(c, text=n)
+            except tk.TclError:
+                pass
+
+    def show_library(self, filt=None):
+        if self.tab != "library":
+            self._tab_on("library")
+        if filt is not None:
+            self.lib_filter = filt
+        self.lib_open = None
+        self._lib_render()
+        if self.lib_rows:
+            self.res_tree.focus_set()
+
+    def lib_open_key(self, key):
+        self.lib_open = key
+        self._lib_render()
+
+    def lib_back(self):
+        if self.tab != "library":
+            return
+        if self.lib_open:
+            self.lib_open = None
+        elif self.lib_filter:
+            self.lib_filter = ""
+        else:
+            return
+        self._lib_render()
+
+    def _sort_az(self):
+        return self.settings.get("lib_sort") == "az"
+
+    def _sort_menu(self):
+        m = tk.Menu(self.root, tearoff=0, bg=CARD, fg=FG, activebackground="#3a3a3a",
+                    activeforeground=FG, bd=0)
+        var = tk.StringVar(value="az" if self._sort_az() else "recent")
+        m.add_command(label="Sort by", state="disabled")
+
+        def pick(v):
+            self.settings["lib_sort"] = v
+            storage.save_settings(self.settings)
+            self._lib_render()
+        m.add_radiobutton(label="Recent", variable=var, value="recent", command=lambda: pick("recent"))
+        m.add_radiobutton(label="A\u2013Z", variable=var, value="az", command=lambda: pick("az"))
+        self._popup(m, self.lib_sort_btn)
+
+    def _popup(self, menu, widget=None, event=None):
+        try:
+            if event is not None:
+                menu.tk_popup(event.x_root, event.y_root)
+            else:
+                menu.tk_popup(widget.winfo_rootx(), widget.winfo_rooty() + widget.winfo_height())
+        finally:
+            menu.grab_release()
+
+    def _lib_render(self, keep_selection=False):
+        if self.tab != "library":
+            return
+        sel = self.res_tree.selection() if keep_selection else ()
+        for w in (self.lib_chips, self.lib_sort_btn, self.lib_back_btn, self.lib_dl_btn, self.lib_more_btn,
+                  self.lib_sub):
+            w.pack_forget()
+        # Inside a playlist the bar's "Download playlist" replaces the per-song button
+        # (single songs still download from their right-click menu).
+        if self.lib_open and self.lib_open.startswith("pl:"):
+            self.dl_btn.grid_remove()
+        else:
+            self.dl_btn.grid()
+        liked = self.taste.liked()
+        az = self._sort_az()
+        if self.lib_open:
+            got = library.collection(self.lib_open, self.playlists, liked, self.saved)
+            if got is None:
+                self.lib_open = None
+                return self._lib_render()
+            title, kind, tracks = got
+            self.lib_back_btn.pack(side="left")
+            self.lib_more_btn.pack(side="right")
+            sub = f"{kind} \u00b7 {library.songs(len(tracks))}"
+            if self.lib_open.startswith("pl:"):
+                name = self.lib_open[3:]
+                label, have, total = library.download_state(
+                    tracks, self.saved, name in self._offline_names(), name in self.pl_jobs)
+                word = {"Download": "Download playlist"}.get(label, label)
+                self.lib_dl_btn.config(text=("\u2713 " if label == "Downloaded" else "\u2913 ") + word,
+                                       style="SmallOn.TButton" if label == "Downloaded" else "Small.TButton")
+                self.lib_dl_btn.pack(side="right", padx=px((0, 6)))
+                if name in self._offline_names() and have < total:
+                    sub += f" \u00b7 {have} downloaded"
+            self.res_head.config(text=title if len(title) <= 34 else title[:33] + "\u2026")
+            self.lib_sub.config(text=sub)
+            self.lib_sub.pack(side="left", padx=px((10, 0)))
+            self._show_results(tracks)
+            if not self.online and tracks:
+                n = sum(1 for t in tracks if t["id"] in self.saved)
+                self.status(f"Offline: {n} of {library.songs(len(tracks))} here are downloaded")
+            elif not tracks:
+                self.status({"liked": "No liked songs yet. Press \u2661 next to a playing song"}.get(
+                    self.lib_open, "No songs here yet. Add some with + Playlist"))
+            else:
+                self.status(f"{library.songs(len(tracks))}. Double-click one to play it")
+        else:
+            self.lib_chips.pack(side="left")
+            for k, b in self.lib_chip_btns.items():
+                b.config(style="TabOn.TButton" if k == self.lib_filter else "Tab.TButton")
+            self.lib_sort_btn.config(text=("A\u2013Z" if az else "Recent") + " \u25be")
+            self.lib_sort_btn.pack(side="right")
+            self.lib_rows = library.rows(self.lib_filter, self.playlists, liked, self.saved,
+                                         self._offline_names(), self.pl_jobs, az)
+            self.view = "library"
+            self.results = []
+            self._headings(True)
+            self.res_tree.delete(*self.res_tree.get_children())
+            for i, r in enumerate(self.lib_rows):
+                if r["kind"] == "head":
+                    self.res_tree.insert("", "end", iid=str(i), tags=("head",), values=(r["title"], "", ""))
+                    continue
+                title = (r["glyph"] + "  " if r["glyph"] else "") + r["title"]
+                if r["kind"] == "song":
+                    mark = "\u2665 " if self.taste.is_liked(r["track"]["id"]) else ""
+                    title = mark + r["title"]
+                self.res_tree.insert("", "end", iid=str(i), tags=("odd",) if i % 2 else (),
+                                     values=(title, r["sub"], r.get("dur", "")))
+            head = {"": "Your Library", library.PLAYLISTS: "Playlists",
+                    library.ARTISTS: "Artists", library.DOWNLOADED: "Downloaded"}[self.lib_filter]
+            self.res_head.config(text=head)
+            empty = {library.ARTISTS: "No artists yet. Like, download or save songs and their artists gather here",
+                     library.DOWNLOADED: ("You're offline and nothing is downloaded yet" if not self.online else
+                                          "Nothing downloaded yet. Download a song, or a whole playlist from its page")}
+            real = [r for r in self.lib_rows if r["kind"] != "head"]
+            if not real:
+                self.status(empty.get(self.lib_filter, ""))
+            elif self.lib_filter in ("", library.PLAYLISTS) and not self.playlists:
+                self.status("No playlists yet. Save your queue, import from Spotify, or + Playlist on a song")
+            else:
+                self.status("Double-click to open \u00b7 Play to start it \u00b7 right-click for more")
+        if sel:
+            try:
+                self.res_tree.selection_set(sel)
+            except tk.TclError:
+                pass
+        elif self.res_tree.get_children():
+            first = next((c for c in self.res_tree.get_children()
+                          if "head" not in self.res_tree.item(c, "tags")), None)
+            if first:
+                self.res_tree.selection_set(first)
+        self._res_selected()
+
+    def _selected_row(self):
+        sel = self.res_tree.selection()
+        if not sel or self.view != "library":
+            return None
+        i = int(sel[0])
+        return self.lib_rows[i] if i < len(self.lib_rows) else None
+
+    def _res_selected(self):
+        """Keep the Download button's word right for what's selected."""
+        if self.tab != "library":
+            return
+        row = self._selected_row()
+        if self.view == "library":
+            if row and row["kind"] == "pl":
+                label, _, _ = library.download_state(row["tracks"], self.saved,
+                                                     row["title"] in self._offline_names(),
+                                                     row["title"] in self.pl_jobs)
+                self.dl_btn.config(text="Remove download" if label == "Downloaded" else "Download",
+                                   state="normal", width=0)
+            elif row and row["kind"] == "song":
+                self.dl_btn.config(text="Delete", state="normal", width=10)
+            else:
+                self.dl_btn.config(text="Download", state="disabled", width=10)
+        else:
+            self.dl_btn.config(text="Download", state="normal", width=10)
+
+    def _activate_result(self):
+        """Double-click / Enter: open a collection, play a song."""
+        row = self._selected_row()
+        if row is not None:
+            if row["kind"] == "head":
+                return
+            if row["kind"] == "saved":
+                return self.show_library(library.DOWNLOADED)
+            if row["kind"] in ("liked", "pl", "ar"):
+                return self.lib_open_key(row["key"])
+            return self._play_row(row)
+        if self.tab == "library" and self.lib_open and self.view == "tracks":
+            # Inside a collection: play from this song (offline, only downloaded ones).
+            sel = self.res_tree.selection()
             if not sel:
                 return
-            self.queue = list(self.playlists[names[sel[0]]])
-            self.index = -1
-            self._refresh_queue()
-            win.destroy()
-            if play:
-                self.play_index(0)
+            t = self.results[int(sel[0])]
+            tracks = library.offline_playable(self.results, self.saved, self.online)
+            if t not in tracks:
+                return self.status("You're offline and this song isn't downloaded")
+            self.queue = list(tracks)
+            return self.play_index(tracks.index(t))
+        self.play_result()
 
-        def delete():
-            sel = lb.curselection()
-            if sel:
-                del self.playlists[names[sel[0]]]
-                storage.save_playlists(self.playlists)
-                win.destroy()
-        row = ttk.Frame(win, style="Panel.TFrame")
-        row.pack(pady=px((0, 8)))
-        ttk.Button(row, text="Play", command=lambda: load(True)).pack(side="left")
-        ttk.Button(row, text="Load", command=lambda: load(False)).pack(side="left", padx=px(4))
-        ttk.Button(row, text="Delete", command=delete).pack(side="left")
-        lb.bind("<Double-1>", lambda e: load(True))
+    def _play_row(self, row, shuffle=False):
+        if not row or row["kind"] == "head":
+            return
+        tracks = library.offline_playable(row["tracks"], self.saved, self.online)
+        if row["kind"] == "song":
+            start = tracks.index(row["track"]) if row["track"] in tracks else 0
+        else:
+            start = 0
+        if not tracks:
+            return self.status("You're offline and none of these are downloaded"
+                               if not self.online else "Nothing to play here yet")
+        self.queue = list(tracks)
+        if shuffle:
+            random.shuffle(self.queue)
+            start = 0
+        self.play_index(start)
+
+    def _row_actions(self, row):
+        """The right-click menu of a Library row: [(label, fn)], None = separator."""
+        if not row or row["kind"] == "head":
+            return []
+        acts = []
+        if row["kind"] in ("liked", "saved", "pl", "ar"):
+            acts += [("Open", lambda: self._activate_result()),
+                     ("Play", lambda: self._play_row(row)),
+                     ("Shuffle", lambda: self._play_row(row, shuffle=True)),
+                     ("Add to queue", self.add_selected)]
+        if row["kind"] == "pl":
+            name = row["title"]
+            label, _, _ = library.download_state(row["tracks"], self.saved,
+                                                 name in self._offline_names(), name in self.pl_jobs)
+            acts.append(None)
+            if name in self._offline_names():
+                acts.append(("Remove download", lambda: self.remove_playlist_download(name)))
+                if label != "Downloaded" and name not in self.pl_jobs:
+                    acts.append(("Download the rest", lambda: self.download_playlist(name)))
+            else:
+                acts.append(("Download", lambda: self.download_playlist(name)))
+            acts.append(("Delete playlist", lambda: self.delete_playlist(name)))
+        if row["kind"] == "song":
+            t = row["track"]
+            acts += [("Play", lambda: self._play_row(row)), ("Add to queue", self.add_selected),
+                     ("+ Playlist", self.add_to_playlist),
+                     ("Unlike" if self.taste.is_liked(t["id"]) else "Like", lambda: self.toggle_like(t)),
+                     None, ("Delete download", lambda: self.delete_saved(t))]
+        return acts
+
+    def _res_menu(self, e):
+        iid = self.res_tree.identify_row(e.y)
+        if not iid:
+            return
+        self.res_tree.selection_set(iid)
+        acts = []
+        if self.view == "library":
+            acts = self._row_actions(self._selected_row())
+        elif self.view == "playlists":
+            acts = [("Open", self.open_online_playlist), ("Play all", self.play_all),
+                    ("Save to Library", self.add_to_playlist),
+                    ("Save and download", lambda: self._with_playlist(
+                        lambda info: self._keep_online(info, download=True)))]
+        elif self.view == "tracks":
+            t = self.results[int(iid)]
+            acts = [("Play", self.play_result), ("Add to queue", self.add_selected),
+                    ("+ Playlist", self.add_to_playlist),
+                    ("Unlike" if self.taste.is_liked(t["id"]) else "Like", lambda: self.toggle_like(t)),
+                    ("Delete download" if t["id"] in self.saved else "Download",
+                     (lambda: self.delete_saved(t)) if t["id"] in self.saved else self.download_selected)]
+            if self.tab == "library" and self.lib_open and self.lib_open.startswith("pl:"):
+                name = self.lib_open[3:]
+                acts += [None, ("Remove from playlist", lambda: self.remove_from_playlist(name, t))]
+        if not acts:
+            return "break"
+        m = tk.Menu(self.root, tearoff=0, bg=CARD, fg=FG, activebackground="#3a3a3a",
+                    activeforeground=FG, bd=0)
+        for a in acts:
+            if a is None:
+                m.add_separator()
+            else:
+                m.add_command(label=a[0], command=a[1])
+        self._popup(m, event=e)
+        return "break"
+
+    def _open_menu(self):
+        """The ⋯ button of an open collection."""
+        key = self.lib_open or ""
+        got = library.collection(key, self.playlists, self.taste.liked(), self.saved)
+        if not got:
+            return
+        title, kind, tracks = got
+        row = {"kind": key.split(":")[0] if ":" in key else key, "key": key, "title": title,
+               "tracks": tracks}
+        acts = [("Play", lambda: self._play_row(row)), ("Shuffle", lambda: self._play_row(row, shuffle=True))]
+        if tracks:
+            acts.append(("Add to queue", lambda: (self.queue.extend(tracks), self._refresh_queue(),
+                                                 self.status(f"Queued {library.songs(len(tracks))}"))))
+        if key.startswith("pl:"):
+            name = key[3:]
+            acts.append(None)
+            if name in self._offline_names():
+                acts.append(("Remove download", lambda: self.remove_playlist_download(name)))
+            acts.append(("Delete playlist", lambda: self.delete_playlist(name)))
+        m = tk.Menu(self.root, tearoff=0, bg=CARD, fg=FG, activebackground="#3a3a3a",
+                    activeforeground=FG, bd=0)
+        for a in acts:
+            if a is None:
+                m.add_separator()
+            else:
+                m.add_command(label=a[0], command=a[1])
+        self._popup(m, self.lib_more_btn)
 
     # ---------- settings ----------
     def show_settings(self):
@@ -2367,12 +2907,69 @@ class App:
             self.status("Smart offline: getting your mixes ready\u2026")
             self._auto_offline_once()
 
+    # ---------- window placement ----------
+    def _place_window(self, frame=None):
+        """Open fully inside the work area of a monitor that exists (not under the
+        taskbar, title bar never above the top), centred unless a saved spot is valid."""
+        got = winplace.parse(self.settings.get("geometry")) or (px(980), px(600), None, None)
+        w, h, x, y = got
+        if w < 200 or h < 150:     # a minimised window's size was saved once: start fresh
+            w, h, x, y = px(980), px(600), None, None
+        works, primary = winplace.monitors(self.root)
+        frame = frame or (px(8), px(31))
+        w, h, x, y = winplace.place(w, h, x, y, works, primary, frame=frame,
+                                    min_size=(px(760), px(480)))
+        self.root.geometry(winplace.geometry(w, h, x, y))
+        if frame == (px(8), px(31)):
+            # Once it's on screen, measure the real border and title bar and fix up.
+            self.root.after(200, self._check_placement)
+
+    def _check_placement(self):
+        try:
+            self.root.update_idletasks()
+            if self.root.state() != "normal":
+                return
+            border = max(0, self.root.winfo_rootx() - self.root.winfo_x())
+            title = max(0, self.root.winfo_rooty() - self.root.winfo_y())
+            w, h = self.root.winfo_width(), self.root.winfo_height()
+            x, y = self.root.winfo_x(), self.root.winfo_y()
+            works, primary = winplace.monitors(self.root)
+            nw, nh, nx, ny = winplace.place(w, h, x, y, works, primary,
+                                            frame=(border, max(title, 1)),
+                                            min_size=(px(760), px(480)))
+            if (nw, nh, nx, ny) != (w, h, x, y):
+                self.root.geometry(winplace.geometry(nw, nh, nx, ny))
+        except tk.TclError:
+            pass
+        finally:
+            if self.settings.get("zoomed"):
+                try:
+                    if os.name == "nt":
+                        self.root.state("zoomed")
+                    else:
+                        self.root.attributes("-zoomed", True)
+                except tk.TclError:
+                    pass
+
+    def _is_zoomed(self):
+        try:
+            if self.root.state() == "zoomed":
+                return True
+            return os.name != "nt" and bool(self.root.attributes("-zoomed"))
+        except tk.TclError:
+            return False
+
     # ---------- lifecycle ----------
     def quit(self):
         if getattr(self, "net", None):
             self.net.stop()
+        zoomed = self._is_zoomed()
+        if not zoomed and self.root.state() == "normal":
+            # Only a normal window's spot is worth keeping: a maximised one reports
+            # -8,-8 (off the top) and a minimised one a tiny size.
+            self.settings["geometry"] = self.root.geometry()
         self.settings.update(volume=int(self.vol_var.get()), glass=self.glass_on,
-                             geometry=self.root.geometry(), scale=dpi.SCALE,
+                             zoomed=zoomed, scale=dpi.SCALE,
                              shuffle=self.shuffle, repeat=self.repeat,
                              queue=self.queue[-200:])
         try:

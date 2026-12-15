@@ -254,6 +254,7 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
                 _netBanner.value = NetBanner.BackOnline
                 // Quietly refresh Home so it's ready; the user stays where they are.
                 loadHome(force = true)
+                resumePlaylistDownloads()
                 bannerJob?.cancel()
                 bannerJob = viewModelScope.launch {
                     delay(2_500)
@@ -269,6 +270,7 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
         loadHome()
         viewModelScope.launch { Likes.load() }
         viewModelScope.launch { _update.value = Updater.check() }
+        viewModelScope.launch { delay(4_000); resumePlaylistDownloads() }
         viewModelScope.launch {
             Downloads.errors.collect { it?.let { msg -> _toasts.tryEmit(msg); Downloads.clearError() } }
         }
@@ -508,9 +510,9 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closePlaylist() { playlistJob?.cancel(); _search.update { it.copy(open = null) } }
 
-    /** Keep an online playlist in Library, under its own name. */
-    fun keepPlaylist(name: String, tracks: List<Track>) {
-        if (tracks.isEmpty()) return
+    /** Keep an online playlist in Library, under its own name. Returns the name used. */
+    fun keepPlaylist(name: String, tracks: List<Track>, quiet: Boolean = false): String? {
+        if (tracks.isEmpty()) return null
         var n = name.trim().ifBlank { "Playlist" }
         val existing = Store.playlists.value
         if (n in existing && existing[n] != tracks) {
@@ -519,7 +521,14 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
             n = "$n ($i)"
         }
         Store.savePlaylist(n, tracks)
-        _toasts.tryEmit("Saved \"$n\" to your playlists")
+        if (!quiet) _toasts.tryEmit("Saved \"$n\" to your playlists")
+        return n
+    }
+
+    /** An online playlist from Search: keep it in Library and download it. */
+    fun keepAndDownload(name: String, tracks: List<Track>) {
+        val n = keepPlaylist(name, tracks, quiet = true) ?: return
+        downloadPlaylist(n)
     }
 
     // ---------- playback ----------
@@ -649,6 +658,61 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deletePlaylist(name: String) = Store.deletePlaylist(name)
+
+    // ---------- downloaded playlists ----------
+    val offlinePlaylists = Store.offlinePlaylists
+    val playlistJobs = Downloads.playlistJobs
+
+    /** Keep every song of a playlist on the phone, now and as songs are added. */
+    fun downloadPlaylist(name: String) {
+        val tracks = Store.playlists.value[name] ?: return
+        Store.markOffline(name, true)
+        val left = tracks.distinctBy { it.id }.count { it.id !in Downloads.saved.value }
+        if (left == 0) { _toasts.tryEmit("\"$name\" is downloaded"); return }
+        if (!_online.value) { _toasts.tryEmit("You're offline. \"$name\" downloads when you're back online"); return }
+        Downloads.downloadAll(name, tracks)
+        _toasts.tryEmit("Downloading $left song${if (left == 1) "" else "s"} from \"$name\"")
+    }
+
+    /** Stop keeping a playlist downloaded. Its songs are removed from the phone unless
+     *  another downloaded playlist still has them. */
+    fun removePlaylistDownload(name: String) {
+        val tracks = Store.playlists.value[name].orEmpty()
+        Store.markOffline(name, false)
+        val keep = Store.offlinePlaylists.value.flatMap { Store.playlists.value[it].orEmpty() }.map { it.id }.toSet()
+        val playing = _player.value.current?.id
+        tracks.map { it.id }.distinct().filter { it !in keep && it != playing }.forEach { Downloads.delete(it) }
+        _toasts.tryEmit("Removed the download of \"$name\"")
+    }
+
+    /** Finish downloads of playlists that gained songs or were cut off (app closed, offline). */
+    private fun resumePlaylistDownloads() {
+        if (!_online.value) return
+        val lists = Store.playlists.value
+        Store.offlinePlaylists.value.forEach { name ->
+            val tracks = lists[name] ?: return@forEach
+            if (tracks.any { it.id !in Downloads.saved.value }) Downloads.downloadAll(name, tracks)
+        }
+    }
+
+    fun enqueueAll(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        withPlayer { c ->
+            val was = c.mediaItemCount
+            c.addMediaItems(tracks.map { it.toMediaItem() })
+            if (was == 0) c.prepare()
+            _toasts.tryEmit("Added ${tracks.size} song${if (tracks.size == 1) "" else "s"} to the queue")
+        }
+    }
+
+    fun removeFromPlaylist(name: String, t: Track) {
+        Store.removeFromPlaylist(name, t.id)
+        _toasts.tryEmit("Removed from \"$name\"")
+    }
+
+    // ---------- library arrangement (kept between launches) ----------
+    fun setLibrarySortAz(on: Boolean) = Store.update { it.copy(libSortAz = on) }
+    fun setLibraryGrid(on: Boolean) = Store.update { it.copy(libGrid = on) }
 
     // ---------- likes ----------
     fun isLiked(id: String) = Likes.isLiked(id)

@@ -87,7 +87,7 @@ def section(fn):
 @section
 def imports():
     mods = ["version", "storage", "crashlog", "dpi", "glass", "lyrics", "lastfm", "spotify",
-            "updater", "discord_rpc", "mediakeys", "player", "taste", "ytm", "netwatch"]
+            "updater", "discord_rpc", "mediakeys", "player", "taste", "ytm", "netwatch", "library", "winplace"]
     try:
         import tkinter  # noqa: F401
         mods += ["fonts", "widgets", "ui", "main"]
@@ -416,6 +416,151 @@ def contrast():
         t = glass.tints(glass.backdrop(Image.new("RGB", (60, 60), col)))
         ok = (glass.contrast(glass.DIM, t["CARD"]) >= 4.5 and glass.contrast(glass.FG, t["BG"]) >= 4.5)
         check(f"glass tint for {col} keeps text readable", ok, str(t))
+
+
+# ---------- library arrangement (v1.3.11) ----------
+@section
+def library_rows():
+    import library as L
+    t = lambda i, title, artist: {"id": i, "title": title, "artist": artist, "duration": "3:00"}
+    a, b, c, d = t("a", "Zebra", "Rick Astley"), t("b", "Apple", "Luis Fonsi, Daddy Yankee"), \
+        t("c", "Mango", "PSY"), t("d", "Kiwi", "Ed Sheeran & Friend")
+    playlists = {"Old": [a, b], "New": [c, d, c]}       # saved in this order
+    liked = [d, a]
+    saved = {"a": {"track": a, "file": "x", "added": 1}, "c": {"track": c, "file": "y", "added": 5},
+             "d": {"track": d, "file": "z", "added": 3}}
+    rows = L.rows("", playlists, liked, saved, ["New"])
+    kinds = [r["kind"] for r in rows]
+    check("library: Liked then Downloaded pinned on top", kinds[:2] == ["liked", "saved"], str(kinds))
+    check("library: recent puts the newest playlist first", [r["title"] for r in rows[2:]] == ["New", "Old"])
+    az = L.rows("", playlists, liked, saved, ["New"], az=True)
+    check("library: A-Z sorts playlists, pins stay", [r["title"] for r in az] ==
+          ["Liked Songs", "Downloaded", "New", "Old"], str([r["title"] for r in az]))
+    check("library: Playlists chip drops the Downloaded pin",
+          [r["kind"] for r in L.rows(L.PLAYLISTS, playlists, liked, saved, [])] == ["liked", "pl", "pl"])
+    check("library: subtitle is type and count", rows[3]["sub"] == "Playlist \u00b7 2 songs", rows[3]["sub"])
+    new = next(r for r in rows if r["title"] == "New")
+    check("library: fully saved playlist shows the tick", new["glyph"] == L.DONE_GLYPH, new["sub"])
+    part = next(r for r in L.rows("", playlists, liked, saved, ["Old"]) if r["title"] == "Old")
+    check("library: half-saved playlist says how much", "1 of 2 downloaded" in part["sub"], part["sub"])
+    dl = L.rows(L.DOWNLOADED, playlists, liked, saved, ["New"])
+    check("library: Downloaded lists playlists, then other songs",
+          [r["kind"] for r in dl] == ["head", "pl", "head", "song"] and dl[3]["track"] is a,
+          str([(r["kind"], r["title"]) for r in dl]))
+    dl0 = L.rows(L.DOWNLOADED, playlists, liked, saved, [])
+    check("library: no downloaded playlists -> songs newest first",
+          [r["title"] for r in dl0 if r["kind"] == "song"] == ["Mango", "Kiwi", "Zebra"])
+    ar = L.rows(L.ARTISTS, playlists, liked, saved, [])
+    names = [r["title"] for r in ar]
+    check("library: artists use the first credited name", "Luis Fonsi" in names and "Ed Sheeran" in names
+          and len(names) == 4, str(names))
+    check("library: artist A-Z", [r["title"] for r in L.rows(L.ARTISTS, playlists, liked, saved, [], az=True)]
+          == sorted(names, key=str.lower))
+    check("library: download state", L.download_state([a, b], saved, True, False)[0] == "Download 1 more"
+          and L.download_state([c, d], saved, True, False)[0] == "Downloaded"
+          and L.download_state([a, b], saved, False, False)[0] == "Download"
+          and L.download_state([a, b], saved, True, True)[0] == "Downloading 1/2")
+    check("library: open collections", L.collection("pl:Old", playlists, liked, saved)[2] == [a, b]
+          and L.collection("pl:Gone", playlists, liked, saved) is None
+          and L.collection("ar:psy", playlists, liked, saved)[0] == "PSY"
+          and L.collection("liked", playlists, liked, saved)[0] == "Liked Songs")
+    check("library: offline plays only downloaded", L.offline_playable([a, b], saved, False) == [a]
+          and L.offline_playable([a, b], saved, True) == [a, b])
+    check("library: empty library still shows the pins", [r["kind"] for r in L.rows("", {}, [], {}, [])] ==
+          ["liked", "saved"])
+
+
+# ---------- app icons (v1.3.11: crisp taskbar icon) ----------
+@section
+def app_icons():
+    import struct
+    d = open(os.path.join(ROOT, "assets", "logo.ico"), "rb").read()
+    n = struct.unpack("<HHH", d[:6])[2]
+    got = {}
+    for i in range(n):
+        w, _, _, _, _, bpp, size, off = struct.unpack("<BBBBHHII", d[6 + 16 * i:22 + 16 * i])
+        got[w or 256] = (bpp, d[off:off + 4] == b"\x89PNG")
+    want = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
+    check("ico has every Windows size", sorted(got) == want, str(sorted(got)))
+    check("ico: 32-bit, BMP under 256 and PNG at 256",
+          all(b == 32 for b, _ in got.values()) and got.get(256, (0, False))[1]
+          and not any(png for s, (_, png) in got.items() if s < 256))
+    from PIL import Image, ImageChops
+    im = Image.open(os.path.join(ROOT, "assets", "logo.ico"))
+    same = True
+    for sz in (16, 32, 48):
+        im.size = (sz, sz)
+        im.load()
+        ref = Image.open(os.path.join(ROOT, "assets", "icons", f"icon-{sz}.png")).convert("RGBA")
+        same &= ImageChops.difference(im.copy().convert("RGBA"), ref).getbbox() is None
+    check("ico sizes are the hand-rendered PNGs, not resized", same)
+    icns = Image.open(os.path.join(ROOT, "assets", "logo.icns"))
+    check("macOS icns has 512@2x", (512, 512, 2) in icns.info.get("sizes", []), str(icns.info.get("sizes")))
+
+
+# ---------- Senvor's Picks resolve in parallel, in order (v1.3.11) ----------
+@section
+def picks_parallel():
+    import io, json, time as _t, urllib.request
+    y = make_ytm()
+    ids = [f"p{i:02d}" for i in range(44)]
+    songs = [{"id": i, "t": "label"} for i in ids] + [{"q": "lil peep"}, {"id": "p00"}, {"oops": 1}]
+
+    def get_song(vid):
+        _t.sleep(0.05)
+        if vid == "p07":
+            raise OSError("one bad entry")
+        return {"videoDetails": {"videoId": vid, "title": "T" + vid, "author": "A", "lengthSeconds": "65",
+                                 "thumbnail": {"thumbnails": [{"url": "u"}]}}}
+    y._api.get_song = get_song
+    body = json.dumps({"title": "Senvor's Picks", "songs": songs}).encode()
+    real = urllib.request.urlopen
+    urllib.request.urlopen = lambda req, timeout=8: io.BytesIO(body)
+    try:
+        t0 = _t.time()
+        title, sub, tracks = y.creator_picks()
+        took = _t.time() - t0
+    finally:
+        urllib.request.urlopen = real
+    want = [i for i in ids if i != "p07"] + ["v0"]
+    check("picks keep picks.json order, skip bad and duplicate entries",
+          [t["id"] for t in tracks] == want, str([t["id"] for t in tracks][:6]))
+    check("picks resolve in parallel (44 lookups well under 44 x 50 ms)", took < 1.2, f"{took:.2f}s")
+    check("picks duration format", tracks[0]["duration"] == "1:05")
+
+
+# ---------- window placement (v1.3.11: never opens off the top) ----------
+@section
+def window_placement():
+    import winplace as W
+    check("geometry parse", W.parse("980x600+-8+-8") == (980, 600, -8, -8)
+          and W.parse("980x600") == (980, 600, None, None) and W.parse("junk") is None)
+    full = (0, 0, 1920, 1080)
+    work = (0, 0, 1920, 1040)                     # taskbar at the bottom
+    for scale in (1.0, 1.25, 1.5):
+        fr = (round(8 * scale), round(31 * scale))
+        w, h = round(980 * scale), round(600 * scale)
+        nw, nh, x, y = W.place(w, h, None, None, [work], work, frame=fr)
+        ow, oh = nw + 2 * fr[0], nh + fr[1] + fr[0]
+        check(f"centred in the work area at {int(scale * 100)}%",
+              y >= 0 and y + oh <= 1040 and x >= 0 and x + ow <= 1920
+              and abs((x + ow / 2) - 960) <= 1 and abs((y + oh / 2) - 520) <= 1, str((nw, nh, x, y)))
+        # a maximised window saved its -8,-8 spot: the title bar must come back on screen
+        nw, nh, x, y = W.place(1920, 1017, -8, -8, [work], work, frame=fr)
+        check(f"saved maximised spot is pulled on screen at {int(scale * 100)}%",
+              y >= 0 and x >= 0 and nh + fr[1] + fr[0] <= 1040, str((nw, nh, x, y)))
+    big = W.place(2600, 1500, None, None, [work], work)
+    check("size capped to the work area", big[0] + 16 <= 1920 and big[1] + 39 <= 1040 and big[3] >= 0, str(big))
+    gone = W.place(980, 600, 2500, 100, [work], work)
+    check("spot on a monitor that's gone -> centred on the main one", 0 <= gone[2] and gone[2] + 996 <= 1920, str(gone))
+    left = (-1920, 0, 0, 1040)
+    kept = W.place(980, 600, -1500, 200, [work, left], work)
+    check("spot on a second monitor is kept", kept[2:] == (-1500, 200), str(kept))
+    top_bar = (0, 48, 1920, 1080)                 # taskbar at the top
+    t = W.place(980, 600, 300, 10, [top_bar], top_bar)
+    check("title bar never under a top taskbar", t[3] >= 48, str(t))
+    check("title bar never above the top", W.place(980, 600, 300, -40, [work], work)[3] >= 0)
+    del full
 
 
 print()

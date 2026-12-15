@@ -50,6 +50,40 @@ def render(size, core=True):
         a=out.getchannel("A").point(lambda v:0 if v<40 else (255 if v>200 else v))
         out=rgb.convert("RGBA");out.putalpha(a)
     return out
+def write_ico(path, images):
+    """A Windows .ico with one hand-rendered image per size. Sizes under 256 are
+    stored as classic 32-bit BMPs (what LoadImage, the taskbar and old shell code
+    read best); 256 is PNG, as Windows expects. Pillow would store them all as PNG."""
+    import io, struct
+    blobs = []
+    for size in sorted(images):
+        im = images[size].convert("RGBA")
+        if size >= 256:
+            b = io.BytesIO(); im.save(b, "PNG"); blobs.append((size, b.getvalue())); continue
+        w = h = size
+        hdr = struct.pack("<IiiHHIIiiII", 40, w, h * 2, 1, 32, 0, 0, 0, 0, 0, 0)
+        px = im.tobytes("raw", "BGRA")
+        rows = [px[y * w * 4:(y + 1) * w * 4] for y in range(h)][::-1]   # bottom-up
+        stride = ((w + 31) // 32) * 4
+        alpha = im.getchannel("A").load()
+        mask = b""
+        for y in range(h - 1, -1, -1):
+            bits = bytearray(stride)
+            for x in range(w):
+                if alpha[x, y] == 0:
+                    bits[x // 8] |= 0x80 >> (x % 8)
+            mask += bytes(bits)
+        blobs.append((size, hdr + b"".join(rows) + mask))
+    out = struct.pack("<HHH", 0, 1, len(blobs))
+    off = 6 + 16 * len(blobs)
+    for size, data in blobs:
+        d = 0 if size >= 256 else size
+        out += struct.pack("<BBBBHHII", d, d, 0, 0, 1, 32, len(data), off)
+        off += len(data)
+    with open(path, "wb") as f:
+        f.write(out + b"".join(d for _, d in blobs))
+
+
 if __name__ == "__main__":
     import os; os.chdir(os.path.join(os.path.dirname(__file__), "..", "assets"))
     os.makedirs("icons",exist_ok=True)
@@ -58,8 +92,10 @@ if __name__ == "__main__":
     # every size Windows asks for at 100-200% scaling, so it never rescales
     SIZES=(16,20,24,32,40,48,64,96,128,256)
     for s in SIZES: render(s, core=s>=24).save(f"icons/icon-{s}.png")
-    ims=[render(s, core=s>=24) for s in SIZES]
-    ims[-1].save("logo.ico",sizes=[(s,s) for s in SIZES],append_images=ims[:-1])
+    write_ico("logo.ico", {s: render(s, core=s>=24) for s in SIZES})
+    # macOS app icon: every size the Finder and Dock use (incl. @2x), drawn separately
+    icns = [render(s) for s in (16, 32, 64, 128, 256, 512, 1024)]
+    icns[-1].save("logo.icns", append_images=icns[:-1])
     sheet=Image.new("RGBA",(900,300),(27,27,27,255))
     sheet.alpha_composite(render(256),(10,20))
     x=300

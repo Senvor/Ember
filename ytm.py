@@ -253,23 +253,33 @@ class YTM:
         req = urllib.request.Request(self.PICKS_URL, headers={"User-Agent": "Ember"})
         with urllib.request.urlopen(req, timeout=8) as r:
             data = _json.loads(r.read().decode("utf-8"))
-        tracks = []
-        for e in data.get("songs", []):
+        def resolve(e):
             try:
                 if e.get("id"):
                     v = self.api.get_song(e["id"]).get("videoDetails", {})
                     thumbs = (v.get("thumbnail") or {}).get("thumbnails") or []
                     secs = int(v.get("lengthSeconds") or 0)
-                    tracks.append({"id": v.get("videoId") or e["id"], "title": v.get("title") or "Unknown",
-                                   "artist": v.get("author") or "Unknown",
-                                   "duration": f"{secs // 60}:{secs % 60:02d}" if secs else "",
-                                   "thumb": thumbs[0]["url"] if thumbs else "", "artist_id": v.get("channelId", "")})
-                elif e.get("q"):
+                    return {"id": v.get("videoId") or e["id"], "title": v.get("title") or "Unknown",
+                            "artist": v.get("author") or "Unknown",
+                            "duration": f"{secs // 60}:{secs % 60:02d}" if secs else "",
+                            "thumb": thumbs[0]["url"] if thumbs else "", "artist_id": v.get("channelId", "")}
+                if e.get("q"):
                     hit = self.search(e["q"], limit=5)
-                    if hit:
-                        tracks.append(hit[0])
+                    return hit[0] if hit else None
             except Exception:
-                continue
+                return None
+            return None
+        # One lookup per entry: done a few at a time (44 one after another took ages),
+        # and map() keeps them in the order picks.json lists them.
+        from concurrent.futures import ThreadPoolExecutor
+        entries = [e for e in data.get("songs", []) if isinstance(e, dict)]
+        with ThreadPoolExecutor(max_workers=min(8, max(1, len(entries)))) as pool:
+            found = list(pool.map(resolve, entries))
+        tracks, seen = [], set()
+        for t in found:
+            if t and t["id"] not in seen:
+                seen.add(t["id"])
+                tracks.append(t)
         out = (data.get("title") or "Creator's Picks", data.get("subtitle") or "", tracks)
         if tracks:
             self._picks = (time.time(), out)

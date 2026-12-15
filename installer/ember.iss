@@ -42,8 +42,10 @@ Source: "..\dist\Ember\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Type: filesandordirs; Name: "{app}\_internal"
 
 [Icons]
-Name: "{autoprograms}\Ember"; Filename: "{app}\Ember.exe"
-Name: "{autodesktop}\Ember"; Filename: "{app}\Ember.exe"; Tasks: desktopicon
+; AppUserModelID matches the one Ember sets at runtime (ui.APP_ID), so the taskbar
+; shows the shortcut's crisp icon and a pinned Ember groups with the running window.
+Name: "{autoprograms}\Ember"; Filename: "{app}\Ember.exe"; IconFilename: "{app}\Ember.exe"; AppUserModelID: "Senvor.Ember"
+Name: "{autodesktop}\Ember"; Filename: "{app}\Ember.exe"; IconFilename: "{app}\Ember.exe"; AppUserModelID: "Senvor.Ember"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Ember.exe"; Description: "Start Ember"; Flags: nowait postinstall skipifsilent

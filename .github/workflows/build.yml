@@ -133,7 +133,7 @@ jobs:
       - name: Build
         run: |
           LIB=$(brew --prefix mpv)/lib/libmpv.2.dylib
-          pyinstaller --windowed --name Ember --icon assets/logo.png --add-binary "$LIB:." \
+          pyinstaller --windowed --name Ember --icon assets/logo.icns --add-binary "$LIB:." \
             --add-data "assets:assets" --add-binary "bin/qjs:bin" \
             --osx-bundle-identifier dev.senvor.ember \
             --collect-data ytmusicapi --collect-data yt_dlp_ejs main.py
