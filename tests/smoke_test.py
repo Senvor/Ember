@@ -87,7 +87,7 @@ def section(fn):
 @section
 def imports():
     mods = ["version", "storage", "crashlog", "dpi", "glass", "lyrics", "lastfm", "spotify",
-            "updater", "discord_rpc", "mediakeys", "player", "taste", "ytm"]
+            "updater", "discord_rpc", "mediakeys", "player", "taste", "ytm", "netwatch"]
     try:
         import tkinter  # noqa: F401
         mods += ["fonts", "widgets", "ui", "main"]
@@ -353,6 +353,69 @@ def android_bridge():
         check("bridge offline playlist search raises (shows 'no connection')", False)
     except Exception:
         check("bridge offline playlist search raises (shows 'no connection')", True)
+
+
+# ---------- offline (v1.3.10) ----------
+@section
+def offline_rules():
+    import netwatch
+    q = [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}]
+    saved = {"c"}
+    is_saved = lambda t: t["id"] in saved  # noqa: E731
+    check("offline: next saved after current", netwatch.next_saved(q, 1, is_saved) == 2)
+    check("offline: none left without repeat", netwatch.next_saved(q, 3, is_saved) is None)
+    check("offline: repeat-all wraps to a saved song", netwatch.next_saved(q, 3, is_saved, wrap=True) == 2)
+    check("offline: empty queue", netwatch.next_saved([], 0, is_saved) is None)
+    seen = []
+    answers = iter([True, False, False, True])
+    w = netwatch.NetWatch(seen.append, check=lambda: next(answers), confirm=0.01)
+    w.step()          # online, no change
+    w.step()          # drop seen twice (confirm) -> offline
+    w.step()          # comes back -> online
+    check("netwatch reports drop then return, once each", seen == [False, True], str(seen))
+    blip = iter([False, True])
+    seen2 = []
+    w2 = netwatch.NetWatch(seen2.append, check=lambda: next(blip), confirm=0.01)
+    w2.step()
+    check("netwatch ignores a blip shorter than the confirm wait", seen2 == [], str(seen2))
+    w3 = netwatch.NetWatch(lambda up: None, check=lambda: True, confirm=0)
+    w3.override = False
+    check("netwatch test override", w3.step() is False)
+    src = open(os.path.join(ROOT, "ui.py"), encoding="utf-8").read()
+    check("ui: next() skips unsaved songs offline", "netwatch.next_saved(self.queue, self.index + 1" in src)
+    check("ui: no Auto play offline", src.index("if not self.online:") < src.index("Finding more songs"))
+    check("ui: banner text", "You're offline \\u2014 showing your saved songs" in src)
+
+
+# ---------- contrast (v1.3.10) ----------
+@section
+def contrast():
+    import re
+    import glass
+    src = open(os.path.join(ROOT, "ui.py"), encoding="utf-8").read()
+    tok = {}
+    for line in src.splitlines():
+        line = line.split("   #")[0].rstrip()  # drop a trailing comment
+        m = re.match(r'^([A-Z_, ]+)=\s*(".*")\s*$', line)
+        if m:
+            names = [n.strip() for n in m.group(1).split(",")]
+            vals = re.findall(r'"(#[0-9a-fA-F]{6})"', m.group(2))
+            if len(names) == len(vals):
+                tok.update(zip(names, vals))
+    need = [("FG", "BG", 4.5), ("FG", "PANEL", 4.5), ("FG", "CARD", 4.5), ("FG", "CARD_HI", 4.5),
+            ("DIM", "BG", 4.5), ("DIM", "PANEL", 4.5), ("DIM", "CARD", 4.5),
+            ("FAINT", "PANEL", 3.0), ("FAINT", "BG", 3.0), ("ACCENT", "CARD", 3.0)]
+    for a, b, r in need:
+        if a in tok and b in tok:
+            c = glass.contrast(tok[a], tok[b])
+            check(f"contrast {a} on {b} >= {r}", c >= r, f"{c:.2f}")
+        else:
+            check(f"contrast tokens {a}/{b} defined", False)
+    from PIL import Image
+    for col in [(255, 255, 255), (250, 220, 30), (10, 10, 10), (200, 40, 40), (30, 90, 200)]:
+        t = glass.tints(glass.backdrop(Image.new("RGB", (60, 60), col)))
+        ok = (glass.contrast(glass.DIM, t["CARD"]) >= 4.5 and glass.contrast(glass.FG, t["BG"]) >= 4.5)
+        check(f"glass tint for {col} keeps text readable", ok, str(t))
 
 
 print()

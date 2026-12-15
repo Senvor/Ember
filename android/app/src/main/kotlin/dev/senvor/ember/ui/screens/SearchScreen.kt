@@ -1,5 +1,8 @@
 package dev.senvor.ember.ui.screens
 
+import dev.senvor.ember.ui.theme.LineSoft
+import dev.senvor.ember.ui.theme.Fg
+import androidx.compose.foundation.BorderStroke
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -110,7 +113,7 @@ fun SearchScreen(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item {
             Text("Search", style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.statusBarsPadding().padding(start = 20.dp, top = 16.dp, bottom = 12.dp))
+                modifier = Modifier.statusBarsPadding().padding(start = 16.dp, top = 16.dp, bottom = 12.dp))
         }
         item {
             TextField(
@@ -146,7 +149,7 @@ fun SearchScreen(
                         shape = RoundedCornerShape(20.dp),
                         border = null,
                         colors = FilterChipDefaults.filterChipColors(
-                            containerColor = Card, selectedContainerColor = Accent,
+                            containerColor = Card, labelColor = Fg, selectedContainerColor = Color.White,
                             selectedLabelColor = Color.Black,
                         ),
                         modifier = Modifier.testTag("mode_$label"),
@@ -174,6 +177,9 @@ fun SearchScreen(
         when {
             open != null -> {
                 item(key = "plhead") {
+                  Box(Modifier.fillMaxWidth()) {
+                    // The cover's colour fading into the page behind the header.
+                    dev.senvor.ember.ui.ArtHeaderGradient(open.info.thumb, Modifier.matchParentSize(), height = null)
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = vm::closePlaylist, modifier = Modifier.testTag("pl_back")) {
@@ -182,7 +188,7 @@ fun SearchScreen(
                             Text("Playlists", color = Dim, style = MaterialTheme.typography.labelLarge)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                            Art(open.info.thumb, Modifier.size(112.dp), corner = 14.dp)
+                            Art(open.info.thumb, Modifier.size(112.dp), corner = 8.dp)
                             Spacer(Modifier.width(16.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(open.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
@@ -209,6 +215,7 @@ fun SearchScreen(
                         }
                         if (open.loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Card)
                     }
+                  }
                 }
                 if (open.error != null) item { EmptyNote(Icons.Rounded.CloudOff, "Can't play this one", open.error) }
                 itemsIndexed(open.tracks, key = { i, t -> "p$i" + t.id }) { i, t ->
@@ -238,8 +245,8 @@ fun SearchScreen(
                             SuggestionChip(
                                 onClick = { vm.runSearch(idea); fm.clearFocus() },
                                 label = { Text(idea) },
-                                colors = SuggestionChipDefaults.suggestionChipColors(containerColor = Card),
-                                border = null,
+                                colors = SuggestionChipDefaults.suggestionChipColors(containerColor = Card, labelColor = Fg),
+                                border = BorderStroke(1.dp, LineSoft),
                                 shape = RoundedCornerShape(20.dp)
                             )
                         }
@@ -277,7 +284,7 @@ private fun SuggestionRow(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier.fillMaxWidth().clickable(onClick = onPick).padding(start = 20.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+        modifier.fillMaxWidth().clickable(onClick = onPick).padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(Icons.Rounded.Search, null, tint = Dim, modifier = Modifier.size(20.dp))

@@ -28,18 +28,25 @@ import time
 import lyrics
 import spotify
 import lastfm
+import netwatch
 import discord_rpc
 from player import Player
 from taste import Taste
 from version import VERSION
 from ytm import YTM, art_url
 
-BG, PANEL, CARD = "#121212", "#1b1b1b", "#242424"
-FG, DIM, ACCENT = "#eaeaea", "#9a9a9a", "#ff6a1a"
+# v1.3.10: surfaces spaced further apart and DIM lighter, so secondary text clears
+# WCAG AA (4.5:1) on every panel and card, and cards stand out from the background.
+# Layered near-black, like Spotify / YT Music: page, surface, cards, pressed.
+BG, PANEL, CARD = "#121212", "#181818", "#1f1f1f"
+CARD_HI, PRESSED = "#282828", "#2a2a2a"
+# Text: primary white, secondary grey (4.5:1 on every surface), tertiary (3:1).
+FG, DIM, FAINT = "#ffffff", "#b3b3b3", "#7a7a7a"
+ACCENT = "#ff6a1a"   # Ember orange: primary actions, active state, progress
 # Slider tracks and scrollbar thumbs: light enough to read on dark glass
 # (at least 3:1 against any panel colour, WCAG AA for controls).
 TRACK, THUMB = "#767676", "#6a6a6a"
-LYRIC, LYRIC_PAST = "#c4c4c4", "#9a9a9a"
+LYRIC, LYRIC_PAST = "#d6d6d6", "#b3b3b3"
 ART = 120
 ISSUES = "https://github.com/Senvor/Ember/issues/new/choose"
 
@@ -104,6 +111,7 @@ class App:
         self.art_cache = {}
         self.seeking = False
         self.saved = storage.load_saved()   # downloaded songs, play offline
+        self.online = True                   # kept up to date by netwatch
         self.downloading = set()
 
         self.shuffle = self.settings.get("shuffle", False)
@@ -132,6 +140,11 @@ class App:
                                                   fail=lambda e: None))
         self.root.after(8000, lambda: self.run_bg(lastfm.flush, fail=lambda e: None))
         self.root.after(60000, self._auto_offline)
+        # Internet watch: changes come back through the events queue, onto the Tk thread.
+        self._net_banner = None
+        self._net_job = None
+        self.net = netwatch.NetWatch(lambda up: self.events.put((self._net_changed, (up,))))
+        self.root.after(3000, self.net.start)
 
     def _set_icon(self):
         assets = os.path.join(storage.RES, "assets")
@@ -185,6 +198,8 @@ class App:
         msg = str(e).splitlines()[0][:120] if str(e) else e.__class__.__name__
         if "getaddrinfo" in msg or "urlopen" in msg or "Connection" in msg:
             msg = "No internet connection"
+            if getattr(self, "net", None):
+                self.net.check_now()
         elif "player response" in msg or "Sign in to confirm" in msg:
             msg = "YouTube blocked the stream. Run update.bat to update yt-dlp"
         self.status(msg)
@@ -193,13 +208,13 @@ class App:
         self.status_var.set(text)
 
     # ---------- look ----------
-    def _style(self, PANEL=PANEL, CARD=CARD, ROW="#1f1f1f", SEL="#2a2a2a",
+    def _style(self, PANEL=PANEL, CARD=CARD, ROW="#1f1f1f", SEL=PRESSED,
                EDGE=PANEL, BG=BG):
         """All widget colours. Called again with glass tints on every song change."""
         s = ttk.Style(self.root)
         if s.theme_use() != "clam":
             s.theme_use("clam")
-        self._row, self._edge, self._card = ROW, EDGE if EDGE != PANEL else "#3a3a3a", CARD
+        self._row, self._edge, self._card = ROW, EDGE if EDGE != PANEL else "#4a4a4a", CARD
         flat = dict(bordercolor=PANEL, lightcolor=PANEL, darkcolor=PANEL)
         s.configure(".", background=BG, foreground=FG, font=(fonts.UI, 10), borderwidth=0,
                     focuscolor=PANEL)
@@ -219,15 +234,15 @@ class App:
         s.configure("Title.TLabel", background=CARD, font=fonts.semi(14))
         # a little room under headings so p, g and y never get clipped
         s.configure("Head.TLabel", background=PANEL, foreground=FG,
-                    font=fonts.display(12), padding=px((0, 1, 0, 3)))
+                    font=fonts.display(15), padding=px((0, 2, 0, 4)))
         s.configure("Logo.TLabel", background=PANEL, foreground=FG,
                     font=fonts.display(16))
         # width=0: buttons as wide as their text. The clam theme's default (-11, at
         # least 11 characters) pushed Settings, Glass and the version off the top bar
         # and "Remove" / "+ Playlist" / "Like" off their rows at the default window size.
-        s.configure("TButton", background=CARD, foreground=FG, padding=px((10, 5)), width=0,
-                    relief="flat", bordercolor=CARD, lightcolor=CARD, darkcolor=CARD)
-        s.map("TButton", background=[("active", SEL)],
+        s.configure("TButton", background=CARD_HI, foreground=FG, padding=px((10, 5)), width=0,
+                    relief="flat", bordercolor=CARD_HI, lightcolor=CARD_HI, darkcolor=CARD_HI)
+        s.map("TButton", background=[("active", "#3a3a3a")],
               lightcolor=[("active", SEL)], darkcolor=[("active", SEL)])
         s.configure("Small.TButton", padding=px((8, 3)), font=(fonts.UI, 9))
         s.configure("SmallOn.TButton", padding=px((8, 3)), font=fonts.semi(9),
@@ -243,14 +258,17 @@ class App:
         s.map("Accent.TButton", background=[("active", "#ff8a3d")],
               lightcolor=[("active", "#ff8a3d")], darkcolor=[("active", "#ff8a3d")])
         # Pill tabs: Search / Daily Mix / New Finds
-        s.configure("Tab.TButton", background=PANEL, foreground=DIM, padding=px((12, 4)),
-                    font=fonts.semi(9), **flat)
-        s.map("Tab.TButton", background=[("active", CARD)], foreground=[("active", FG)],
-              lightcolor=[("active", CARD)], darkcolor=[("active", CARD)])
-        s.configure("TabOn.TButton", background=ACCENT, foreground="#000000",
-                    padding=px((12, 4)), font=fonts.semi(9),
-                    bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT)
-        s.map("TabOn.TButton", background=[("active", "#ff8a3d")])
+        # Pill tabs, Spotify style: a filled grey pill, inverted (white, black text) when on.
+        pill = CARD_HI
+        s.configure("Tab.TButton", background=pill, foreground=FG, padding=px((14, 5)),
+                    font=fonts.semi(9), bordercolor=pill, lightcolor=pill, darkcolor=pill)
+        s.map("Tab.TButton", background=[("active", "#3a3a3a")], foreground=[("active", FG)],
+              lightcolor=[("active", "#3a3a3a")], darkcolor=[("active", "#3a3a3a")])
+        s.configure("TabOn.TButton", background="#ffffff", foreground="#000000",
+                    padding=px((14, 5)), font=fonts.semi(9),
+                    bordercolor="#ffffff", lightcolor="#ffffff", darkcolor="#ffffff")
+        s.map("TabOn.TButton", background=[("active", "#e6e6e6")],
+              lightcolor=[("active", "#e6e6e6")], darkcolor=[("active", "#e6e6e6")])
         s.configure("TEntry", fieldbackground=CARD, foreground=FG, insertcolor=FG,
                     padding=px(7), bordercolor=CARD, lightcolor=CARD, darkcolor=CARD)
         s.map("TEntry", bordercolor=[("focus", ACCENT)], lightcolor=[("focus", CARD)])
@@ -262,9 +280,9 @@ class App:
         s.configure("Treeview.Heading", background=PANEL, foreground=DIM,
                     relief="flat", font=fonts.semi(9), padding=px((4, 4)), **flat)
         s.map("Treeview.Heading", background=[("active", PANEL)])
-        s.configure("Horizontal.TScale", background=ACCENT, troughcolor="#3a3a3a",
+        s.configure("Horizontal.TScale", background=ACCENT, troughcolor="#4a4a4a",
                     sliderthickness=px(10), sliderlength=px(10), borderwidth=0,
-                    bordercolor="#3a3a3a", lightcolor="#3a3a3a", darkcolor="#3a3a3a",
+                    bordercolor="#4a4a4a", lightcolor="#4a4a4a", darkcolor="#4a4a4a",
                     troughrelief="flat")
         s.configure("Vertical.TScrollbar", background=THUMB, troughcolor=PANEL,
                     arrowcolor=PANEL, gripcount=0, arrowsize=8, relief="flat", **flat)
@@ -664,7 +682,7 @@ class App:
         self._sugg_after = None
         self.sugg = tk.Listbox(parent, bg=CARD, fg=FG, selectbackground=ACCENT,
                                selectforeground="#000000", activestyle="none",
-                               highlightthickness=1, highlightbackground="#3a3a3a",
+                               highlightthickness=1, highlightbackground="#4a4a4a",
                                borderwidth=0, relief="flat", font=(fonts.UI, 10), height=0)
         e = self.search_entry
         e.bind("<KeyRelease>", self._typed, add="+")
@@ -1111,6 +1129,14 @@ class App:
     def play_index(self, i, retry=False, fade=False):
         if not 0 <= i < len(self.queue):
             return
+        if not self.online and not self._is_saved(self.queue[i]):
+            # Offline: this one can't stream, so play the next saved song instead.
+            j = netwatch.next_saved(self.queue, i + 1, self._is_saved,
+                                    wrap=self.repeat == "all")
+            if j is None or j == i:
+                self._offline_stop()
+                return
+            i = j
         self.index = i
         t = self.queue[i]
         self._note_skip()
@@ -1294,7 +1320,19 @@ class App:
         self._set_play("\u25b6" if self.player.paused else "\u2016")
         self._presence()
 
+    def _is_saved(self, t):
+        local = self.saved.get(t["id"])
+        return bool(local and os.path.isfile(local["file"]))
+
     def next(self):
+        if not self.online:
+            # Offline: only saved songs can play, and there's no Auto play.
+            j = netwatch.next_saved(self.queue, self.index + 1, self._is_saved,
+                                    wrap=self.repeat == "all")
+            if j is not None and j != self.index:
+                return self.play_index(j)
+            self._offline_stop()
+            return
         if self.index + 1 < len(self.queue):
             self.play_index(self.index + 1)
         elif self.repeat == "all" and self.queue:
@@ -1304,6 +1342,79 @@ class App:
             self.status("Finding more songs\u2026")
             self.run_bg(self.ytm.related, (self.current["id"],), done=self._autoplay,
                         fail=lambda e: self._autoplay([]))
+
+    def _offline_stop(self):
+        """Offline with no saved song left to play: stop and say why."""
+        if self.current and not self.player.paused and not self._is_saved(self.current):
+            self.player.toggle()
+        self._set_play("\u25b6")
+        self.status("You're offline and no saved songs are left in the queue")
+
+    # ---------- offline ----------
+    HOME_TABS = ("search", "daily", "new", "picks")
+
+    def _busy_elsewhere(self):
+        """Now Playing, Settings or another window is open: don't move the user."""
+        if getattr(self, "npf_open", False):
+            return True
+        for w in (getattr(self, "_settings_win", None), getattr(self, "_help", None)):
+            try:
+                if w is not None and w.winfo_exists():
+                    return True
+            except tk.TclError:
+                pass
+        return False
+
+    def _net_changed(self, up):
+        was = self.online
+        self.online = up
+        if not up and was:
+            self._show_banner("You're offline \u2014 showing your saved songs", off=True)
+            if self.tab in self.HOME_TABS and not self._busy_elsewhere():
+                self.show_saved()
+        elif up and not was:
+            self._show_banner("Back online", off=False)
+            self.root.after(2500, lambda: self.online and self._hide_banner())
+            self.status("Back online")
+
+    def _show_banner(self, text, off):
+        """A strip that eases down from the top of the window."""
+        if self._net_banner is None:
+            self._net_banner = tk.Label(self.root, bd=0, padx=px(16), pady=px(8),
+                                        font=fonts.semi(10))
+        b = self._net_banner
+        b.config(text=text, bg="#363636" if off else ACCENT, fg=FG if off else "#000000")
+        self._slide_banner(px(14), from_y=-px(40))
+
+    def _hide_banner(self):
+        if self._net_banner is not None and self._net_banner.winfo_ismapped():
+            self._slide_banner(-px(48), then=lambda: self._net_banner.place_forget())
+
+    def _slide_banner(self, to_y, from_y=None, then=None, ms=280):
+        b = self._net_banner
+        if self._net_job:
+            self.root.after_cancel(self._net_job)
+            self._net_job = None
+        try:
+            start = float(b.place_info().get("y", from_y if from_y is not None else to_y)) \
+                if b.winfo_manager() == "place" else (from_y if from_y is not None else to_y)
+        except (tk.TclError, ValueError):
+            start = from_y or 0
+        b.place(relx=0.5, y=int(start), anchor="n")
+        b.lift()
+        t0 = time.monotonic()
+
+        def step():
+            k = min(1.0, (time.monotonic() - t0) * 1000 / ms)
+            e = 1 - (1 - k) ** 3
+            b.place_configure(y=int(start + (to_y - start) * e))
+            if k < 1.0:
+                self._net_job = self.root.after(12, step)
+            else:
+                self._net_job = None
+                if then:
+                    then()
+        step()
 
     def _autoplay(self, tracks):
         known = {t["id"] for t in self.queue}
@@ -1697,6 +1808,8 @@ class App:
             self.open_np_full()
 
     # ---------- now playing: up next / lyrics ----------
+    NP_VIEW_MS = 300
+
     def show_np_view(self, key):
         """Slide "Up next" or "Lyrics" up into the space under Now Playing."""
         if key == self.np_view:
@@ -1712,15 +1825,31 @@ class App:
             self.q_actions.pack_forget()
             if self.current and self._lyr_for != self.current["id"]:
                 self._fetch_lyrics()
-        show.place(x=0, rely=1, relwidth=1, relheight=1)
+        # A view switch mid-slide takes over from where the last one was, no jump.
+        job = getattr(self, "_npv_job", None)
+        if job:
+            self.root.after_cancel(job)
+            self._npv_job = None
+        try:
+            start = float(show.place_info().get("rely", 1)) if show.winfo_manager() == "place" else 1.0
+        except (tk.TclError, ValueError):
+            start = 1.0
+        if start <= 0.0:
+            start = 1.0
+        show.place(x=0, rely=start, relwidth=1, relheight=1)
         show.lift()
-        steps = (0.55, 0.28, 0.12, 0.04, 0.0)  # eases out, five frames
+        t0, ms = time.monotonic(), self.NP_VIEW_MS
 
-        def slide(k=0):
-            show.place_configure(rely=steps[k])
-            if k + 1 < len(steps):
-                self.root.after(16, lambda: slide(k + 1))
+        def slide():
+            # Time-based, critically-damped ease (the same feel as the phone's spring),
+            # so it eases all the way in on a slow PC instead of popping in five steps.
+            k = min(1.0, (time.monotonic() - t0) * 1000 / ms)
+            e = 1 - (1 - k) ** 3 * (1 + 3 * k)  # smooth ease-out, no overshoot
+            show.place_configure(rely=start * (1 - e))
+            if k < 1.0:
+                self._npv_job = self.root.after(12, slide)
             else:
+                self._npv_job = None
                 hide.place_forget()
                 if key == "lyrics" and self._lyr_line >= 0:
                     self._lyrics_scroll(self._lyr_line)
@@ -2051,7 +2180,7 @@ class App:
         win = tk.Toplevel(self.root, bg=PANEL)
         win.title("Playlists")
         win.geometry(f"{px(280)}x{px(320)}")
-        lb = tk.Listbox(win, bg=PANEL, fg=FG, selectbackground="#2e2e2e",
+        lb = tk.Listbox(win, bg=PANEL, fg=FG, selectbackground="#383838",
                         selectforeground=ACCENT, borderwidth=0, highlightthickness=0,
                         font=(fonts.UI, 10))
         for n in self.playlists:
@@ -2240,6 +2369,8 @@ class App:
 
     # ---------- lifecycle ----------
     def quit(self):
+        if getattr(self, "net", None):
+            self.net.stop()
         self.settings.update(volume=int(self.vol_var.get()), glass=self.glass_on,
                              geometry=self.root.geometry(), scale=dpi.SCALE,
                              shuffle=self.shuffle, repeat=self.repeat,

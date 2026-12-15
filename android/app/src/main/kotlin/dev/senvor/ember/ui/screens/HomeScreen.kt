@@ -1,5 +1,9 @@
 package dev.senvor.ember.ui.screens
 
+import androidx.compose.ui.text.font.FontWeight
+import dev.senvor.ember.ui.theme.LineSoft
+import dev.senvor.ember.ui.theme.Fg
+import androidx.compose.foundation.BorderStroke
 import dev.senvor.ember.ui.spinWhile
 import dev.senvor.ember.ui.turnOnChange
 import dev.senvor.ember.ui.wiggleOnChange
@@ -127,7 +131,7 @@ fun HomeScreen(
     LazyColumn(Modifier.fillMaxSize().testTag("homeList"), contentPadding = contentPadding) {
         item {
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 12.dp),
+                Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 8.dp, top = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(painterResource(R.drawable.ic_notification), null, tint = Accent,
@@ -167,25 +171,21 @@ fun HomeScreen(
         }
 
         if (home.picks.tracks.isNotEmpty() || home.picks.loading) {
-            item { SectionTitle(home.picksTitle) }
-            if (home.picksSub.isNotBlank()) item {
-                Text(home.picksSub, style = MaterialTheme.typography.bodySmall, color = Dim,
-                    modifier = Modifier.padding(start = 20.dp, bottom = 8.dp).offset(y = (-6).dp))
-            }
+            item { SectionTitle(home.picksTitle, subtitle = home.picksSub.takeIf { it.isNotBlank() }) }
             item { CoverRow(home.picks, playingId, "p", "these picks") { i -> vm.playAll(home.picks.tracks, i) } }
         }
 
         // Show the shimmer while it loads instead of popping in later.
         if (home.artists.artists.isNotEmpty() || home.artists.loading) {
-            item { SectionTitle("Your top artists") }
+            item { SectionTitle("Your top artists", subtitle = "From what you play most") }
             item { ArtistRow(home.artists) { a -> vm.openArtist(a) } }
         }
 
-        item { SectionTitle("New Finds") }
+        item { SectionTitle("New Finds", subtitle = "Fresh artists for you") }
         item { CoverRow(home.finds, playingId, "f", "new finds") { i -> vm.playAll(home.finds.tracks, i) } }
 
         if (home.recent.tracks.isNotEmpty()) {
-            item { SectionTitle("Recently played") }
+            item { SectionTitle("Recently played", subtitle = "Jump back in") }
             itemsIndexed(home.recent.tracks.take(10), key = { _, t -> "h" + t.id }) { i, t ->
                 TrackRow(
                     t, onClick = { vm.playAll(home.recent.tracks, i) },
@@ -197,7 +197,7 @@ fun HomeScreen(
         }
 
         if (home.trending.tracks.isNotEmpty() || home.trending.loading) {
-            item { SectionTitle("Trending in India") }
+            item { SectionTitle("Trending in India", subtitle = "What everyone is playing") }
             item { CoverRow(home.trending, playingId, "t", "what's trending") { i -> vm.playAll(home.trending.tracks, i) } }
         }
 
@@ -238,8 +238,10 @@ private fun MoodChips(loading: String?, onPick: (String) -> Unit) {
                 } } else null,
                 enabled = loading == null || loading == m,
                 colors = SuggestionChipDefaults.suggestionChipColors(
-                    containerColor = Card, disabledContainerColor = Card),
-                border = null,
+                    containerColor = if (loading == m) Color.White else Card,
+                    labelColor = if (loading == m) Color.Black else Fg,
+                    disabledContainerColor = Card, disabledLabelColor = Dim),
+                border = BorderStroke(1.dp, LineSoft),
                 shape = RoundedCornerShape(20.dp),
                 interactionSource = press,
                 modifier = Modifier.enterRise(i, 12, key = "m$m").pressScale(press).testTag("mood_$m")
@@ -294,7 +296,9 @@ private fun ArtistSheet(
     ModalBottomSheet(onDismissRequest = vm::closeArtist, containerColor = Panel) {
         LazyColumn(Modifier.navigationBarsPadding().padding(bottom = 16.dp).testTag("artistSheet")) {
             item {
-                Row(Modifier.padding(start = 24.dp, end = 16.dp, bottom = 8.dp),
+              Box(Modifier.fillMaxWidth()) {
+                dev.senvor.ember.ui.ArtHeaderGradient(open.artist.art, Modifier.matchParentSize(), height = null)
+                Row(Modifier.padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Art(open.artist.art, Modifier.size(64.dp), corner = 32.dp)
                     Spacer(Modifier.width(16.dp))
@@ -305,6 +309,7 @@ private fun ArtistSheet(
                             style = MaterialTheme.typography.bodySmall, color = Dim)
                     }
                 }
+              }
             }
             item {
                 Column(Modifier.padding(horizontal = 24.dp)) {
@@ -441,7 +446,7 @@ private fun CoverRow(shelf: Shelf, playingId: String?, prefix: String = "f", wha
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) { items(4) { Skeleton(Modifier.size(140.dp)) } }
         shelf.tracks.isEmpty() -> Row(
-            Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically
+            Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(if (shelf.failed) Icons.Rounded.CloudOff else Icons.Rounded.AutoAwesome, null, tint = Dim)
             Spacer(Modifier.width(10.dp))
@@ -462,10 +467,10 @@ private fun CoverRow(shelf: Shelf, playingId: String?, prefix: String = "f", wha
         ) {
             itemsIndexed(shelf.tracks, key = { _, t -> prefix + t.id }) { i, t ->
                 val press = remember { MutableInteractionSource() }
-                Column(Modifier.width(140.dp).enterRise(if (i < 4) i else 0, 16, key = prefix + t.id).pressScale(press).clip(RoundedCornerShape(10.dp))
+                Column(Modifier.width(140.dp).enterRise(if (i < 4) i else 0, 16, key = prefix + t.id).pressScale(press).clip(RoundedCornerShape(8.dp))
                     .clickable(interactionSource = press, indication = ripple()) { onPlay(i) }) {
                     Box {
-                        Art(t.bigArt, Modifier.fillMaxWidth().aspectRatio(1f), corner = 10.dp)
+                        Art(t.bigArt, Modifier.fillMaxWidth().aspectRatio(1f), corner = 8.dp)
                         Box(
                             Modifier.align(Alignment.BottomEnd).padding(8.dp).size(34.dp)
                                 .clip(CircleShape).background(if (t.id == playingId) Accent else Color.Black.copy(alpha = 0.6f)),
@@ -476,7 +481,8 @@ private fun CoverRow(shelf: Shelf, playingId: String?, prefix: String = "f", wha
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(t.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                        color = Fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(t.artist, style = MaterialTheme.typography.bodySmall, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

@@ -12,6 +12,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
+import dev.senvor.ember.data.Connectivity
 import dev.senvor.ember.data.Downloads
 import dev.senvor.ember.data.LastFmStatus
 import dev.senvor.ember.data.Likes
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
@@ -138,6 +140,7 @@ data class SearchState(
 
 @UnstableApi
 class EmberViewModel(app: Application) : AndroidViewModel(app) {
+    companion object { const val OFFLINE_DEBOUNCE_MS = 1_500L }
 
     private var controller: MediaController? = null
     private val pending = mutableListOf<(MediaController) -> Unit>()
@@ -226,7 +229,42 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
 
     private var searchJob: Job? = null
 
+    /** Online, as the app acts on it: a drop must last ~1.5 s before it counts (a Wi-Fi to
+     *  mobile hand-over shouldn't bounce you to Library), coming back counts at once. */
+    private val _online = MutableStateFlow(true)  // starting offline counts as a drop
+    val online = _online.asStateFlow()
+
+    /** The strip at the top: offline (stays while offline) or "Back online" (a few seconds). */
+    enum class NetBanner { None, Offline, BackOnline }
+    private val _netBanner = MutableStateFlow(NetBanner.None)
+    val netBanner = _netBanner.asStateFlow()
+
+    private fun watchNetwork() = viewModelScope.launch {
+        var bannerJob: Job? = null
+        Connectivity.online.collectLatest { up ->
+            if (!up) {
+                delay(OFFLINE_DEBOUNCE_MS)   // cancelled by collectLatest if it comes back first
+                if (_online.value) {
+                    _online.value = false
+                    bannerJob?.cancel()
+                    _netBanner.value = NetBanner.Offline
+                }
+            } else if (!_online.value) {
+                _online.value = true
+                _netBanner.value = NetBanner.BackOnline
+                // Quietly refresh Home so it's ready; the user stays where they are.
+                loadHome(force = true)
+                bannerJob?.cancel()
+                bannerJob = viewModelScope.launch {
+                    delay(2_500)
+                    if (_netBanner.value == NetBanner.BackOnline) _netBanner.value = NetBanner.None
+                }
+            }
+        }
+    }
+
     init {
+        watchNetwork()
         connect()
         loadHome()
         viewModelScope.launch { Likes.load() }
