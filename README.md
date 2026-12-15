@@ -28,6 +28,8 @@ Ember is a small music player made in Python. The YouTube Music website is way t
 - **Even volume** - loudness normalisation uses YouTube's own loudness number for each song, so nothing is suddenly loud or quiet (on by default, in Settings)
 - **Gapless and crossfade** - songs run straight into each other, or fade into the next over 1-8 seconds (Settings, off by default)
 - **Import from Spotify** - paste a public Spotify playlist or album link and Ember finds each song on YouTube Music and saves it as a playlist. No Spotify account needed (up to about 100 songs per link)
+- **Goes offline gracefully** - Ember checks the connection every ~17 seconds (and right after a network error). If it drops while you're on Search or a mix, it switches to **Saved** and shows "You're offline — showing your saved songs"; Next skips songs that aren't saved and Auto play pauses until you're back. When the connection returns you see "Back online" and stay where you are
+- **New look** - a layered near-black palette (Spotify / YouTube Music style) with white text, light-grey secondary text, Ember orange for actions, and pill tabs that turn white when selected; every text colour meets WCAG AA contrast
 - **Smart offline** - optionally keeps today's Daily Mix and your On repeat songs downloaded, within a size cap you choose, and cleans up old ones (Settings)
 - **Last.fm scrobbling** - optional, with your own Last.fm API key. Scrobbles after half a song or 4 minutes, and keeps scrobbles made offline until they can be sent
 - **Discord Rich Presence** - shows "Listening to Ember" with the song and artist while Discord is open (toggle in Settings)
@@ -57,7 +59,9 @@ Ember is a small music player made in Python. The YouTube Music website is way t
 The Android app (in `android/`) shares Ember's Python code for search, mixes, lyrics and Spotify import, and adds:
 
 - **One player, from mini to full screen** - the miniplayer and Now Playing are one surface, like YouTube Music: drag the miniplayer up and it follows your finger into full screen (the cover grows into place, the controls fade in, the bottom bar slides away); drag down from the top or the cover to shrink it back over Home. Let go and it springs open or closed by how far and how fast you swiped. Tap the miniplayer to open, Back or the chevron to close
-- **Up next sheet** - with the player open, swipe up (or tap the handle) to pull up the queue; swipe down closes the queue first, then the player. Tap to jump, drag the handle to reorder, swipe a song away to remove it, swipe down to close
+- **Up next sheet** - one draggable surface like the player: with the player open, swipe up from the Up next handle (or anywhere low on the player) and the queue follows your finger, while the cover and controls shrink, fade and lift behind a dimming scrim; let go and it springs open or closed by distance and speed. Swipe down on the queue (once its list is at the top) to pull it back the same way; Back closes the queue first, then the player. Tap to jump, drag the handle to reorder, swipe a song away to remove it
+- **Offline mode** - if the connection drops while you're on Home or Search, Ember moves you to Library → Saved with a "You're offline — showing your saved songs" banner (never while Now Playing, Settings or a sheet is open). Songs that aren't saved are skipped; a saved song that's playing is never interrupted. When you're back online you get "Back online", stay where you are, and Home quietly refreshes
+- **Redesigned look** - layered near-black surfaces, white titles and grey subtitles, bold section headers, 8dp rounded covers and round artist photos, white "selected" pills, a bottom bar that fades into the page, an art-tinted miniplayer, and cover-colour gradients on Now Playing, playlist and artist headers. Text meets WCAG AA contrast throughout
 - **Lyrics** in Now Playing, the **heart** on the player and in song menus, and a **Liked** tab in Library
 - **Home-screen widget** - cover, title, artist, previous, play/pause and next
 - **Android Auto** - browse Daily Mix, On repeat, Recently played, Liked Songs and your playlists in the car
@@ -197,6 +201,7 @@ Ember/
 ├── spotify.py           # reads public Spotify playlists and matches them on YouTube Music
 ├── lastfm.py            # optional Last.fm scrobbling with an offline queue
 ├── discord_rpc.py       # Discord Rich Presence over Discord's local IPC
+├── netwatch.py          # background internet check and the offline queue rules
 ├── installer/ember.iss  # Inno Setup script for Ember-Setup-x64.exe
 ├── version.py           # app version
 ├── tests/smoke_test.py  # headless check: imports every module, tests the logic (no window, no internet)

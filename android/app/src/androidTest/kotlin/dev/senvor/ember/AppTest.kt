@@ -8,6 +8,9 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -156,6 +159,37 @@ class AppTest {
             waitFor(5_000) { !queueOpen() }
         }
 
+        // v1.3.10: the queue is one draggable surface. A slow drag (no flick) from the
+        // Up next handle opens it by distance; a short slow pull springs back; a slow drag
+        // down on its handle closes it by distance; the player stays expanded throughout.
+        rule.onNodeWithTag("upNextHandle").performTouchInput {
+            swipeUp(startY = centerY, endY = centerY - 60f, durationMillis = 900)
+        }
+        Thread.sleep(900)
+        if (!queueOpen() && expanded()) log("$prefix: short slow pull on Up next -> springs back closed")
+        else { err("$prefix: a short slow pull on Up next left the queue open (queue=${queueOpen()})"); back(); waitFor(5_000) { !queueOpen() } }
+        val h = rule.onNodeWithTag("nowPlaying").fetchSemanticsNode().size.height.toFloat()
+        rule.onNodeWithTag("upNextHandle").performTouchInput {
+            swipeUp(startY = centerY, endY = centerY - h * 0.6f, durationMillis = 1200)
+        }
+        Thread.sleep(900)
+        if (waitFor(5_000) { queueOpen() }) log("$prefix: slow drag up from Up next -> queue follows and settles open")
+        else err("$prefix: slow drag up from Up next did not open the queue")
+        shot("$prefix-c2-queue-dragged")
+        if (queueOpen()) {
+            rule.onNodeWithTag("queueHandle").performTouchInput {
+                swipeDown(startY = centerY, endY = centerY + h * 0.6f, durationMillis = 1200)
+            }
+            val closed = waitFor(5_000) { !queueOpen() }
+            Thread.sleep(500)
+            if (closed && expanded()) log("$prefix: slow drag down on queue handle -> queue settles closed, player stays")
+            else {
+                err("$prefix: slow drag down on the queue handle did not close it (closed=$closed, expanded=${expanded()})")
+                runCatching { rule.onNodeWithTag("queueClose").performClick() }
+                waitFor(5_000) { !queueOpen() }
+            }
+        }
+
         // Swipe down on the player (top area) collapses it
         rule.onNodeWithTag("nowPlaying").performTouchInput {
             swipeDown(startY = height * 0.12f, endY = height * 0.85f, durationMillis = 300)
@@ -203,6 +237,99 @@ class AppTest {
     private fun waitFor(ms: Long, cond: () -> Boolean): Boolean = runCatching {
         rule.waitUntil(ms) { runCatching { cond() }.getOrDefault(false) }; true
     }.getOrDefault(false)
+
+    // ---------- contrast (v1.3.10) ----------
+    /** Share of a node's pixels that stand out from the app background by at least [min]:1. */
+    private fun visibleShare(node: androidx.compose.ui.test.SemanticsNodeInteraction, min: Double): Double {
+        val img = node.captureToImage().asAndroidBitmap()
+        val bg = dev.senvor.ember.ui.theme.Bg
+        var hit = 0; var n = 0
+        for (y in 0 until img.height step 2) for (x in 0 until img.width step 2) {
+            val c = androidx.compose.ui.graphics.Color(img.getPixel(x, y))
+            n++
+            if (dev.senvor.ember.ui.theme.contrast(c.copy(alpha = 1f), bg) >= min) hit++
+        }
+        return if (n == 0) 0.0 else hit.toDouble() / n
+    }
+
+    @Test
+    fun contrast() {
+        report.writeText("")
+        themeChecks()
+        // Render Home and check real pixels: the greeting and the bottom bar labels must be drawn
+        // in a color you can see on the background, not black-on-black.
+        val greet = listOf("Good morning", "Good afternoon", "Good evening", "Late night")
+        val found = waitFor(15_000) { greet.any { g -> rule.onAllNodesWithText(g).fetchSemanticsNodes().isNotEmpty() } }
+        if (!found) { err("contrast: Home greeting never showed"); return }
+        val g = greet.first { rule.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
+        val share = visibleShare(rule.onNodeWithText(g), 4.5)
+        log("contrast: greeting '$g' pixels at 4.5:1 or better = ${"%.3f".format(share)}")
+        if (share < 0.02) err("contrast: Home greeting is the same color as the background")
+        val nav = visibleShare(rule.onNodeWithTag("navSearch"), 3.0)
+        log("contrast: bottom bar Search item pixels at 3:1 or better = ${"%.3f".format(nav)}")
+        if (nav < 0.01) err("contrast: bottom bar items blend into the background")
+        rule.onNodeWithTag("navLibrary").performClick()
+        if (waitFor(5_000) { rule.onAllNodesWithText("Library").fetchSemanticsNodes().isNotEmpty() }) {
+            val lib = visibleShare(rule.onAllNodesWithText("Library").onFirst(), 4.5)
+            log("contrast: Library title pixels at 4.5:1 or better = ${"%.3f".format(lib)}")
+            if (lib < 0.02) err("contrast: Library title is the same color as the background")
+        }
+        shot("contrast-library")
+    }
+
+    /** The palette itself: body text 4.5:1, secondary text and icons 3:1, surfaces that separate. */
+    private fun themeChecks() {
+        val t = dev.senvor.ember.ui.theme.EmberColors
+        fun need(name: String, a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color, min: Double) {
+            val r = dev.senvor.ember.ui.theme.contrast(a, b)
+            log("contrast: $name = ${"%.2f".format(r)}:1 (need $min)")
+            if (r < min) err("contrast: $name is only ${"%.2f".format(r)}:1, needs $min:1")
+        }
+        need("onBackground/background", t.onBackground, t.background, 4.5)
+        need("onSurface/surface", t.onSurface, t.surface, 4.5)
+        need("onSurface/surfaceContainerHighest", t.onSurface, t.surfaceContainerHighest, 4.5)
+        need("onSurfaceVariant/background", t.onSurfaceVariant, t.background, 4.5)
+        need("onSurfaceVariant/surfaceVariant", t.onSurfaceVariant, t.surfaceVariant, 4.5)
+        need("onSurfaceVariant/surfaceContainer", t.onSurfaceVariant, t.surfaceContainer, 4.5)
+        need("onSecondaryContainer/secondaryContainer", t.onSecondaryContainer, t.secondaryContainer, 4.5)
+        need("onPrimary/primary", t.onPrimary, t.primary, 4.5)
+        need("outline/background", t.outline, t.background, 3.0)
+        need("outline/surfaceContainer", t.outline, t.surfaceContainer, 3.0)
+        need("card/background (surface separation)", t.surfaceVariant, t.background, 1.25)
+    }
+
+    // ---------- offline (v1.3.10) ----------
+    @Test
+    fun offline() {
+        report.writeText("")
+        try {
+            waitFor(30_000) { rule.onAllNodesWithTag("navHome").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("navHome").performClick()
+            Thread.sleep(800)
+            dev.senvor.ember.data.Connectivity.override = false
+            val banner = waitFor(8_000) {
+                rule.onAllNodesWithText("You're offline", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            if (banner) log("offline: banner shown") else err("offline: no 'You're offline' banner after the connection dropped")
+            val moved = waitFor(8_000) { shown("libTab_Saved") }
+            if (moved) log("offline: Home -> Library > Saved") else err("offline: did not move from Home to Library when offline")
+            val emptyOrList = rule.onAllNodesWithTag("offlineEmpty").fetchSemanticsNodes().isNotEmpty() ||
+                rule.onAllNodesWithText("Play all").fetchSemanticsNodes().isNotEmpty()
+            log("offline: saved tab shows ${if (rule.onAllNodesWithTag("offlineEmpty").fetchSemanticsNodes().isNotEmpty()) "the offline empty state" else "saved songs"}")
+            if (!emptyOrList) err("offline: Saved tab shows neither saved songs nor the offline empty state")
+            shot("30-offline-saved")
+
+            dev.senvor.ember.data.Connectivity.override = true
+            val back = waitFor(6_000) { rule.onAllNodesWithText("Back online").fetchSemanticsNodes().isNotEmpty() }
+            if (back) log("offline: 'Back online' shown") else err("offline: no 'Back online' banner on reconnect")
+            Thread.sleep(500)
+            if (shown("libTab_Saved")) log("offline: stayed in Library after reconnect")
+            else err("offline: reconnecting moved the user away from Library")
+            shot("31-back-online")
+        } finally {
+            dev.senvor.ember.data.Connectivity.override = null
+        }
+    }
 
     @Test
     fun walkThrough() {

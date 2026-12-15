@@ -7,6 +7,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.FileDataSource
+import dev.senvor.ember.data.Downloads
 import androidx.media3.datasource.HttpDataSource
 import dev.senvor.ember.data.Streams
 import dev.senvor.ember.net.YtFetch
@@ -35,11 +37,20 @@ class YtDataSource : BaseDataSource(true) {
     private var stream: InputStream? = null
     private var chunkLeft = 0L
     private var opened = false
+    /** A saved song is read from disk instead, even if it was queued before it was saved. */
+    private var local: FileDataSource? = null
 
     override fun open(dataSpec: DataSpec): Long {
         spec = dataSpec
-        transferInitializing(dataSpec)
         val id = idOf(dataSpec.uri)
+        val file = id?.let { Downloads.fileFor(it) }
+        if (file != null) {
+            val f = FileDataSource()
+            val len = f.open(dataSpec.buildUpon().setUri(Uri.fromFile(file)).build())
+            local = f
+            return len
+        }
+        transferInitializing(dataSpec)
         var refreshed = false
         while (true) {
             try {
@@ -97,6 +108,7 @@ class YtDataSource : BaseDataSource(true) {
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        local?.let { return it.read(buffer, offset, length) }
         if (length == 0) return 0
         if (remaining == 0L) return C.RESULT_END_OF_INPUT
         try {
@@ -135,6 +147,7 @@ class YtDataSource : BaseDataSource(true) {
     }
 
     override fun close() {
+        local?.let { runCatching { it.close() }; local = null }
         closeChunk()
         if (opened) {
             opened = false

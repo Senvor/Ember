@@ -1,5 +1,6 @@
 package dev.senvor.ember.ui.screens
 
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import dev.senvor.ember.ui.wiggleOnChange
@@ -87,7 +88,7 @@ fun LibraryScreen(
 ) {
     Column(Modifier.fillMaxSize()) {
         Text("Library", style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.statusBarsPadding().padding(start = 20.dp, top = 16.dp, bottom = 8.dp))
+            modifier = Modifier.statusBarsPadding().padding(start = 16.dp, top = 16.dp, bottom = 8.dp))
         // Four tabs: let each be as wide as its name so "Playlists" never wraps.
         PrimaryScrollableTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.background,
             contentColor = Accent, edgePadding = 8.dp) {
@@ -155,9 +156,13 @@ private fun QueueTab(vm: EmberViewModel, pad: PaddingValues, share: (Track) -> U
 private fun SavedTab(vm: EmberViewModel, pad: PaddingValues, share: (Track) -> Unit) {
     val saved by vm.saved.collectAsStateWithLifecycle()
     val p by vm.player.collectAsStateWithLifecycle()
+    val online by vm.online.collectAsStateWithLifecycle()
     val list = saved.values.map { it.track }
     if (list.isEmpty()) {
-        EmptyNote(Icons.Rounded.DownloadForOffline, "No saved songs yet",
+        if (!online) Box(Modifier.testTag("offlineEmpty")) {
+            EmptyNote(Icons.Rounded.CloudOff, "You're offline and nothing is saved yet",
+                "When you're back online, tap Download on a song (or turn on Smart offline in Settings) so there's music for times like this.")
+        } else EmptyNote(Icons.Rounded.DownloadForOffline, "No saved songs yet",
             "Tap Download on any song to keep it. Saved songs play without internet.")
         return
     }

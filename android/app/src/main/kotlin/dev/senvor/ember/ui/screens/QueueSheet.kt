@@ -7,6 +7,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,7 +93,11 @@ fun QueueSheet(
     progress: Float,
     sheetHeightPx: Float,
     tint: Color,
-    onProgress: (Float) -> Unit,
+    /** A drag on the sheet began / moved by dy px (down positive) / ended at velocity px/s. */
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onRelease: (Float) -> Unit,
+    /** Animate to 0 (closed) or 1 (open), for the close button. */
     onSettle: (Float) -> Unit,
     onJump: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
@@ -119,12 +126,16 @@ fun QueueSheet(
         if (progress > 0.5f && currentIndex >= 0) list.scrollToItem(currentIndex.coerceAtLeast(0))
     }
 
-    // Pulling the list down while it's at the top drags the whole sheet down.
+    // Nested scroll: a list scrolled down scrolls back up first; once it is at the top,
+    // the rest of a downward pull moves the whole sheet 1:1, and an upward pull on a
+    // partly open sheet opens it before the list scrolls. Letting go settles by velocity.
     val pullDown = remember(sheetHeightPx) {
         object : NestedScrollConnection {
+            var pulling = false
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < 0 && liveProgress() < 1f) {
-                    onProgress((liveProgress() - available.y / sheetHeightPx).coerceIn(0f, 1f))
+                if (source == NestedScrollSource.UserInput && available.y < 0 && liveProgress() < 1f) {
+                    if (!pulling) { pulling = true; onDragStart() }
+                    onDrag(available.y)
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
@@ -132,15 +143,17 @@ fun QueueSheet(
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (available.y > 0 && source == NestedScrollSource.UserInput) {
-                    onProgress((liveProgress() - available.y / sheetHeightPx).coerceIn(0f, 1f))
+                    if (!pulling) { pulling = true; onDragStart() }
+                    onDrag(available.y)
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (liveProgress() < 1f) {
-                    onSettle(if (available.y > 900f || liveProgress() < 0.75f) 0f else 1f)
+                if (pulling || liveProgress() < 1f) {
+                    pulling = false
+                    onRelease(available.y)
                     return available
                 }
                 return Velocity.Zero
@@ -159,20 +172,18 @@ fun QueueSheet(
         // Header: grab here to drag the sheet down
         Column(
             Modifier.fillMaxWidth()
-                .pointerInput(sheetHeightPx) {
-                    detectVerticalDragGestures(
-                        onDragEnd = { onSettle(if (liveProgress() < 0.8f) 0f else 1f) },
-                        onDragCancel = { onSettle(1f) },
-                    ) { change, dy ->
-                        change.consume()
-                        onProgress((liveProgress() - dy / sheetHeightPx).coerceIn(0f, 1f))
-                    }
-                }
+                .draggable(
+                    rememberDraggableState { dy -> onDrag(dy) },
+                    Orientation.Vertical,
+                    onDragStarted = { onDragStart() },
+                    onDragStopped = { v -> onRelease(v) },
+                )
+                .testTag("queueHandle")
                 .padding(top = 10.dp, bottom = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(OnGlass.copy(alpha = 0.6f)))
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp),
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Up next", style = MaterialTheme.typography.titleLarge, color = Fg)
@@ -279,7 +290,7 @@ private fun QueueRow(
     Row(
         Modifier.fillMaxWidth().height(ROW)
             // Opaque first, so the red swipe-to-remove layer never shows through.
-            .background(if (lifted) Color(0xFF2E2E2E) else Panel)
+            .background(if (lifted) dev.senvor.ember.ui.theme.CardHigh else Panel)
             .background(if (current) Accent.copy(alpha = 0.14f) else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(start = 16.dp, end = 4.dp),

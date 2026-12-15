@@ -1,5 +1,6 @@
 package dev.senvor.ember.ui
 
+import dev.senvor.ember.ui.theme.Fg
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -96,13 +97,13 @@ fun Art(url: String, modifier: Modifier = Modifier, corner: Dp = 8.dp) {
 private fun ArtPlaceholder() {
     Box(
         Modifier.fillMaxSize().background(
-            Brush.linearGradient(listOf(Color(0xFF2A2A2A), Color(0xFF1E1E1E)))
+            Brush.linearGradient(listOf(Color(0xFF3A3A3A), Color(0xFF282828)))
         ),
         contentAlignment = Alignment.Center
     ) {
         Image(
             painterResource(R.drawable.ic_notification), null,
-            modifier = Modifier.fillMaxSize(0.38f).alpha(0.18f)
+            modifier = Modifier.fillMaxSize(0.38f).alpha(0.35f)
         )
     }
 }
@@ -137,7 +138,14 @@ fun Color.forBackdrop(): Color {
     androidx.core.graphics.ColorUtils.colorToHSL(this.toArgb(), hsl)
     hsl[1] = hsl[1].coerceAtMost(0.8f)
     hsl[2] = hsl[2].coerceIn(0.20f, 0.36f)
-    return Color(androidx.core.graphics.ColorUtils.HSLToColor(hsl))
+    // HSL lightness alone lets yellows and greens get too bright for white text:
+    // darken until white reads at 4.5:1, but never below the minimum lightness floor.
+    var c = androidx.core.graphics.ColorUtils.HSLToColor(hsl)
+    while (androidx.core.graphics.ColorUtils.calculateContrast(android.graphics.Color.WHITE, c) < 4.5 && hsl[2] > 0.16f) {
+        hsl[2] -= 0.02f
+        c = androidx.core.graphics.ColorUtils.HSLToColor(hsl)
+    }
+    return Color(c)
 }
 
 data class TrackAction(val label: String, val icon: ImageVector, val onClick: () -> Unit)
@@ -165,10 +173,10 @@ fun TrackRow(
     ) {
         leading?.invoke()
         Box {
-            Art(track.smallArt, Modifier.size(52.dp), corner = 6.dp)
+            Art(track.smallArt, Modifier.size(48.dp), corner = 8.dp)
             if (playing) {
                 Box(
-                    Modifier.size(52.dp).clip(RoundedCornerShape(6.dp))
+                    Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))
                         .background(Color.Black.copy(alpha = 0.55f)),
                     contentAlignment = Alignment.Center
                 ) { PlayingBars() }
@@ -274,14 +282,33 @@ fun PlayingBars(color: Color = Accent, height: Dp = 16.dp) {
 
 
 @Composable
-fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
+fun SectionTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    // Big bold header with an optional small grey line above it, like Spotify's shelves.
     Row(
-        modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 22.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+        modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 24.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.Bottom
     ) {
-        Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium, color = Dim,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                color = Fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
         trailing?.invoke()
     }
+}
+
+/** A colour from the cover fading down into the page, for playlist and artist headers. */
+@Composable
+fun ArtHeaderGradient(art: String?, modifier: Modifier = Modifier, height: Dp? = 260.dp) {
+    val c = rememberArtColor(art).forBackdrop()
+    Box(modifier.fillMaxWidth().then(if (height != null) Modifier.height(height) else Modifier).background(
+        Brush.verticalGradient(listOf(c.copy(alpha = 0.85f), c.copy(alpha = 0.35f), Color.Transparent))))
 }
 
 @Composable
@@ -303,8 +330,9 @@ fun EmptyNote(icon: ImageVector, title: String, body: String, modifier: Modifier
 @Composable
 fun Skeleton(modifier: Modifier) {
     val t = rememberInfiniteTransition(label = "sk")
-    val a by t.animateFloat(0.35f, 0.7f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "a")
-    Box(modifier.clip(RoundedCornerShape(8.dp)).background(Card.copy(alpha = a)))
+    val a by t.animateFloat(0.55f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "a")
+    // CardHigh, not Card: the shimmer has to show on the dark background, not melt into it.
+    Box(modifier.clip(RoundedCornerShape(8.dp)).background(dev.senvor.ember.ui.theme.CardHigh.copy(alpha = a)))
 }
 
 val QueueIcon = Icons.AutoMirrored.Rounded.QueueMusic

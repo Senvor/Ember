@@ -207,6 +207,55 @@ class PlayerSheetState(initial: Float, private val scope: CoroutineScope) {
     }
 }
 
+/**
+ * The "Up next" queue inside full-screen Now Playing, built like [PlayerSheetState]:
+ * [progress] runs 0 (closed) to 1 (open), follows the finger 1:1 over [travel] pixels,
+ * and letting go springs it open or closed by distance and speed, carrying the
+ * finger's velocity into the spring so it never stops dead and restarts.
+ */
+@Stable
+class QueueSheetState(private val scope: CoroutineScope) {
+    var progress by mutableFloatStateOf(0f)
+        private set
+    /** Pixels between closed and open: the sheet's own height, set by the layout. */
+    var travel by mutableFloatStateOf(1f)
+    private var job: Job? = null
+    private var startedOpen = false
+
+    fun dragStarted() { job?.cancel(); startedOpen = progress > 0.5f }
+
+    fun dragBy(dy: Float) {
+        job?.cancel()
+        progress = (progress - dy / travel.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    }
+
+    /** Let go. [velocity] is px/s, down positive. A flick decides; otherwise distance does,
+     *  with a little hysteresis so a short pull from either end falls back where it was. */
+    fun settle(velocity: Float = 0f) {
+        val target = when {
+            velocity < -700f -> 1f
+            velocity > 700f -> 0f
+            startedOpen -> if (progress > 0.7f) 1f else 0f
+            else -> if (progress > 0.25f) 1f else 0f
+        }
+        animateTo(target, -velocity / travel.coerceAtLeast(1f))
+    }
+
+    fun open() { startedOpen = progress > 0.5f; animateTo(1f) }
+    fun close() { startedOpen = progress > 0.5f; animateTo(0f) }
+    fun snapTo(v: Float) { job?.cancel(); progress = v.coerceIn(0f, 1f) }
+
+    private fun animateTo(target: Float, velocity: Float = 0f) {
+        job?.cancel()
+        job = scope.launch {
+            animate(progress, target, velocity,
+                spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { v, _ ->
+                progress = v.coerceIn(0f, 1f)
+            }
+        }
+    }
+}
+
 /** Clip for the sheet: the rounded mini card at 0, the whole screen at 1. */
 private class SheetShape(
     private val p: Float, private val insetPx: Float, private val topPx: Float,
@@ -262,24 +311,18 @@ fun PlayerSheet(
     val density = LocalDensity.current
 
     // The "Up next" sheet inside full screen: 0 closed .. 1 open.
-    var queue by remember { mutableFloatStateOf(0f) }
-    var queueJob by remember { mutableStateOf<Job?>(null) }
-    val settleQueue: (Float) -> Unit = { to ->
-        queueJob?.cancel()
-        queueJob = scope.launch {
-            animate(queue, to, animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { v, _ -> queue = v.coerceIn(0f, 1f) }
-        }
-    }
+    val qs = remember { QueueSheetState(scope) }
+    val settleQueue: (Float) -> Unit = { to -> if (to >= 0.5f) qs.open() else qs.close() }
 
     val expanded by remember { derivedStateOf { state.progress > 0.5f } }
     val showMini by remember { derivedStateOf { state.progress < 0.98f } }
-    val queueOpen by remember { derivedStateOf { queue > 0f } }
+    val queueOpen by remember { derivedStateOf { qs.progress > 0f } }
     // Collapsing the player always closes the queue first.
-    LaunchedEffect(expanded) { if (!expanded && queue > 0f) settleQueue(0f) }
+    LaunchedEffect(expanded) { if (!expanded && qs.progress > 0f) qs.close() }
 
     // Back: close the queue first, then shrink the player back into the mini card.
     BackHandler(enabled = expanded) { state.collapse() }
-    BackHandler(enabled = queueOpen) { settleQueue(0f) }
+    BackHandler(enabled = queueOpen) { qs.close() }
 
     // Kept across rotation and process death, like which tab is open.
     var showLyrics by rememberSaveable { mutableStateOf(false) }
@@ -299,17 +342,16 @@ fun PlayerSheet(
     // Drag: which thing the finger moves is decided by the first movement and kept
     // until it lifts, so the queue and the player never fight over one swipe.
     var mode by remember { mutableIntStateOf(0) } // 0 undecided, 1 player, 2 queue
-    var queueStartedOpen by remember { mutableStateOf(false) }
     var sheetH by remember { mutableFloatStateOf(1f) }
     val drag = rememberDraggableState { dy ->
         if (mode == 0) {
-            queueStartedOpen = queue > 0.5f
-            mode = if (queue > 0f || (state.progress >= 0.999f && dy < 0f)) 2 else 1
+            // An open (or opening) queue owns the swipe; on a fully open player an upward
+            // swipe starts pulling the queue, and anything else moves the player itself,
+            // so a swipe down with the queue closed still collapses the player.
+            mode = if (qs.progress > 0f || (state.progress >= 0.999f && dy < 0f)) 2 else 1
+            if (mode == 2) qs.dragStarted()
         }
-        if (mode == 2) {
-            queueJob?.cancel()
-            queue = (queue - dy / (sheetH * 0.9f)).coerceIn(0f, 1f)
-        } else state.dragBy(dy)
+        if (mode == 2) qs.dragBy(dy) else state.dragBy(dy)
     }
 
     val artScale by animateFloatAsState(
@@ -321,7 +363,7 @@ fun PlayerSheet(
     BoxWithConstraints(modifier.fillMaxSize()) {
         val fullH = constraints.maxHeight.toFloat()
         val bottomPx = with(density) { (bottomBar + MiniPlayerHeight).toPx() }
-        SideEffect { sheetH = fullH; state.travel = (fullH - bottomPx).coerceAtLeast(1f) }
+        SideEffect { sheetH = fullH; state.travel = (fullH - bottomPx).coerceAtLeast(1f); qs.travel = fullH * 0.9f }
         val sheetHdp = maxHeight * 0.9f
         Box(
             Modifier.fillMaxSize()
@@ -334,16 +376,9 @@ fun PlayerSheet(
                 .onGloballyPositioned { coords.root = it }
                 .draggable(
                     drag, Orientation.Vertical,
-                    onDragStarted = { mode = 0; queueJob?.cancel() },
+                    onDragStarted = { mode = 0 },
                     onDragStopped = { v ->
-                        if (mode == 2) {
-                            settleQueue(when {
-                                v < -800f -> 1f
-                                v > 800f -> 0f
-                                queueStartedOpen -> if (queue > 0.8f) 1f else 0f
-                                else -> if (queue > 0.18f) 1f else 0f
-                            })
-                        } else state.settle(v)
+                        if (mode == 2) qs.settle(v) else state.settle(v)
                         mode = 0
                     },
                 )
@@ -372,8 +407,18 @@ fun PlayerSheet(
 
             // Full-screen player. It stays composed so the first frame of a drag is
             // already laid out; while collapsed it is hidden from touch and TalkBack.
+            // As the queue rises the player recedes with it: it shrinks a little, fades and
+            // moves up, all read from the queue's progress in the draw layer (no recomposition).
             Box(
                 Modifier.fillMaxSize()
+                    .graphicsLayer {
+                        val q = qs.progress
+                        val sc = 1f - 0.08f * q
+                        scaleX = sc; scaleY = sc
+                        alpha = 1f - 0.65f * q
+                        translationY = -q * lift * 2.5f
+                        transformOrigin = TransformOrigin(0.5f, 0.3f)
+                    }
                     .then(if (expanded) Modifier.testTag("nowPlaying") else Modifier.clearAndSetSemantics { })
             ) {
                 FullPlayer(
@@ -424,24 +469,26 @@ fun PlayerSheet(
             if (queueOpen) {
                 Box(
                     Modifier.fillMaxSize()
-                        .graphicsLayer { alpha = queue }
+                        .graphicsLayer { alpha = qs.progress }
                         .background(Color.Black.copy(alpha = 0.55f))
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { settleQueue(0f) }
                 )
                 QueueSheet(
                     p = p,
-                    progress = queue,
+                    progress = qs.progress,
                     sheetHeightPx = fullH * 0.9f,
                     tint = tint,
-                    onProgress = { queueJob?.cancel(); queue = it },
+                    onDragStart = qs::dragStarted,
+                    onDrag = qs::dragBy,
+                    onRelease = qs::settle,
                     onSettle = settleQueue,
                     onJump = vm::jumpTo,
                     onMove = vm::move,
                     onRemove = vm::removeAt,
                     onClearUpcoming = vm::clearUpcoming,
                     modifier = Modifier.align(Alignment.BottomCenter).height(sheetHdp)
-                        .graphicsLayer { translationY = (1f - queue) * fullH * 0.9f },
-                    current = { queue },
+                        .graphicsLayer { translationY = (1f - qs.progress) * fullH * 0.9f },
+                    current = { qs.progress },
                 )
             }
         }

@@ -1,5 +1,8 @@
 package dev.senvor.ember.ui.screens
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import dev.senvor.ember.ui.theme.Fg
+import dev.senvor.ember.ui.theme.Card
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -155,7 +158,9 @@ private fun CapRow(mb: Int, set: (Int) -> Unit) {
         listOf(250, 500, 1000, 2000).forEach { n ->
             FilterChip(selected = mb == n, onClick = { set(n) },
                 label = { Text(if (n >= 1000) "${n / 1000} GB" else "$n MB") },
-                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent, selectedLabelColor = Color.Black))
+                colors = FilterChipDefaults.filterChipColors(containerColor = Card, labelColor = Fg,
+                    selectedContainerColor = Color.White, selectedLabelColor = Color.Black),
+                shape = RoundedCornerShape(20.dp), border = null)
         }
     }
 }

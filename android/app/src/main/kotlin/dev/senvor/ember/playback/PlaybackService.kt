@@ -261,6 +261,8 @@ class PlaybackService : MediaLibraryService() {
             saveQueue()
             maybeAutoplay()
             updateWidget()
+            // Offline and this song isn't saved: it can't stream, so move on to a saved one.
+            handler.post { skipToSavedIfOffline() }
         }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
@@ -299,6 +301,11 @@ class PlaybackService : MediaLibraryService() {
             // be skipped through in seconds. Then it waits for the user to press play.
             val offline = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
                 error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+            if (offline && !dev.senvor.ember.data.Connectivity.isOnline) {
+                // Really offline: jump to the next saved song (or pause and say so).
+                if (skipToSavedIfOffline()) { player.prepare(); player.play() }
+                return
+            }
             if (!offline && player.hasNextMediaItem()) {
                 player.seekToNextMediaItem()
                 player.prepare()
@@ -312,7 +319,40 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /** When the queue is about to run out, add related songs (like desktop Auto play). */
+    private fun isSaved(i: Int): Boolean =
+        dev.senvor.ember.data.Downloads.fileFor(player.getMediaItemAt(i).mediaId) != null
+
+    /**
+     * While offline only saved songs can play. If the current song isn't saved, seek to the
+     * next saved one in play order (shuffle respected); if none is left, pause and say so.
+     * A saved song that is playing is never touched. True when it moved to a saved song.
+     */
+    private fun skipToSavedIfOffline(): Boolean {
+        if (dev.senvor.ember.data.Connectivity.isOnline) return false
+        val n = player.mediaItemCount
+        val cur = player.currentMediaItemIndex
+        if (n == 0 || cur !in 0 until n || isSaved(cur)) return false
+        val tl = player.currentTimeline
+        var i = cur
+        for (step in 0 until n) {
+            i = tl.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+            if (i == C.INDEX_UNSET) break
+            if (isSaved(i)) {
+                player.seekToDefaultPosition(i)
+                return true
+            }
+        }
+        if (player.playWhenReady || player.isPlaying) {
+            player.pause()
+            android.widget.Toast.makeText(this, "You're offline and no saved songs are left in the queue",
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+        return false
+    }
+
     private fun maybeAutoplay() {
+        // Related songs need the internet; offline, the queue just ends.
+        if (!dev.senvor.ember.data.Connectivity.isOnline) return
         if (!Store.autoplay || player.repeatMode != Player.REPEAT_MODE_OFF) return
         val count = player.mediaItemCount
         if (count == 0 || player.currentMediaItemIndex < count - 1) return

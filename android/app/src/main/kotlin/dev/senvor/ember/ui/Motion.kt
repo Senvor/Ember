@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 /** Shrinks a little while pressed and springs back, so taps feel physical. */
-fun Modifier.pressScale(source: MutableInteractionSource, pressed: Float = 0.94f): Modifier = composed {
+fun Modifier.pressScale(source: MutableInteractionSource, pressed: Float = 0.97f): Modifier = composed {
     val down by source.collectIsPressedAsState()
     val s by animateFloatAsState(
         if (down) pressed else 1f,

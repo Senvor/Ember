@@ -1,5 +1,7 @@
 package dev.senvor.ember.ui
 
+import dev.senvor.ember.ui.theme.Bg
+import androidx.compose.ui.graphics.Brush
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -51,6 +53,10 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -181,6 +187,21 @@ private fun EmberApp(
     }
     LaunchedEffect(Unit) { vm.toasts.collect { snackbar.currentSnackbarDismiss(); snackbar.showSnackbar(it) } }
 
+    // Offline: from Home or Search, go to Library -> Saved, where everything still plays.
+    // Not while Now Playing, Settings or a sheet is open: that would pull the rug out.
+    val online by vm.online.collectAsStateWithLifecycle()
+    val banner by vm.netBanner.collectAsStateWithLifecycle()
+    val homeState by vm.home.collectAsStateWithLifecycle()
+    val searchState by vm.search.collectAsStateWithLifecycle()
+    val busyElsewhere = playerOpen || settings || homeState.artist != null || searchState.open != null
+    LaunchedEffect(online) {
+        if (!online && (tab == 0 || tab == 1) && !busyElsewhere) {
+            libraryTab = 1
+            tab = 2
+            pager.animateScrollToPage(2)
+        }
+    }
+
     // NavigationBar is 80dp tall plus the gesture/3-button bar under it (edge to edge).
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val navH = 80.dp + navInset
@@ -224,6 +245,16 @@ private fun EmberApp(
 
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = navH + miniSpace))
 
+        // "You're offline" / "Back online" strip that slides down from the top.
+        AnimatedVisibility(
+            visible = banner != EmberViewModel.NetBanner.None && sheet.progress < 0.5f,
+            enter = slideInVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) { -it } + fadeIn(),
+            exit = slideOutVertically(tween(260)) { -it } + fadeOut(tween(200)),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            NetBannerStrip(banner)
+        }
+
         AnimatedVisibility(
             visible = somethingPlaying,
             enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it / 6 } + fadeIn(),
@@ -233,11 +264,13 @@ private fun EmberApp(
         }
 
         // The bottom bar slides away as the player expands, and back as it shrinks.
+        // Spotify-style: the bar has no slab of its own, the page fades into the background behind it.
         NavigationBar(
-            containerColor = Panel, tonalElevation = 0.dp,
+            containerColor = Color.Transparent, tonalElevation = 0.dp,
             modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer {
                 translationY = sheet.progress * navHpx
-            },
+            }.background(Brush.verticalGradient(
+                0f to Bg.copy(alpha = 0f), 0.22f to Bg.copy(alpha = 0.9f), 0.45f to Bg.copy(alpha = 0.97f), 1f to Bg)),
         ) {
             val items = listOf(
                 Triple("Home", Icons.Rounded.Home, "navHome"),
@@ -259,9 +292,9 @@ private fun EmberApp(
                     label = { Text(label) },
                     modifier = Modifier.testTag(tag),
                     colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color.Black,
-                        indicatorColor = Accent,
-                        selectedTextColor = Accent,
+                        selectedIconColor = Color.White,
+                        indicatorColor = Accent.copy(alpha = 0.22f),
+                        selectedTextColor = Color.White,
                         unselectedIconColor = Dim,
                         unselectedTextColor = Dim,
                     )
@@ -273,3 +306,32 @@ private fun EmberApp(
 }
 
 private fun SnackbarHostState.currentSnackbarDismiss() { currentSnackbarData?.dismiss() }
+
+@Composable
+private fun NetBannerStrip(banner: EmberViewModel.NetBanner) {
+    // Kept while it slides out, so the text doesn't change under the exit animation.
+    var last by remember { mutableStateOf(banner) }
+    if (banner != EmberViewModel.NetBanner.None) last = banner
+    val showOff = last == EmberViewModel.NetBanner.Offline
+    androidx.compose.foundation.layout.Row(
+        Modifier
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+            .background(if (showOff) dev.senvor.ember.ui.theme.CardHigh else Accent)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .testTag("netBanner"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            if (showOff) Icons.Rounded.CloudOff else Icons.Rounded.Wifi, null,
+            tint = if (showOff) dev.senvor.ember.ui.theme.Fg else Color.Black,
+            modifier = Modifier.padding(end = 10.dp),
+        )
+        Text(
+            if (showOff) "You're offline \u2014 showing your saved songs" else "Back online",
+            color = if (showOff) dev.senvor.ember.ui.theme.Fg else Color.Black,
+            style = androidx.compose.material3.MaterialTheme.typography.labelLarge,
+        )
+    }
+}
