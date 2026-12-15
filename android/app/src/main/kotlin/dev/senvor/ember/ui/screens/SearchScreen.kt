@@ -22,6 +22,7 @@ import dev.senvor.ember.ui.SearchMode
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -198,19 +199,29 @@ fun SearchScreen(
                                     overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        Row(Modifier.padding(top = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // FlowRow: on a 320dp phone the buttons wrap instead of clipping "Save".
+                        FlowRow(
+                            Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             Button(
                                 onClick = { vm.playAll(open.tracks) }, enabled = open.tracks.isNotEmpty(),
                                 colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black),
                                 modifier = Modifier.testTag("pl_play"),
-                            ) { Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(4.dp)); Text("Play") }
+                            ) { Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(4.dp)); Text("Play", maxLines = 1) }
                             OutlinedButton(onClick = { vm.playAll(open.tracks, start = open.tracks.indices.random(), shuffle = true) },
                                 enabled = open.tracks.isNotEmpty()) {
-                                Icon(Icons.Rounded.Shuffle, null); Spacer(Modifier.width(4.dp)); Text("Shuffle")
+                                Icon(Icons.Rounded.Shuffle, null); Spacer(Modifier.width(4.dp)); Text("Shuffle", maxLines = 1)
                             }
                             OutlinedButton(onClick = { vm.keepPlaylist(open.title, open.tracks) },
                                 enabled = open.tracks.isNotEmpty(), modifier = Modifier.testTag("pl_save")) {
-                                Icon(Icons.Rounded.LibraryAdd, null); Spacer(Modifier.width(4.dp)); Text("Save")
+                                Icon(Icons.Rounded.LibraryAdd, null); Spacer(Modifier.width(4.dp)); Text("Save", maxLines = 1)
+                            }
+                            // Saves it to Library and keeps every song on the phone.
+                            OutlinedButton(onClick = { vm.keepAndDownload(open.title, open.tracks) },
+                                enabled = open.tracks.isNotEmpty(), modifier = Modifier.testTag("pl_download")) {
+                                Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(4.dp)); Text("Download", maxLines = 1)
                             }
                         }
                         if (open.loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Card)

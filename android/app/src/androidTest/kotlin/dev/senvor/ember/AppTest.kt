@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -311,10 +312,10 @@ class AppTest {
                 rule.onAllNodesWithText("You're offline", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
             if (banner) log("offline: banner shown") else err("offline: no 'You're offline' banner after the connection dropped")
-            val moved = waitFor(8_000) { shown("libTab_Saved") }
-            if (moved) log("offline: Home -> Library > Saved") else err("offline: did not move from Home to Library when offline")
+            val moved = waitFor(8_000) { shown("libSaved") }
+            if (moved) log("offline: Home -> Library > Downloaded") else err("offline: did not move from Home to Library when offline")
             val emptyOrList = rule.onAllNodesWithTag("offlineEmpty").fetchSemanticsNodes().isNotEmpty() ||
-                rule.onAllNodesWithText("Play all").fetchSemanticsNodes().isNotEmpty()
+                rule.onAllNodesWithText("Play").fetchSemanticsNodes().isNotEmpty()
             log("offline: saved tab shows ${if (rule.onAllNodesWithTag("offlineEmpty").fetchSemanticsNodes().isNotEmpty()) "the offline empty state" else "saved songs"}")
             if (!emptyOrList) err("offline: Saved tab shows neither saved songs nor the offline empty state")
             shot("30-offline-saved")
@@ -323,11 +324,101 @@ class AppTest {
             val back = waitFor(6_000) { rule.onAllNodesWithText("Back online").fetchSemanticsNodes().isNotEmpty() }
             if (back) log("offline: 'Back online' shown") else err("offline: no 'Back online' banner on reconnect")
             Thread.sleep(500)
-            if (shown("libTab_Saved")) log("offline: stayed in Library after reconnect")
+            if (shown("libSaved")) log("offline: stayed in Library after reconnect")
             else err("offline: reconnecting moved the user away from Library")
             shot("31-back-online")
         } finally {
             dev.senvor.ember.data.Connectivity.override = null
+        }
+    }
+
+    // ---------- library (v1.3.11) ----------
+    @Test
+    fun library() {
+        report.writeText("")
+        val store = dev.senvor.ember.data.Store
+        val before = store.current
+        val t = listOf(
+            dev.senvor.ember.data.Track("dQw4w9WgXcQ", "Never Gonna Give You Up", "Rick Astley", "3:33"),
+            dev.senvor.ember.data.Track("kJQP7kiw5Fk", "Despacito", "Luis Fonsi, Daddy Yankee", "4:41"),
+            dev.senvor.ember.data.Track("9bZkp7q19f0", "Gangnam Style", "PSY", "4:12"),
+            dev.senvor.ember.data.Track("JGwWNGJdvx8", "Shape of You", "Ed Sheeran", "4:23"),
+        )
+        try {
+            rule.runOnUiThread {
+                store.savePlaylist("CI Mix", t)
+                store.savePlaylist("A Short One", t.take(1))
+                store.update { it.copy(libSortAz = false, libGrid = false) }
+            }
+            waitFor(30_000) { rule.onAllNodesWithTag("navLibrary").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("navLibrary").performClick()
+            if (!waitFor(8_000) { shown("libHeader") }) err("library: header not shown")
+            for (c in listOf("Playlists", "Artists", "Downloaded"))
+                if (rule.onAllNodesWithTag("libChip_$c").fetchSemanticsNodes().isEmpty()) err("library: no $c chip")
+            if (!shown("libItem_liked")) err("library: Liked Songs not pinned at the top")
+            if (!shown("libItem_saved")) err("library: Downloaded not pinned at the top")
+            val rows = rule.onAllNodesWithTag("playlistRow").fetchSemanticsNodes().size
+            if (rows >= 2) log("library: $rows playlist rows") else err("library: expected 2+ playlist rows, saw $rows")
+            shot("40-library-list")
+
+            // Sort + view live behind one button and are remembered.
+            rule.onNodeWithTag("libSort").performClick(); Thread.sleep(400)
+            rule.onNodeWithTag("libSort_az").performClick(); Thread.sleep(400)
+            if (!store.current.libSortAz) err("library: A-Z sort not saved")
+            rule.onNodeWithTag("libSort").performClick(); Thread.sleep(400)
+            rule.onNodeWithTag("libView_grid").performClick(); Thread.sleep(800)
+            if (!store.current.libGrid) err("library: grid view not saved")
+            shot("41-library-grid")
+            rule.onNodeWithTag("libSort").performClick(); Thread.sleep(400)
+            rule.onNodeWithTag("libView_list").performClick(); Thread.sleep(400)
+
+            // Artists chip
+            rule.onNodeWithTag("libChip_Artists").performScrollTo().performClick(); Thread.sleep(800)
+            val artists = rule.onAllNodesWithTag("artistRow").fetchSemanticsNodes().size
+            if (artists >= 4) log("library: $artists artists") else err("library: expected 4+ artists, saw $artists")
+            shot("42-library-artists")
+            back()   // Back clears the chip first
+            if (!waitFor(4_000) { shown("libItem_liked") }) err("library: back did not clear the filter chip")
+
+            // Open a playlist: header, Play, Download, its songs
+            // Playlists chip + A-Z (set above): "CI Mix" is high on the list, clear of the miniplayer.
+            rule.onNodeWithTag("libChip_Playlists").performScrollTo().performClick(); Thread.sleep(800)
+            rule.onNodeWithText("CI Mix").performClick()
+            if (!waitFor(6_000) { shown("libDetailTitle") }) err("library: playlist did not open")
+            for (tag in listOf("libPlay", "libDownload"))
+                if (!shown(tag)) err("library: playlist page has no $tag")
+            val songs = rule.onAllNodesWithTag("libTrack").fetchSemanticsNodes().size
+            if (songs == 4) log("library: playlist shows 4 songs") else err("library: playlist shows $songs songs, expected 4")
+            shot("43-playlist-open")
+
+            // Download it: it moves into Downloaded > Playlists
+            rule.onNodeWithTag("libDownload").performClick()
+            if (!waitFor(5_000) { "CI Mix" in store.offlinePlaylists.value }) err("library: Download did not mark the playlist")
+            Thread.sleep(3000)
+            shot("44-playlist-downloading")
+            back()
+            if (!waitFor(4_000) { shown("libHeader") }) err("library: back did not close the playlist")
+            rule.onNodeWithTag("libChip_Playlists").performScrollTo().performClick(); Thread.sleep(400)
+            rule.onNodeWithTag("libChip_Downloaded").performScrollTo().performClick(); Thread.sleep(800)
+            if (rule.onAllNodesWithTag("offlinePlaylistRow").fetchSemanticsNodes().isNotEmpty())
+                log("library: downloaded playlist listed under Downloaded")
+            else err("library: downloaded playlist missing from Downloaded")
+            shot("45-library-downloaded")
+            rule.onNodeWithTag("libChip_clear").performScrollTo().performClick(); Thread.sleep(400)
+
+            // Up next / queue still reachable: + menu has Save queue and Spotify import
+            rule.onNodeWithTag("libAdd").performClick(); Thread.sleep(400)
+            if (!shown("spotifyImport")) err("library: + menu has no Spotify import")
+            back()
+        } catch (e: Throwable) {
+            err("library: FAILED $e")
+        } finally {
+            rule.runOnUiThread {
+                store.markOffline("CI Mix", false)
+                store.deletePlaylist("CI Mix")
+                store.deletePlaylist("A Short One")
+                store.update { before }
+            }
         }
     }
 
@@ -399,8 +490,9 @@ class AppTest {
         // 7. Library
         rule.onNodeWithTag("navLibrary").performClick()
         shot("06-library-queue")
-        runCatching { rule.onNodeWithTag("libTab_Saved").performClick(); shot("07-library-saved") }
-            .onFailure { err("library Saved tab: $it") }
+        runCatching { rule.onNodeWithTag("libChip_Downloaded").performScrollTo().performClick(); shot("07-library-downloaded") }
+            .onFailure { err("library Downloaded chip: $it") }
+        runCatching { rule.onNodeWithTag("libChip_Downloaded").performScrollTo().performClick() }
 
         // 8. Settings
         rule.onNodeWithTag("navHome").performClick()
@@ -652,12 +744,14 @@ class AppTest {
         runCatching {
             rule.onNodeWithTag("navLibrary").performClick()
             Thread.sleep(800)
-            rule.onNodeWithTag("libTab_Liked").performClick()
+            rule.onNodeWithTag("libItem_liked").performClick()
             Thread.sleep(1500)
-            log("liked tab rows: ${rule.onAllNodesWithTag("likedRow").fetchSemanticsNodes().size}")
+            log("liked rows: ${rule.onAllNodesWithTag("likedRow").fetchSemanticsNodes().size}")
             shot("19-liked")
-            rule.onNodeWithTag("libTab_Playlists").performClick()
+            rule.onNodeWithTag("libBack").performClick()
             Thread.sleep(800)
+            rule.onNodeWithTag("libAdd").performClick()
+            Thread.sleep(500)
             rule.onNodeWithTag("spotifyImport").performClick()
             Thread.sleep(800)
             shot("20-spotify-import")

@@ -17,6 +17,10 @@ object Store {
     private val _playlists = MutableStateFlow<Map<String, List<Track>>>(emptyMap())
     val playlists: StateFlow<Map<String, List<Track>>> = _playlists.asStateFlow()
 
+    /** Playlists the user chose to keep downloaded (by name). Their songs live in [Downloads]. */
+    private val _offlinePlaylists = MutableStateFlow<Set<String>>(emptySet())
+    val offlinePlaylists: StateFlow<Set<String>> = _offlinePlaylists.asStateFlow()
+
     private val _settings = MutableStateFlow(Settings())
     val settings: StateFlow<Settings> = _settings.asStateFlow()
 
@@ -32,6 +36,10 @@ object Store {
         val autoOffline: Boolean = true,
         val offlineWifiOnly: Boolean = true,
         val offlineCapMb: Int = 500,
+        /** Library: sort playlists, artists and downloads A-Z instead of most recent first. */
+        val libSortAz: Boolean = false,
+        /** Library: covers in a grid instead of a list. */
+        val libGrid: Boolean = false,
     )
 
     fun init(context: Context) {
@@ -46,8 +54,19 @@ object Store {
             autoOffline = prefs.getBoolean("auto_offline", true),
             offlineWifiOnly = prefs.getBoolean("offline_wifi_only", true),
             offlineCapMb = prefs.getInt("offline_cap_mb", 500).coerceIn(100, 10_000),
+            libSortAz = prefs.getBoolean("lib_sort_az", false),
+            libGrid = prefs.getBoolean("lib_grid", false),
         )
         _playlists.value = loadPlaylists()
+        _offlinePlaylists.value = prefs.getStringSet("offline_playlists", emptySet())!!
+            .filter { it in _playlists.value }.toSet()
+    }
+
+    fun markOffline(name: String, on: Boolean) {
+        val s = if (on) _offlinePlaylists.value + name else _offlinePlaylists.value - name
+        _offlinePlaylists.value = s
+        // A copy: SharedPreferences must not be handed a set it already holds.
+        prefs.edit().putStringSet("offline_playlists", HashSet(s)).apply()
     }
 
     val dataSaver get() = _settings.value.dataSaver
@@ -66,6 +85,8 @@ object Store {
             .putBoolean("auto_offline", s.autoOffline)
             .putBoolean("offline_wifi_only", s.offlineWifiOnly)
             .putInt("offline_cap_mb", s.offlineCapMb)
+            .putBoolean("lib_sort_az", s.libSortAz)
+            .putBoolean("lib_grid", s.libGrid)
             .apply()
     }
 
@@ -100,10 +121,23 @@ object Store {
         write("playlists.json", o.toString())
     }
 
-    fun savePlaylist(name: String, tracks: List<Track>) =
-        persistPlaylists(_playlists.value + (name.trim() to tracks))
+    /** Saving (or changing) a playlist moves it to the end, so "Recent" in Library
+     *  (newest last in the file, shown first) puts it at the top. */
+    fun savePlaylist(name: String, tracks: List<Track>) {
+        val n = name.trim()
+        persistPlaylists(LinkedHashMap(_playlists.value - n).apply { put(n, tracks) })
+    }
 
-    fun deletePlaylist(name: String) = persistPlaylists(_playlists.value - name)
+    fun removeFromPlaylist(name: String, id: String) {
+        if (name !in _playlists.value) return
+        // Keep its place in the order: removing a song isn't "recent" activity.
+        persistPlaylists(_playlists.value.mapValues { (k, v) -> if (k == name) v.filter { it.id != id } else v })
+    }
+
+    fun deletePlaylist(name: String) {
+        persistPlaylists(_playlists.value - name)
+        if (name in _offlinePlaylists.value) markOffline(name, false)
+    }
 
     // ---------- files ----------
     @Synchronized

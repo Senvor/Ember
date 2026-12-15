@@ -162,7 +162,9 @@ private fun EmberApp(
     askForNotifications: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var libraryTab by rememberSaveable { mutableIntStateOf(0) }
+    // Library: which filter chip is on, and which collection is open (see LibraryScreen).
+    var libFilter by rememberSaveable { mutableStateOf(dev.senvor.ember.ui.screens.LibFilter.ALL) }
+    var libOpen by rememberSaveable { mutableStateOf<String?>(null) }
     // Whether Now Playing is open survives rotation and process death.
     var playerOpen by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
@@ -187,7 +189,7 @@ private fun EmberApp(
     }
     LaunchedEffect(Unit) { vm.toasts.collect { snackbar.currentSnackbarDismiss(); snackbar.showSnackbar(it) } }
 
-    // Offline: from Home or Search, go to Library -> Saved, where everything still plays.
+    // Offline: from Home or Search, go to Library -> Downloaded, where everything still plays.
     // Not while Now Playing, Settings or a sheet is open: that would pull the rug out.
     val online by vm.online.collectAsStateWithLifecycle()
     val banner by vm.netBanner.collectAsStateWithLifecycle()
@@ -196,7 +198,8 @@ private fun EmberApp(
     val busyElsewhere = playerOpen || settings || homeState.artist != null || searchState.open != null
     LaunchedEffect(online) {
         if (!online && (tab == 0 || tab == 1) && !busyElsewhere) {
-            libraryTab = 1
+            libOpen = null
+            libFilter = dev.senvor.ember.ui.screens.LibFilter.DOWNLOADED
             tab = 2
             pager.animateScrollToPage(2)
         }
@@ -235,7 +238,8 @@ private fun EmberApp(
                         onUpdate = { openUrl(it.apkUrl) }, share = share,
                         onOpenSearch = { tab = 1 })
                     1 -> SearchScreen(vm, pad, searchFocus, share, backEnabled = !playerOpen)
-                    else -> LibraryScreen(vm, pad, libraryTab, { libraryTab = it }, share)
+                    else -> LibraryScreen(vm, pad, libFilter, { libFilter = it }, libOpen, { libOpen = it }, share,
+                        backEnabled = !playerOpen && !settings && tab == 2)
                 }
             }
         }

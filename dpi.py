@@ -11,14 +11,24 @@ SCALE = 1.0
 
 
 def enable():
+    """Per-monitor DPI aware, so Windows never bitmap-stretches the window (or the
+    icons it draws for it). Best API first; each older Windows falls back."""
     if os.name != "nt":
         return
     try:
         import ctypes
         try:
-            ctypes.windll.shcore.SetProcessDpiAwareness(1)  # Windows 8.1+
+            # Windows 10 1703+: per-monitor v2 (title bar and dialogs scale too)
+            if ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+                return
         except Exception:
-            ctypes.windll.user32.SetProcessDPIAware()  # older Windows
+            pass
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)  # Windows 8.1+: per-monitor
+            return
+        except Exception:
+            pass
+        ctypes.windll.user32.SetProcessDPIAware()  # Vista / 7: system aware
     except Exception:
         pass
 
