@@ -221,6 +221,10 @@ Ember wouldn't exist without these projects:
 - [mpv](https://mpv.io/) and [python-mpv](https://github.com/jaseg/python-mpv) - playback
 - [mpv-winbuild](https://github.com/zhongfly/mpv-winbuild) - Windows builds of libmpv
 - [LRCLIB](https://lrclib.net) - synced lyrics
+- [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) - audio streams on Android (GPL-3.0)
+- [Chaquopy](https://chaquo.com/chaquopy/) - runs ytmusicapi and yt-dlp on Android
+- [AndroidX Media3 / ExoPlayer](https://github.com/androidx/media) - playback on Android
+- [Coil](https://github.com/coil-kt/coil) - artwork loading on Android
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) - fonts, under the SIL Open Font License (in `assets/fonts`)
 
 ## Disclaimer
@@ -229,4 +233,6 @@ Ember isn't affiliated with, endorsed by or connected to YouTube or Google. YouT
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE). You're free to use, modify, and share it, as long as the original copyright notice is kept.
+Ember is free software, licensed under the [GNU General Public License v3.0](LICENSE). You're free to use, study, modify and share it. If you share a modified version, it has to stay open source under GPL-3.0 too. Ember moved from MIT to GPL-3.0 in December 2026, because the Android app builds on NewPipe Extractor, which is GPL-3.0.
+
+Copyright (C) 2026 Senvor (Adarsh Kushwaha)

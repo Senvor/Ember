@@ -1495,7 +1495,7 @@ class App:
         body = ttk.Frame(win, style="Panel.TFrame", padding=px(18))
         body.pack(fill="both", expand=True)
         ttk.Label(body, text="Ember", style="Logo.TLabel").pack(anchor="w")
-        ttk.Label(body, text=f"Version {VERSION}  \u00b7  free and open source (MIT)",
+        ttk.Label(body, text=f"Version {VERSION}  \u00b7  free and open source (GPL-3.0)",
                   style="Dim.TLabel").pack(anchor="w", pady=px((2, 12)))
         keys = (("Space", "play / pause"), ("Ctrl + \u2192 / \u2190", "next / previous"),
                 ("Ctrl + \u2191 / \u2193", "volume"), ("Ctrl + S", "shuffle"),
