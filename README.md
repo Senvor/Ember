@@ -14,6 +14,8 @@ A desktop music player that streams from YouTube Music without needing a browser
 
 ---
 
+> **Ember 2 is being rewritten in Rust on the `rust-v2` branch:** a shared Rust core (`rust/crates/ember-core`) with a GPUI desktop app (`rust/crates/ember-desktop`). See [rust/README.md](rust/README.md). v1.3.x below stays the released version until v2 reaches parity.
+
 ## What is it?
 
 Ember is a small music player made in Python. The YouTube Music website is way too heavy for a low-end PC, so Ember skips the browser completely. It searches YouTube Music, grabs just the audio stream, and plays it with mpv. It uses about 60-120 MB of RAM while playing.
@@ -229,6 +231,17 @@ Ember wouldn't exist without these projects:
 - [AndroidX Media3 / ExoPlayer](https://github.com/androidx/media) - playback on Android
 - [Coil](https://github.com/coil-kt/coil) - artwork loading on Android
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) - fonts, under the SIL Open Font License (in `assets/fonts`)
+
+### Ember 2 (Rust rewrite, `rust-v2` branch)
+
+- [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) by Zed Industries - the GPU-accelerated desktop UI (Apache-2.0)
+- [RustyPipe](https://codeberg.org/ThetaDev/rustypipe) - YouTube Music search, artists, charts and stream URLs in Rust (GPL-3.0)
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) - stream fallback, run as a sidecar
+- [rodio](https://github.com/RustAudio/rodio), [Symphonia](https://github.com/pdeljanov/Symphonia) and [cpal](https://github.com/RustAudio/cpal) - decoding and playback
+- [souvlaki](https://github.com/Sinono3/souvlaki) - media keys and OS now-playing controls
+- [discord-rich-presence](https://github.com/vionya/discord-rich-presence) - Discord Rich Presence
+- [Material Symbols](https://github.com/google/material-design-icons) by Google - icons (Apache-2.0)
+- [tokio](https://tokio.rs), [reqwest](https://github.com/seanmonstar/reqwest), [serde](https://serde.rs) and [image](https://github.com/image-rs/image)
 
 ## Disclaimer
 

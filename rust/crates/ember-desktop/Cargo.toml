@@ -1,0 +1,30 @@
+[package]
+name = "ember-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Ember 2 desktop app (GPUI)"
+
+[[bin]]
+name = "ember"
+path = "src/main.rs"
+
+[dependencies]
+ember-core = { path = "../ember-core" }
+gpui = { version = "=0.3.0" }
+gpui_platform = { version = "=0.3.0", features = ["x11", "wayland"] }
+anyhow = "1"
+log = "0.4"
+env_logger = "0.11"
+parking_lot = "0.12"
+futures = "0.3"
+crossbeam-channel = "0.5"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "blocking", "json"] }
+serde = { version = "1", features = ["derive"] }
+md5 = "0.7"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+rodio = { version = "0.23", default-features = false, features = ["playback", "mp4", "symphonia-aac", "symphonia-isomp4"] }
+discord-rich-presence = "1.1"
+souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
+raw-window-handle = "0.6"

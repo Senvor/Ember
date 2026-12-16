@@ -1,0 +1,105 @@
+name: Rust v2
+
+# Ember 2 (Rust core + GPUI desktop). Runs only for the rust-v2 branch and
+# never touches releases.
+on:
+  push:
+    branches: [rust-v2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-v2-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  linux:
+    name: Linux build, tests and smoke run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System libraries
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libx11-xcb-dev \
+            libxcb1-dev libxcb-xkb-dev libxcb-randr0-dev libxi-dev libfontconfig1-dev libfreetype-dev \
+            libvulkan-dev mesa-vulkan-drivers libzstd-dev libssl-dev pkg-config \
+            xvfb imagemagick ffmpeg
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Core unit tests
+        run: cargo test -p ember-core
+
+      - name: Desktop unit tests
+        run: cargo test -p ember-desktop
+
+      - name: Build desktop (release)
+        run: cargo build --release -p ember-desktop
+
+      - name: Live YouTube Music checks (search, radio, artist, charts, stream)
+        continue-on-error: true
+        run: |
+          python3 -m pip install --user -U "yt-dlp[default]"
+          cargo test -p ember-core -- --ignored --nocapture
+
+      - name: Smoke run under Xvfb (plays a real track)
+        env:
+          EMBER_DATA: ${{ runner.temp }}/ember-data
+        run: |
+          set -x
+          mkdir -p "$EMBER_DATA" ../shots
+          # ALSA writes what Ember plays to a file, so we can check real audio came out.
+          printf 'pcm.!default { type file; slave.pcm "null"; file "%s/out.raw"; format "raw" }\n' "$RUNNER_TEMP" > ~/.asoundrc
+          export PATH="$HOME/.local/bin:$PATH"
+          Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &
+          sleep 2
+          export DISPLAY=:99
+          EMBER_SCRIPT="wait 9000; play; wait 20000; status; np; wait 1500; status; quit" \
+            timeout 120 ./target/release/ember > ../shots/smoke.log 2>&1 &
+          APP=$!
+          sleep 8; import -window root ../shots/home-1280x800.png || true
+          sleep 22; import -window root ../shots/playing-1280x800.png || true
+          sleep 3; import -window root ../shots/nowplaying-1280x800.png || true
+          wait $APP || true
+          cat ../shots/smoke.log
+          python3 - "$RUNNER_TEMP/out.raw" <<'PY' | tee ../shots/audio-check.txt
+          import os, struct, sys
+          p = sys.argv[1]
+          if not os.path.exists(p):
+              print("no audio file written"); sys.exit(0)
+          b = open(p, "rb").read()
+          n = len(b) // 4
+          vals = struct.unpack("<%df" % n, b[: n * 4]) if n else ()
+          loud = sum(1 for v in vals if abs(v) > 0.01)
+          print(f"audio bytes={len(b)} samples={n} non_silent={loud}")
+          PY
+
+      - name: Upload screenshots and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ember-v2-linux-smoke
+          path: shots/
+
+      - name: Upload Linux binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: ember-v2-linux-x64
+          path: rust/target/release/ember
