@@ -315,7 +315,7 @@ class AppTest {
             val moved = waitFor(8_000) { shown("libSaved") }
             if (moved) log("offline: Home -> Library > Downloaded") else err("offline: did not move from Home to Library when offline")
             val emptyOrList = rule.onAllNodesWithTag("offlineEmpty").fetchSemanticsNodes().isNotEmpty() ||
-                rule.onAllNodesWithText("Play").fetchSemanticsNodes().isNotEmpty()
+                rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Play")).fetchSemanticsNodes().isNotEmpty()
             log("offline: saved tab shows ${if (rule.onAllNodesWithTag("offlineEmpty").fetchSemanticsNodes().isNotEmpty()) "the offline empty state" else "saved songs"}")
             if (!emptyOrList) err("offline: Saved tab shows neither saved songs nor the offline empty state")
             shot("30-offline-saved")
@@ -446,7 +446,7 @@ class AppTest {
         }
         Thread.sleep(4000) // let covers load
         shot("01-home")
-        log("home: daily mix ${if (rule.onAllNodes(hasText("Try again")).fetchSemanticsNodes().isEmpty()) "loaded" else "failed"}")
+        log("home: daily mix ${if (rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Try again")).fetchSemanticsNodes().isEmpty()) "loaded" else "failed"}")
 
         // 4. Search
         rule.onNodeWithTag("navSearch").performClick()

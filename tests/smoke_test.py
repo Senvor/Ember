@@ -563,6 +563,193 @@ def window_placement():
     del full
 
 
+# ---------- desktop redesign (v1.3.12) ----------
+@section
+def up_next_pinned():
+    import library as L
+    t = lambda i: {"id": i, "title": i.upper(), "artist": "X", "duration": "3:00"}
+    a, b = t("a"), t("b")
+    rows = L.rows("", {"P": [a]}, [a], {}, [], queue=[a, b])
+    kinds = [r["kind"] for r in rows]
+    check("library: Up next pinned after Liked and Downloaded", kinds[:3] == ["liked", "saved", "queue"], str(kinds))
+    q = rows[2]
+    check("library: Up next row title, count and tracks", q["title"] == "Up next"
+          and q["sub"] == "Queue \u00b7 2 songs" and q["tracks"] == [a, b], str(q))
+    check("library: no Up next row when the queue is empty",
+          all(r["kind"] != "queue" for r in L.rows("", {"P": [a]}, [a], {}, [], queue=[])))
+    check("library: Up next stays out of the filter chips",
+          all(r["kind"] != "queue" for f in (L.PLAYLISTS, L.ARTISTS, L.DOWNLOADED)
+              for r in L.rows(f, {"P": [a]}, [a], {"a": {"track": a, "file": "x", "added": 1}}, [], queue=[a])))
+
+
+@section
+def theme_matches_android():
+    import re
+    import theme
+    kt = open(os.path.join(ROOT, "android", "app", "src", "main", "kotlin", "dev", "senvor", "ember", "ui",
+                           "theme", "Theme.kt"), encoding="utf-8").read()
+    colours = {m.group(1): "#" + m.group(2)[2:].lower()
+               for m in re.finditer(r"^val (\w+) = Color\(0x([0-9A-Fa-f]{8})\)", kt, re.M)}
+    pairs = {"Bg": "BG", "Panel": "PANEL", "CardLow": "CARD_LOW", "Card": "CARD", "CardHigh": "CARD_HI",
+             "Fg": "FG", "Dim": "DIM", "Faint": "FAINT", "LineSoft": "LINE_SOFT", "Accent": "ACCENT",
+             "Gold": "GOLD", "OnGlass": "ON_GLASS"}
+    for k, py in pairs.items():
+        check(f"theme.py {py} == Theme.kt {k}", colours.get(k) == getattr(theme, py, None).lower(),
+              f"{getattr(theme, py, None)} vs {colours.get(k)}")
+
+
+@section
+def backdrop_contrast():
+    import glass
+    import theme
+    worst = 99.0
+    steps = [0, 40, 85, 128, 170, 212, 255]
+    for r in steps:
+        for g in steps:
+            for b in steps:
+                c = theme.for_backdrop((r, g, b))
+                worst = min(worst, glass.contrast("#ffffff", c))
+    check("for_backdrop keeps white text at 4.5:1 for every cover colour", worst >= 4.5, f"{worst:.2f}")
+
+
+@section
+def icons_draw():
+    import math
+    import icons
+
+    class Canvas:
+        """Records what an icon draws; no display needed."""
+        def __init__(self):
+            self.items = []
+
+        def _add(self, kind, *a, **k):
+            pts = [v for v in a if isinstance(v, (int, float))]
+            for v in a:
+                if isinstance(v, (list, tuple)):
+                    pts += [x for x in v if isinstance(x, (int, float))]
+            self.items.append((kind, pts))
+            return len(self.items)
+
+        def __getattr__(self, name):
+            if name.startswith("create_"):
+                return lambda *a, **k: self._add(name[7:], *a, **k)
+            raise AttributeError(name)
+
+    bad = []
+    for name in icons.NAMES:
+        for t in (0.0, 0.5, 1.0):
+            cv = Canvas()
+            try:
+                icons.draw(cv, name, 50, 50, 40, "#ffffff", t=t, bg="#121212")
+            except Exception as e:
+                bad.append(f"{name}@{t}: {e!r}")
+                continue
+            pts = [v for _, p in cv.items for v in p]
+            if not cv.items or not pts:
+                bad.append(f"{name}@{t}: drew nothing")
+            elif any(math.isnan(v) or v < 20 or v > 80 for v in pts):
+                bad.append(f"{name}@{t}: outside its box")
+    check(f"every icon draws ({len(icons.NAMES)} icons, 3 morph steps)", not bad, "; ".join(bad[:5]))
+    cv = Canvas()
+    icons.progress_ring(cv, 50, 50, 30, 0.4, "#ff6a1a", "#333333")
+    check("download progress ring draws", len(cv.items) == 2)
+
+
+_GLYPH = r"[\u2190-\u21ff\u2300-\u23ff\u25a0-\u25ff\u2600-\u27bf\u2913\u2b00-\u2bff\U0001F300-\U0001FAFF]"
+
+
+@section
+def desktop_icon_only():
+    import ast
+    import re
+    src = open(os.path.join(ROOT, "ui.py"), encoding="utf-8").read()
+    tree = ast.parse(src)
+    bad = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        fn = node.func
+        name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "")
+        kw = {k.arg: k.value for k in node.keywords if k.arg}
+        if name in ("Button", "Checkbutton", "Radiobutton", "Menubutton"):
+            if "compound" in kw or ("image" in kw and "text" in kw):
+                bad.append(f"L{node.lineno} {name} has an image and text")
+            t = kw.get("text")
+            if isinstance(t, ast.Constant) and isinstance(t.value, str) \
+                    and re.search(_GLYPH, t.value) and re.search(r"[A-Za-z]{2}", t.value):
+                bad.append(f"L{node.lineno} {name} text {t.value!r} mixes a symbol and a word")
+        if name == "IconButton" and "text" in kw:
+            bad.append(f"L{node.lineno} IconButton with text")
+    check("desktop: no button shows an icon and its word together", not bad, "; ".join(bad[:5]))
+    uses = [n.lineno for n in ast.walk(tree)
+            if (isinstance(n, ast.Attribute) and n.attr in ("simpledialog", "messagebox"))
+            or (isinstance(n, ast.Name) and n.id in ("simpledialog", "messagebox"))
+            or (isinstance(n, (ast.Import, ast.ImportFrom)) and any(
+                a.name.split(".")[-1] in ("simpledialog", "messagebox") for a in n.names))
+            or (isinstance(n, ast.ImportFrom) and (n.module or "").endswith(("simpledialog", "messagebox")))]
+    check("ui.py no longer uses Tk's simpledialog / messagebox", not uses, f"lines {uses}")
+
+
+def _kt_block(src, i):
+    """Text of a call starting at the '(' at i, plus its trailing { } lambda."""
+    d, j = 0, i
+    while j < len(src):
+        d += {"(": 1, ")": -1}.get(src[j], 0)
+        if d == 0:
+            break
+        j += 1
+    k = j + 1
+    while k < len(src) and src[k] in " \t\r\n":
+        k += 1
+    end = j + 1
+    if k < len(src) and src[k] == "{":
+        d, m = 0, k
+        while m < len(src):
+            d += {"{": 1, "}": -1}.get(src[m], 0)
+            if d == 0:
+                break
+            m += 1
+        end = m + 1
+    return src[i:end]
+
+
+@section
+def android_icon_only():
+    import re
+    base = os.path.join(ROOT, "android", "app", "src", "main", "kotlin")
+    btn = re.compile(r"\b(Button|OutlinedButton|FilledTonalButton|TextButton|ElevatedButton|"
+                     r"ExtendedFloatingActionButton|AssistChip|SuggestionChip|FilterChip|InputChip)\s*\(")
+    item = re.compile(r"\b(DropdownMenuItem|NavigationBarItem|NavigationRailItem)\s*\(")
+    bad, n = [], 0
+    for dp, _, fs in os.walk(base):
+        for f in fs:
+            if not f.endswith(".kt"):
+                continue
+            src = open(os.path.join(dp, f), encoding="utf-8").read()
+            n += 1
+            for m in btn.finditer(src):
+                b = _kt_block(src, m.end() - 1)
+                if re.search(r"\bIcon\(", b) and re.search(r"\bText\(", b):
+                    bad.append(f"{f}:{src[:m.start()].count(chr(10)) + 1} {m.group(1)}")
+            for m in item.finditer(src):
+                b = _kt_block(src, m.end() - 1)
+                if (m.group(1) == "DropdownMenuItem" and re.search(r"\bleadingIcon\s*=", b)) or \
+                        (m.group(1) != "DropdownMenuItem" and re.search(r"\blabel\s*=\s*\{", b)):
+                    bad.append(f"{f}:{src[:m.start()].count(chr(10)) + 1} {m.group(1)}")
+    check(f"android: no control shows an icon and its word together ({n} files)", n > 0 and not bad,
+          "; ".join(bad[:6]))
+    motion = open(os.path.join(base, "dev", "senvor", "ember", "ui", "Motion.kt"), encoding="utf-8").read()
+    check("android: animations respect reduced motion", "ANIMATOR_DURATION_SCALE" in motion
+          and motion.count("reducedMotion()) return@composed Modifier") >= 5)
+
+
+@section
+def discord_id():
+    import discord_rpc
+    cid = discord_rpc.DISCORD_CLIENT_ID
+    check("Discord client ID is set (a snowflake)", cid.isdigit() and 17 <= len(cid) <= 20, repr(cid))
+
+
 print()
 print(f"{len(PASSES)} passed, {len(FAILS)} failed")
 if FAILS:

@@ -313,16 +313,18 @@ private fun ArtistSheet(
             }
             item {
                 Column(Modifier.padding(horizontal = 24.dp)) {
-                    Row(Modifier.padding(top = 6.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
+                    Row(Modifier.padding(top = 6.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        dev.senvor.ember.ui.PlayAction(
                             onClick = { vm.playAll(open.tracks) }, enabled = open.tracks.isNotEmpty(),
-                            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black),
                             modifier = Modifier.testTag("artist_play"),
-                        ) { Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(4.dp)); Text("Play") }
-                        OutlinedButton(onClick = { vm.playAll(open.tracks, start = open.tracks.indices.random(), shuffle = true) },
-                            enabled = open.tracks.isNotEmpty()) {
-                            Icon(Icons.Rounded.Shuffle, null); Spacer(Modifier.width(4.dp)); Text("Shuffle")
-                        }
+                        )
+                        var mixed by remember { mutableIntStateOf(0) }
+                        dev.senvor.ember.ui.RoundAction(
+                            onClick = { mixed++; vm.playAll(open.tracks, start = open.tracks.indices.random(), shuffle = true) },
+                            description = "Shuffle", enabled = open.tracks.isNotEmpty(),
+                            icon = Icons.Rounded.Shuffle, iconModifier = Modifier.wiggleOnChange(mixed),
+                        )
                     }
                     if (open.loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Card)
                 }
@@ -402,20 +404,17 @@ private fun DailyMixCard(shelf: Shelf, onPlay: () -> Unit, onShuffle: () -> Unit
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (shelf.failed && shelf.tracks.isEmpty()) {
-                    FilledTonalButton(onClick = onRetry) {
-                        Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp).spinWhile(shelf.loading)); Spacer(Modifier.width(6.dp)); Text("Try again")
-                    }
+                    dev.senvor.ember.ui.RoundAction(onClick = onRetry, description = "Try again",
+                        icon = Icons.Rounded.Refresh, iconModifier = Modifier.spinWhile(shelf.loading))
                 } else {
-                    Button(onClick = onPlay, enabled = shelf.tracks.isNotEmpty(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black)) {
-                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp).popOnChange(shelf.tracks.firstOrNull()?.id)); Spacer(Modifier.width(4.dp)); Text("Play")
-                    }
+                    dev.senvor.ember.ui.PlayAction(onClick = onPlay, enabled = shelf.tracks.isNotEmpty(),
+                        iconModifier = Modifier.popOnChange(shelf.tracks.firstOrNull()?.id))
                     var mixed by remember { mutableIntStateOf(0) }
-                    FilledTonalButton(onClick = { mixed++; onShuffle() }, enabled = shelf.tracks.isNotEmpty()) {
-                        Icon(Icons.Rounded.Shuffle, null, Modifier.size(18.dp).wiggleOnChange(mixed)); Spacer(Modifier.width(6.dp)); Text("Shuffle")
-                    }
+                    dev.senvor.ember.ui.RoundAction(onClick = { mixed++; onShuffle() }, description = "Shuffle",
+                        enabled = shelf.tracks.isNotEmpty(), icon = Icons.Rounded.Shuffle,
+                        iconModifier = Modifier.wiggleOnChange(mixed))
                 }
             }
         }

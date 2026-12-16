@@ -77,6 +77,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import dev.senvor.ember.ui.wiggleOnChange
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -215,13 +217,11 @@ private fun LibraryHeader(vm: EmberViewModel) {
             DropdownMenu(menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(
                     text = { Text("Save queue as playlist") },
-                    leadingIcon = { Icon(Icons.Rounded.Save, null) },
                     enabled = p.queue.isNotEmpty(),
                     onClick = { menu = false; naming = true },
                 )
                 DropdownMenuItem(
                     text = { Text("Import a Spotify playlist") },
-                    leadingIcon = { Icon(Icons.Rounded.Download, null) },
                     onClick = { menu = false; importing = true },
                     modifier = Modifier.testTag("spotifyImport"),
                 )
@@ -513,7 +513,7 @@ private fun LibItem(
         }
         DropdownMenu(menu, onDismissRequest = { menu = false }) {
             actions.forEach { a ->
-                DropdownMenuItem(text = { Text(a.label) }, leadingIcon = { Icon(a.icon, null) },
+                DropdownMenuItem(text = { Text(a.label) },
                     onClick = { menu = false; a.onClick() })
             }
         }
@@ -639,14 +639,11 @@ private fun SectionLabel(text: String) {
 @Composable
 private fun PlayShuffleRow(onPlay: () -> Unit, onShuffle: () -> Unit, enabled: Boolean) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = onPlay, enabled = enabled,
-            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black)) {
-            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Play", maxLines = 1)
-        }
-        OutlinedButton(onClick = onShuffle, enabled = enabled) {
-            Icon(Icons.Rounded.Shuffle, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Shuffle", maxLines = 1)
-        }
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        dev.senvor.ember.ui.PlayAction(onClick = onPlay, enabled = enabled, size = 48.dp)
+        var mixed by remember { mutableIntStateOf(0) }
+        dev.senvor.ember.ui.RoundAction(onClick = { mixed++; onShuffle() }, description = "Shuffle", enabled = enabled,
+            size = 44.dp, icon = Icons.Rounded.Shuffle, iconModifier = Modifier.wiggleOnChange(mixed))
     }
 }
 
@@ -710,7 +707,7 @@ private fun LibraryDetail(
                             }
                             DropdownMenu(more, onDismissRequest = { more = false }) {
                                 menuItems.forEach { a ->
-                                    DropdownMenuItem(text = { Text(a.label) }, leadingIcon = { Icon(a.icon, null) },
+                                    DropdownMenuItem(text = { Text(a.label) },
                                         onClick = { more = false; a.onClick() })
                                 }
                             }
@@ -743,21 +740,21 @@ private fun LibraryDetail(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Button(
+                        dev.senvor.ember.ui.PlayAction(
                             onClick = { if (key == "queue") vm.jumpTo(0) else vm.playAll(playable) },
                             enabled = playable.isNotEmpty(),
-                            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black),
                             modifier = Modifier.testTag("libPlay"),
-                        ) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Play", maxLines = 1) }
-                        if (key != "queue") OutlinedButton(
-                            onClick = { vm.playAll(playable, playable.indices.random(), shuffle = true) },
-                            enabled = playable.isNotEmpty(),
-                        ) { Icon(Icons.Rounded.Shuffle, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Shuffle", maxLines = 1) }
-                        if (key == "queue") OutlinedButton(onClick = { naming = true }, enabled = tracks.isNotEmpty(),
-                            modifier = Modifier.testTag("libSaveQueue")) {
-                            Icon(Icons.Rounded.Save, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
-                            Text("Save as playlist", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                        )
+                        var mixed by remember { mutableIntStateOf(0) }
+                        if (key != "queue") dev.senvor.ember.ui.RoundAction(
+                            onClick = { mixed++; vm.playAll(playable, playable.indices.random(), shuffle = true) },
+                            description = "Shuffle", enabled = playable.isNotEmpty(),
+                            icon = Icons.Rounded.Shuffle, iconModifier = Modifier.wiggleOnChange(mixed),
+                        )
+                        if (key == "queue") dev.senvor.ember.ui.RoundAction(
+                            onClick = { naming = true }, description = "Save as playlist", enabled = tracks.isNotEmpty(),
+                            icon = Icons.Rounded.Save, modifier = Modifier.testTag("libSaveQueue"),
+                        )
                         if (plName != null) DownloadButton(
                             state = when {
                                 downloading -> DlState.Running
@@ -847,30 +844,23 @@ private fun DownloadButton(
     state: DlState, have: Int, total: Int, enabled: Boolean,
     onDownload: () -> Unit, onRemove: () -> Unit,
 ) {
-    OutlinedButton(
+    // Icon only: arrow -> progress ring -> check. The count is read out by TalkBack.
+    dev.senvor.ember.ui.RoundAction(
         onClick = { if (state == DlState.Done) onRemove() else if (state != DlState.Running) onDownload() },
+        description = when (state) {
+            DlState.Running -> "Downloading, $have of $total"
+            DlState.Done -> "Downloaded"
+            DlState.Partial -> "Download ${total - have} more"
+            DlState.None -> "Download"
+        },
         enabled = enabled,
         modifier = Modifier.testTag("libDownload"),
     ) {
-        when (state) {
-            DlState.Running -> {
-                CircularProgressIndicator(progress = { if (total == 0) 0f else have.toFloat() / total },
-                    modifier = Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp, trackColor = CardHigh)
-                Spacer(Modifier.width(8.dp)); Text("$have / $total", maxLines = 1)
-            }
-            DlState.Done -> {
-                Icon(Icons.Rounded.DownloadDone, null, Modifier.size(18.dp), tint = Accent)
-                Spacer(Modifier.width(4.dp)); Text("Downloaded", maxLines = 1)
-            }
-            DlState.Partial -> {
-                Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp)); Text("Download ${total - have} more", maxLines = 1)
-            }
-            DlState.None -> {
-                Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp)); Text("Download", maxLines = 1)
-            }
-        }
+        dev.senvor.ember.ui.DownloadGlyph(
+            done = state == DlState.Done,
+            progress = if (state == DlState.Running) (if (total == 0) 0f else have.toFloat() / total) else null,
+            idle = Fg, size = 22.dp, partial = state == DlState.Partial,
+        )
     }
 }
 

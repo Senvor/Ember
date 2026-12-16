@@ -15,11 +15,9 @@ import threading
 import time
 import uuid
 
-# TODO(Senvor): create an application named "Ember" at
-# https://discord.com/developers/applications and paste its Application ID here
-# (optionally upload the Ember logo as an Rich Presence art asset named "ember").
-# While this is empty, Rich Presence stays off.
-DISCORD_CLIENT_ID = ""
+# Ember's Discord application ("Ember", discord.com/developers/applications).
+# Rich Presence art uses the asset named "ember" when the app has one.
+DISCORD_CLIENT_ID = "1582717515233234978"
 
 OP_HANDSHAKE, OP_FRAME, OP_CLOSE = 0, 1, 2
 

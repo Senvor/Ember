@@ -6,7 +6,7 @@ then your playlists; filter chips for Playlists, Artists and Downloaded; one sor
 control (Recent or A-Z). Downloaded shows downloaded playlists in their own list,
 then the songs you downloaded one by one.
 
-A row is a dict: kind ("liked", "saved", "pl", "ar", "head", "song"), key, title,
+A row is a dict: kind ("liked", "saved", "queue", "pl", "ar", "head", "song"), key, title,
 sub (the "type · count" line), glyph and tracks.
 """
 
@@ -14,6 +14,7 @@ PLAYLISTS, ARTISTS, DOWNLOADED = "playlists", "artists", "downloaded"
 FILTERS = ((PLAYLISTS, "Playlists"), (ARTISTS, "Artists"), (DOWNLOADED, "Downloaded"))
 
 LIKED_GLYPH, SAVED_GLYPH, PL_GLYPH, AR_GLYPH, DONE_GLYPH = "\u2665", "\u2913", "\u266b", "\u25c9", "\u2713"
+QUEUE_GLYPH = "\u2261"
 
 
 def songs(n):
@@ -101,8 +102,9 @@ def collection(key, playlists, liked, saved, az=False):
     return None
 
 
-def rows(filt, playlists, liked, saved, offline, running=(), az=False):
-    """The rows of the Library list for a filter ("" = everything)."""
+def rows(filt, playlists, liked, saved, offline, running=(), az=False, queue=None):
+    """The rows of the Library list for a filter ("" = everything). With `queue`
+    (the Up next list), "Up next" is pinned after Downloaded, like on Android."""
     out = []
     marked = [n for n in offline if n in playlists]
 
@@ -153,6 +155,10 @@ def rows(filt, playlists, liked, saved, offline, running=(), az=False):
         out.append({"kind": "saved", "key": "saved", "title": "Downloaded",
                     "sub": f"{songs(n)}{extra}", "glyph": SAVED_GLYPH,
                     "tracks": _saved_sorted(saved, az)})
+        if queue:
+            out.append({"kind": "queue", "key": "queue", "title": "Up next",
+                        "sub": f"Queue \u00b7 {songs(len(queue))}", "glyph": QUEUE_GLYPH,
+                        "tracks": list(queue)})
     out += [pl_row(n, t) for n, t in sorted_playlists(playlists, az)]
     return out
 

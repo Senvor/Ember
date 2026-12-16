@@ -225,9 +225,9 @@ fun TrackRow(
                 }
                 DropdownMenu(open, onDismissRequest = { open = false }) {
                     actions.forEach { a ->
+                        // Words only in menus: an icon beside its own word says it twice.
                         DropdownMenuItem(
                             text = { Text(a.label) },
-                            leadingIcon = { Icon(a.icon, null) },
                             onClick = { open = false; a.onClick() }
                         )
                     }
