@@ -18,6 +18,18 @@ _SEMI_BOLD = False  # no separate SemiBold family: ask for bold of the UI font
 _MONO_UP = 0
 MONO, MONO_BOLD = "Consolas", "Consolas"
 DISPLAY = None  # bold Space Grotesk for the logo and headings
+# Tk on macOS draws a point as one pixel (72 dpi) where Windows and Linux use 96,
+# so the same sizes came out a quarter smaller there. K evens it out.
+K = 96 / 72.0 if sys.platform == "darwin" else 1.0
+
+
+def _sz(size):
+    return int(round(size * K))
+
+
+def ui(size, *style):
+    """Font tuple for body text."""
+    return (UI, _sz(size)) + style
 
 
 def _files():
@@ -81,14 +93,14 @@ def load(root):
 
 def semi(size):
     """Font tuple for headings and buttons."""
-    return (UI_SEMI, size, "bold") if _SEMI_BOLD else (UI_SEMI, size)
+    return (UI_SEMI, _sz(size), "bold") if _SEMI_BOLD else (UI_SEMI, _sz(size))
 
 
 def mono(size):
     """Font tuple for times and small tags."""
-    return (MONO, size + _MONO_UP)
+    return (MONO, _sz(size + _MONO_UP))
 
 
 def display(size):
     """Font tuple for the logo and headings."""
-    return (DISPLAY, size, "bold") if DISPLAY else semi(size)
+    return (DISPLAY, _sz(size), "bold") if DISPLAY else semi(size)

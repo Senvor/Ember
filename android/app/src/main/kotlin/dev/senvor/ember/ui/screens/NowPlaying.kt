@@ -652,16 +652,13 @@ private fun FullPlayer(
             val liked = likedSongs.any { it.id == t.id }
             Row(controls, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { vm.toggleLike(t) }, modifier = Modifier.testTag("like")) {
-                    Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        if (liked) "Unlike" else "Like", tint = if (liked) Accent else OnGlass,
-                        modifier = Modifier.popOnChange(liked, 1.4f))
+                    dev.senvor.ember.ui.AnimatedHeart(liked, idle = OnGlass)
                 }
                 val prog = downloading[t.id]
-                when {
-                    prog != null -> CircularProgressIndicator(progress = { prog }, color = Accent,
-                        strokeWidth = 2.5.dp, modifier = Modifier.padding(12.dp).size(24.dp))
-                    t.id in saved -> IconButton(onClick = {}) { Icon(Icons.Rounded.DownloadDone, "Saved", tint = Accent, modifier = Modifier.popOnChange(t.id in saved, 1.45f)) }
-                    else -> IconButton(onClick = { vm.download(t) }) { Icon(Icons.Rounded.Download, "Download", tint = OnGlass) }
+                val isSaved = t.id in saved
+                // One control: arrow -> progress ring -> check.
+                IconButton(onClick = { if (prog == null && !isSaved) vm.download(t) }) {
+                    dev.senvor.ember.ui.DownloadGlyph(done = isSaved, progress = prog, idle = OnGlass)
                 }
             }
         }
@@ -676,7 +673,8 @@ private fun FullPlayer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = vm::toggleShuffle) {
-                    Icon(Icons.Rounded.Shuffle, "Shuffle", tint = if (p.shuffle) Accent else OnGlass, modifier = Modifier.wiggleOnChange(p.shuffle).popOnChange(p.shuffle, 1.2f))
+                    dev.senvor.ember.ui.ToggleIcon(Icons.Rounded.Shuffle, if (p.shuffle) "Shuffle on" else "Shuffle",
+                        p.shuffle, idle = OnGlass, modifier = Modifier.wiggleOnChange(p.shuffle))
                 }
                 val prevPress = remember { MutableInteractionSource() }
                 IconButton(onClick = vm::previous, interactionSource = prevPress,
@@ -692,22 +690,9 @@ private fun FullPlayer(
                         .testTag("playPause"),
                     contentAlignment = Alignment.Center
                 ) {
-                    val st = when { p.buffering -> 2; p.isPlaying -> 1; else -> 0 }
-                    AnimatedContent(
-                        targetState = st,
-                        transitionSpec = {
-                            (scaleIn(initialScale = 0.5f, animationSpec = spring(dampingRatio = 0.6f)) + fadeIn(tween(150))) togetherWith
-                                (scaleOut(targetScale = 0.5f) + fadeOut(tween(120)))
-                        },
-                        label = "playIcon",
-                    ) { s ->
-                        // Black on fire-orange: 7:1 contrast.
-                        when (s) {
-                            2 -> CircularProgressIndicator(color = Color.Black, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
-                            1 -> Icon(Icons.Rounded.Pause, "Pause", tint = Color.Black, modifier = Modifier.size(42.dp))
-                            else -> Icon(Icons.Rounded.PlayArrow, "Play", tint = Color.Black, modifier = Modifier.size(42.dp))
-                        }
-                    }
+                    // Black on fire-orange: 7:1 contrast. The triangle morphs into the pause bars.
+                    if (p.buffering) CircularProgressIndicator(color = Color.Black, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
+                    else dev.senvor.ember.ui.PlayPauseGlyph(p.isPlaying, tint = Color.Black, size = 42.dp)
                 }
                 val nextPress = remember { MutableInteractionSource() }
                 IconButton(onClick = vm::next, interactionSource = nextPress,
@@ -715,8 +700,10 @@ private fun FullPlayer(
                     Icon(Icons.Rounded.SkipNext, "Next", tint = Fg, modifier = Modifier.size(38.dp))
                 }
                 IconButton(onClick = vm::cycleRepeat) {
-                    Icon(if (p.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        "Repeat", tint = if (p.repeat == Player.REPEAT_MODE_OFF) OnGlass else Accent, modifier = Modifier.turnOnChange(p.repeat))
+                    dev.senvor.ember.ui.ToggleIcon(
+                        if (p.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        "Repeat", p.repeat != Player.REPEAT_MODE_OFF, idle = OnGlass,
+                        modifier = Modifier.turnOnChange(p.repeat))
                 }
             }
 
@@ -825,17 +812,7 @@ private fun MiniContent(
             }
             IconButton(onClick = vm::toggle) {
                 if (p.buffering) CircularProgressIndicator(Modifier.size(22.dp), color = Accent, strokeWidth = 2.dp)
-                else AnimatedContent(
-                    targetState = p.isPlaying,
-                    transitionSpec = {
-                        (scaleIn(initialScale = 0.4f, animationSpec = spring(dampingRatio = 0.55f)) + fadeIn(tween(120))) togetherWith
-                            (scaleOut(targetScale = 0.4f) + fadeOut(tween(100)))
-                    },
-                    label = "miniPlayIcon",
-                ) { playing ->
-                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        if (playing) "Pause" else "Play", tint = Fg, modifier = Modifier.size(30.dp))
-                }
+                else dev.senvor.ember.ui.PlayPauseGlyph(p.isPlaying, tint = Fg, size = 30.dp)
             }
             var skips by remember { mutableIntStateOf(0) }
             IconButton(onClick = { skips++; vm.next() }) {

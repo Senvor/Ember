@@ -293,7 +293,8 @@ private fun EmberApp(
                         )
                         Icon(icon, label, Modifier.graphicsLayer { scaleX = s; scaleY = s })
                     },
-                    label = { Text(label) },
+                    // Icon only (the label is its contentDescription), Spotify / YT Music style.
+                    alwaysShowLabel = false,
                     modifier = Modifier.testTag(tag),
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Color.White,

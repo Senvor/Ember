@@ -63,6 +63,10 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import dev.senvor.ember.ui.wiggleOnChange
+import dev.senvor.ember.ui.popOnChange
 import androidx.compose.ui.Modifier
 import dev.senvor.ember.ui.enterRise
 import androidx.compose.ui.focus.FocusRequester
@@ -199,30 +203,35 @@ fun SearchScreen(
                                     overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        // FlowRow: on a 320dp phone the buttons wrap instead of clipping "Save".
+                        // Icon-only round actions; FlowRow still wraps them on a 320dp phone.
                         FlowRow(
                             Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Button(
+                            dev.senvor.ember.ui.PlayAction(
                                 onClick = { vm.playAll(open.tracks) }, enabled = open.tracks.isNotEmpty(),
-                                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black),
                                 modifier = Modifier.testTag("pl_play"),
-                            ) { Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(4.dp)); Text("Play", maxLines = 1) }
-                            OutlinedButton(onClick = { vm.playAll(open.tracks, start = open.tracks.indices.random(), shuffle = true) },
-                                enabled = open.tracks.isNotEmpty()) {
-                                Icon(Icons.Rounded.Shuffle, null); Spacer(Modifier.width(4.dp)); Text("Shuffle", maxLines = 1)
-                            }
-                            OutlinedButton(onClick = { vm.keepPlaylist(open.title, open.tracks) },
-                                enabled = open.tracks.isNotEmpty(), modifier = Modifier.testTag("pl_save")) {
-                                Icon(Icons.Rounded.LibraryAdd, null); Spacer(Modifier.width(4.dp)); Text("Save", maxLines = 1)
-                            }
+                            )
+                            var mixed by remember { mutableIntStateOf(0) }
+                            dev.senvor.ember.ui.RoundAction(
+                                onClick = { mixed++; vm.playAll(open.tracks, start = open.tracks.indices.random(), shuffle = true) },
+                                description = "Shuffle", enabled = open.tracks.isNotEmpty(),
+                                icon = Icons.Rounded.Shuffle, iconModifier = Modifier.wiggleOnChange(mixed),
+                            )
+                            var kept by remember { mutableIntStateOf(0) }
+                            dev.senvor.ember.ui.RoundAction(
+                                onClick = { kept++; vm.keepPlaylist(open.title, open.tracks) },
+                                description = "Save to Library", enabled = open.tracks.isNotEmpty(),
+                                icon = Icons.Rounded.LibraryAdd, iconModifier = Modifier.popOnChange(kept),
+                                modifier = Modifier.testTag("pl_save"),
+                            )
                             // Saves it to Library and keeps every song on the phone.
-                            OutlinedButton(onClick = { vm.keepAndDownload(open.title, open.tracks) },
-                                enabled = open.tracks.isNotEmpty(), modifier = Modifier.testTag("pl_download")) {
-                                Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(4.dp)); Text("Download", maxLines = 1)
-                            }
+                            dev.senvor.ember.ui.RoundAction(
+                                onClick = { vm.keepAndDownload(open.title, open.tracks) },
+                                description = "Download", enabled = open.tracks.isNotEmpty(),
+                                icon = Icons.Rounded.Download, modifier = Modifier.testTag("pl_download"),
+                            )
                         }
                         if (open.loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Card)
                     }

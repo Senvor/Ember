@@ -1,5 +1,11 @@
 """Tkinter UI. All network work runs in background threads; results come back
 to the Tk thread through a queue polled every 50 ms, so the window never freezes.
+
+v1.3.12: arranged like the Android app. Three places (Home, Search, Library) in a
+clean top bar; Home merges Daily Mix, Senvor's Picks, New Finds and the other
+shelves; actions live in right-click and \u22ef menus (double-click plays); the
+player bar is the miniplayer, and Up next / Lyrics open in a side panel only
+when you ask for them. Buttons are icons with tooltips, never icon + word.
 """
 import io
 import os
@@ -8,7 +14,7 @@ import threading
 import tkinter as tk
 import urllib.request
 import webbrowser
-from tkinter import ttk, simpledialog, messagebox
+from tkinter import ttk
 
 from PIL import Image, ImageTk
 
@@ -21,7 +27,11 @@ import subprocess
 import fonts
 from dpi import px
 import glass
-from widgets import Equalizer, NeonSlider
+import theme
+import covers as coverlib
+import widgets
+from widgets import (Equalizer, NeonSlider, IconButton, ScrollFrame, CoverTile,
+                     menu_events, ellipsize)
 import storage
 import updater
 import time
@@ -37,26 +47,175 @@ from taste import Taste
 from version import VERSION
 from ytm import YTM, art_url
 
-# v1.3.10: surfaces spaced further apart and DIM lighter, so secondary text clears
-# WCAG AA (4.5:1) on every panel and card, and cards stand out from the background.
+# The palette, 1:1 with Android's Theme.kt (theme.py holds the full set of roles).
 # Layered near-black, like Spotify / YT Music: page, surface, cards, pressed.
-BG, PANEL, CARD = "#121212", "#181818", "#1f1f1f"
-CARD_HI, PRESSED = "#282828", "#2a2a2a"
+BG, PANEL, CARD = "#121212", "#181818", "#282828"
+CARD_LOW, CARD_HI, PRESSED = "#1f1f1f", "#333333", "#333333"
 # Text: primary white, secondary grey (4.5:1 on every surface), tertiary (3:1).
 FG, DIM, FAINT = "#ffffff", "#b3b3b3", "#7a7a7a"
 ACCENT = "#ff6a1a"   # Ember orange: primary actions, active state, progress
+GOLD = "#ffb020"
 # Slider tracks and scrollbar thumbs: light enough to read on dark glass
 # (at least 3:1 against any panel colour, WCAG AA for controls).
 TRACK, THUMB = "#767676", "#6a6a6a"
 LYRIC, LYRIC_PAST = "#d6d6d6", "#b3b3b3"
-ART = 120
+ART = 56
 ISSUES = "https://github.com/Senvor/Ember/issues/new/choose"
 APP_ID = "Senvor.Ember"   # Windows AppUserModelID; the installer's shortcuts carry the same one
+MOODS = ("Chill", "Lofi", "Sad", "Workout", "Party", "Focus", "Bollywood", "Punjabi")
+MAC = sys.platform == "darwin"
 
 
 def fmt(sec):
     sec = int(sec or 0)
     return f"{sec // 60}:{sec % 60:02d}"
+
+
+def cover_of(t, size=240):
+    return art_url(t, size) if t else ""
+
+
+def greeting():
+    h = time.localtime().tm_hour
+    return ("Good morning" if 5 <= h < 12 else "Good afternoon" if 12 <= h < 17
+            else "Good evening" if 17 <= h < 22 else "Late night")
+
+
+class TrackList:
+    """Rows with covers, like Android's TrackRow: cover, title, artist, small
+    \u2665 / \u2713 marks and the time. No headings. Double-click or Enter plays,
+    right-click (Ctrl-click on a Mac) opens the row's menu."""
+
+    def __init__(self, app, parent, cols=("artist", "flags", "dur"), cover=40):
+        self.app, self.cover, self.cols = app, px(cover), cols
+        f = self.frame = ttk.Frame(parent, style="Panel.TFrame")
+        f.columnconfigure(0, weight=1)
+        f.rowconfigure(0, weight=1)
+        t = self.tree = ttk.Treeview(f, columns=cols, show="tree", selectmode="browse",
+                                     style="Ember.Treeview")
+        t.column("#0", width=px(260), minwidth=px(120), stretch=True, anchor="w")
+        widths = {"artist": (px(170), True), "flags": (px(38), False), "dur": (px(54), False),
+                  "count": (px(96), False), "sub": (px(170), True)}
+        for c in cols:
+            w, s = widths.get(c, (px(120), True))
+            t.column(c, width=w, minwidth=px(28), stretch=s,
+                     anchor="e" if c in ("dur", "count") else "w")
+        self.sb = ttk.Scrollbar(f, orient="vertical", command=t.yview)
+        t.configure(yscrollcommand=self._sb_set)
+        t.grid(row=0, column=0, sticky="nsew")
+        self.sb.grid(row=0, column=1, sticky="ns", padx=px((4, 0)))
+        self.items, self.gen, self.imgs, self._hov = [], 0, {}, None
+        self.on_activate = self.on_menu = None
+        t.bind("<Double-1>", self._act)
+        t.bind("<Return>", self._act)
+        for ev in menu_events():
+            t.bind(ev, self._menu, add="+")
+        t.bind("<Motion>", self._hover, add="+")
+        t.bind("<Leave>", lambda e: self._hover(None), add="+")
+        t.bind("<Configure>", self._fit, add="+")
+        self.narrow = None
+
+    def _sb_set(self, a, b):
+        if float(a) <= 0.0 and float(b) >= 1.0:
+            self.sb.grid_remove()
+        else:
+            self.sb.grid()
+        self.sb.set(a, b)
+
+    def _fit(self, e=None):
+        w = self.tree.winfo_width()
+        narrow = w < px(470)
+        if narrow != self.narrow:
+            self.narrow = narrow
+            show = [c for c in self.cols if not (narrow and c in ("artist", "sub") and len(self.cols) > 2)]
+            self.tree.configure(displaycolumns=show or self.cols)
+
+    def _image(self, iid, img, gen):
+        if not img:
+            return None
+        kind = img[0]
+        shape = img[2] if kind == "url" and len(img) > 2 else "round"
+
+        def deliver(ph):
+            if gen == self.gen and self.tree.exists(iid):
+                self.imgs[iid] = ph
+                self.tree.item(iid, image=ph)
+        cv = self.app.covers
+        if kind == "tile":
+            return cv.tile(img[1], self.cover)
+        if kind == "mosaic":
+            ph = cv.mosaic(img[1], self.cover, deliver, key=img[2] if len(img) > 2 else None)
+        else:
+            ph = cv.get(img[1], self.cover, deliver, shape=shape)
+        return ph or cv.tile("blank", self.cover, "circle" if shape == "circle" else "round")
+
+    def set(self, items, keep=False):
+        t = self.tree
+        sel = t.selection() if keep else ()
+        y = t.yview()[0] if keep else 0.0
+        self.gen += 1
+        gen = self.gen
+        t.delete(*t.get_children())
+        self.items, self.imgs, self._hov = items, {}, None
+        for i, it in enumerate(items):
+            iid = str(i)
+            ph = self._image(iid, it.get("img"), gen)
+            if ph is not None:
+                self.imgs[iid] = ph
+            t.insert("", "end", iid=iid, text="  " + it.get("text", ""),
+                     values=tuple(it.get(c, "") for c in self.cols),
+                     tags=tuple(it.get("tags", ())), **({"image": ph} if ph is not None else {}))
+        if sel:
+            try:
+                t.selection_set([s for s in sel if t.exists(s)])
+            except tk.TclError:
+                pass
+        if keep:
+            t.yview_moveto(y)
+
+    def selected(self):
+        sel = self.tree.selection()
+        return int(sel[0]) if sel else None
+
+    def _act(self, e=None):
+        if e is not None and getattr(e, "y", None) is not None and e.type == tk.EventType.ButtonPress:
+            iid = self.tree.identify_row(e.y)
+            if not iid:
+                return
+            self.tree.selection_set(iid)
+        i = self.selected()
+        if i is not None and self.on_activate:
+            self.on_activate(i)
+        return "break"
+
+    def _menu(self, e):
+        iid = self.tree.identify_row(e.y)
+        if not iid:
+            return "break"
+        self.tree.selection_set(iid)
+        self.tree.focus(iid)
+        if self.on_menu:
+            self.on_menu(int(iid), e)
+        return "break"
+
+    def _hover(self, e):
+        iid = self.tree.identify_row(e.y) if e is not None else None
+        if iid == self._hov:
+            return
+        t = self.tree
+        for old in (self._hov,):
+            if old and t.exists(old):
+                t.item(old, tags=tuple(x for x in t.item(old, "tags") if x != "hover"))
+        self._hov = iid
+        if iid and t.exists(iid) and "head" not in t.item(iid, "tags"):
+            t.item(iid, tags=tuple(t.item(iid, "tags")) + ("hover",))
+
+    def restyle(self, p):
+        t = self.tree
+        t.tag_configure("playing", foreground=p["ACCENT"])
+        t.tag_configure("head", foreground=p["DIM"], font=fonts.mono(8))
+        t.tag_configure("hover", background=p["HOVER"])
+        t.tag_configure("off", foreground=p["FAINT"])
 
 
 class App:
@@ -73,7 +232,7 @@ class App:
         self.root.title("Ember")
         crashlog.tk_errors(self.root)
         global ART
-        ART = px(120) if dpi.init(self.root) else 120
+        ART = px(56) if dpi.init(self.root) else 56
         fonts.load(self.root)
         self._set_icon()
         self.settings = storage.load_settings()
@@ -83,7 +242,7 @@ class App:
             self.settings["geometry"] = dpi.scale_geometry(self.settings["geometry"],
                                                            old, dpi.SCALE)
             self.settings["scale"] = dpi.SCALE
-        self.root.minsize(px(760), px(480))
+        self.root.minsize(px(820), px(560))
         self._place_window()
         self.root.configure(bg=BG)
 
@@ -91,6 +250,7 @@ class App:
         self.taste = Taste(self.ytm)
         self.counted = False  # has the current song been counted as a play
         self.events = queue.Queue()
+        self.covers = coverlib.Covers(lambda fn, args: self.events.put((fn, args)))
         self.player = Player(on_end=lambda: self.events.put((self._track_ended, ())),
                              on_error=lambda c: self.events.put((self._play_failed, (c,))),
                              on_advance=lambda: self.events.put((self._advanced, ())))
@@ -107,6 +267,7 @@ class App:
         self._scrobbled = False
         self._lfm_on = False
         self.np_view = "queue"
+        self.side_open = False
 
         self.results = []
         self.queue = list(self.settings.get("queue", []))
@@ -117,17 +278,20 @@ class App:
         self.saved = storage.load_saved()   # downloaded songs, play offline
         self.online = True                   # kept up to date by netwatch
         self.downloading = set()
+        self.pl_jobs = {}
 
         self.shuffle = self.settings.get("shuffle", False)
         self.repeat = self.settings.get("repeat", "off")  # off / all / one
-        self.glass_on = self.settings.get("glass", True)
+        self.theme = theme.theme_of(self.settings)
         self._bd_small = glass.default_backdrop()
         self._bd_size = None
         self._bd_job = None
         self.art_small = {}
         self.art_big = {}           # url -> PIL cover (~544 px) for the full-window player
+        self._tint = []             # (widget, colour role) repainted on every theme change
+        self.pal = theme.palette("dark")
         self._panel = PANEL
-        self._style()
+        self._style(self.pal)
         self._build()
         self._apply_glass()
         self.root.bind("<Configure>", self._on_resize)
@@ -150,6 +314,11 @@ class App:
         self._net_job = None
         self.net = netwatch.NetWatch(lambda up: self.events.put((self._net_changed, (up,))))
         self.root.after(3000, self.net.start)
+        self.show_tab("home")
+
+    @property
+    def glass_on(self):
+        return self.theme == "glass"
 
     def _set_icon(self):
         assets = os.path.join(storage.RES, "assets")
@@ -249,119 +418,183 @@ class App:
         self.status(msg)
 
     def status(self, text):
+        """A short note that slides up over the page, then fades: no status bar."""
         self.status_var.set(text)
+        quiet = ("Playing ", "Loading ", "Searching ", "Making your", "Ready")
+        if not text or text.startswith(quiet):
+            return
+        self._toast(text)
+
+    def _toast(self, text):
+        p = self.pal
+        t = self.toast
+        t.config(text=text, bg=p["CARD_HI"], fg=p["FG"],
+                 wraplength=max(px(240), self.page_host.winfo_width() - px(60)))
+        t.place(in_=self.page_host, relx=0.5, rely=1.0, y=-px(14), anchor="s")
+        t.lift()
+        if self._toast_job:
+            self.root.after_cancel(self._toast_job)
+        self._toast_job = self.root.after(3800 if len(text) < 60 else 6000, t.place_forget)
 
     # ---------- look ----------
-    def _style(self, PANEL=PANEL, CARD=CARD, ROW="#1f1f1f", SEL=PRESSED,
-               EDGE=PANEL, BG=BG):
-        """All widget colours. Called again with glass tints on every song change."""
+    def _style(self, p):
+        """Every ttk style, from a palette (theme.palette). Called again on theme changes
+        and, with the Glass theme, whenever the cover changes."""
         s = ttk.Style(self.root)
         if s.theme_use() != "clam":
             s.theme_use("clam")
-        self._row, self._edge, self._card = ROW, EDGE if EDGE != PANEL else "#4a4a4a", CARD
-        flat = dict(bordercolor=PANEL, lightcolor=PANEL, darkcolor=PANEL)
-        s.configure(".", background=BG, foreground=FG, font=(fonts.UI, 10), borderwidth=0,
-                    focuscolor=PANEL)
-        s.configure("TFrame", background=BG)
-        s.configure("Panel.TFrame", background=PANEL)
-        s.configure("Glass.TFrame", background=PANEL, borderwidth=1, relief="solid",
+        PANEL_, CARD_, BG_, SEL, EDGE = p["PANEL"], p["CARD"], p["BG"], p["SEL"], p["EDGE"]
+        FG_, DIM_, ACC = p["FG"], p["DIM"], p["ACCENT"]
+        self._row, self._card = p["ROW"], CARD_
+        self._edge = EDGE if EDGE != PANEL_ else p["LINE_SOFT"]
+        flat = dict(bordercolor=PANEL_, lightcolor=PANEL_, darkcolor=PANEL_)
+        s.configure(".", background=BG_, foreground=FG_, font=fonts.ui(10), borderwidth=0,
+                    focuscolor=PANEL_, selectbackground=SEL, selectforeground=FG_,
+                    insertcolor=FG_, troughcolor=PANEL_, fieldbackground=CARD_)
+        s.configure("TFrame", background=BG_)
+        s.configure("Panel.TFrame", background=PANEL_)
+        s.configure("Glass.TFrame", background=PANEL_, borderwidth=1, relief="solid",
                     bordercolor=EDGE, lightcolor=EDGE, darkcolor=EDGE)
-        s.configure("Card.TFrame", background=CARD)
-        s.configure("TLabel", background=BG, foreground=FG)
-        s.configure("Panel.TLabel", background=PANEL)
-        s.configure("Card.TLabel", background=CARD)
-        s.configure("Dim.TLabel", background=PANEL, foreground=DIM)
-        s.configure("Time.TLabel", background=PANEL, foreground=DIM, font=fonts.mono(10))
-        s.configure("CardDim.TLabel", background=CARD, foreground=DIM)
-        s.configure("CardAccent.TLabel", background=CARD, foreground=ACCENT,
-                    font=fonts.mono(8))
-        s.configure("Title.TLabel", background=CARD, font=fonts.semi(14))
+        s.configure("Card.TFrame", background=CARD_)
+        s.configure("TLabel", background=BG_, foreground=FG_)
+        s.configure("Panel.TLabel", background=PANEL_, foreground=FG_)
+        s.configure("Card.TLabel", background=CARD_, foreground=FG_)
+        s.configure("Dim.TLabel", background=PANEL_, foreground=DIM_)
+        s.configure("CardDim.TLabel", background=CARD_, foreground=DIM_)
+        s.configure("Eyebrow.TLabel", background=CARD_, foreground=p["GOLD"], font=fonts.mono(8))
+        s.configure("Time.TLabel", background=PANEL_, foreground=DIM_, font=fonts.mono(9))
+        s.configure("Title.TLabel", background=CARD_, foreground=FG_, font=fonts.display(18),
+                    padding=px((0, 0, 0, 2)))
         # a little room under headings so p, g and y never get clipped
-        s.configure("Head.TLabel", background=PANEL, foreground=FG,
+        s.configure("Head.TLabel", background=PANEL_, foreground=FG_,
                     font=fonts.display(15), padding=px((0, 2, 0, 4)))
-        s.configure("Logo.TLabel", background=PANEL, foreground=FG,
-                    font=fonts.display(16))
-        # width=0: buttons as wide as their text. The clam theme's default (-11, at
-        # least 11 characters) pushed Settings, Glass and the version off the top bar
-        # and "Remove" / "+ Playlist" / "Like" off their rows at the default window size.
-        s.configure("TButton", background=CARD_HI, foreground=FG, padding=px((10, 5)), width=0,
-                    relief="flat", bordercolor=CARD_HI, lightcolor=CARD_HI, darkcolor=CARD_HI)
-        s.map("TButton", background=[("active", "#3a3a3a")],
-              lightcolor=[("active", SEL)], darkcolor=[("active", SEL)])
-        s.configure("Small.TButton", padding=px((8, 3)), font=(fonts.UI, 9))
-        s.configure("SmallOn.TButton", padding=px((8, 3)), font=fonts.semi(9),
-                    foreground=ACCENT)
-        s.configure("Big.TButton", background=ACCENT, foreground="#000000",
-                    font=fonts.semi(11), padding=px((14, 6)),
-                    bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT)
-        s.map("Big.TButton", background=[("active", "#ff8a3d")],
-              lightcolor=[("active", "#ff8a3d")], darkcolor=[("active", "#ff8a3d")])
-        s.configure("Accent.TButton", background=ACCENT, foreground="#000000",
-                    font=fonts.semi(10), padding=px((12, 5)),
-                    bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT)
-        s.map("Accent.TButton", background=[("active", "#ff8a3d")],
-              lightcolor=[("active", "#ff8a3d")], darkcolor=[("active", "#ff8a3d")])
-        # Pill tabs: Search / Daily Mix / New Finds
-        # Pill tabs, Spotify style: a filled grey pill, inverted (white, black text) when on.
-        pill = CARD_HI
-        s.configure("Tab.TButton", background=pill, foreground=FG, padding=px((14, 5)),
-                    font=fonts.semi(9), bordercolor=pill, lightcolor=pill, darkcolor=pill)
-        s.map("Tab.TButton", background=[("active", "#3a3a3a")], foreground=[("active", FG)],
-              lightcolor=[("active", "#3a3a3a")], darkcolor=[("active", "#3a3a3a")])
+        s.configure("Big.TLabel", background=PANEL_, foreground=FG_,
+                    font=fonts.display(22), padding=px((0, 0, 0, 2)))
+        s.configure("Section.TLabel", background=PANEL_, foreground=FG_, font=fonts.display(15))
+        s.configure("Sub.TLabel", background=PANEL_, foreground=DIM_, font=fonts.ui(9))
+        s.configure("Mini.TLabel", background=PANEL_, foreground=FG_, font=fonts.semi(10))
+        s.configure("MiniDim.TLabel", background=PANEL_, foreground=DIM_, font=fonts.ui(9))
+        s.configure("Logo.TLabel", background=PANEL_, foreground=FG_, font=fonts.display(16))
+        # width=0: buttons as wide as their text (clam's default is 11 characters).
+        hi = p["CARD_HI"]
+        s.configure("TButton", background=CARD_, foreground=FG_, padding=px((12, 5)), width=0,
+                    relief="flat", bordercolor=CARD_, lightcolor=CARD_, darkcolor=CARD_)
+        s.map("TButton", background=[("active", hi)], foreground=[("disabled", p["FAINT"])],
+              lightcolor=[("active", hi)], darkcolor=[("active", hi)], bordercolor=[("active", hi)])
+        s.configure("Accent.TButton", background=ACC, foreground="#000000",
+                    font=fonts.semi(10), padding=px((14, 6)),
+                    bordercolor=ACC, lightcolor=ACC, darkcolor=ACC)
+        s.map("Accent.TButton", background=[("active", p["ACCENT_HI"])],
+              lightcolor=[("active", p["ACCENT_HI"])], darkcolor=[("active", p["ACCENT_HI"])],
+              bordercolor=[("active", p["ACCENT_HI"])])
+        # Pill chips, Spotify / Android style: a filled grey pill, inverted (white, black text) when on.
+        s.configure("Tab.TButton", background=CARD_, foreground=FG_, padding=px((14, 5)),
+                    font=fonts.semi(9), bordercolor=CARD_, lightcolor=CARD_, darkcolor=CARD_)
+        s.map("Tab.TButton", background=[("active", hi)], foreground=[("active", FG_)],
+              lightcolor=[("active", hi)], darkcolor=[("active", hi)], bordercolor=[("active", hi)])
         s.configure("TabOn.TButton", background="#ffffff", foreground="#000000",
                     padding=px((14, 5)), font=fonts.semi(9),
                     bordercolor="#ffffff", lightcolor="#ffffff", darkcolor="#ffffff")
-        s.map("TabOn.TButton", background=[("active", "#e6e6e6")],
+        s.map("TabOn.TButton", background=[("active", "#e6e6e6")], foreground=[("active", "#000000")],
               lightcolor=[("active", "#e6e6e6")], darkcolor=[("active", "#e6e6e6")])
-        s.configure("TEntry", fieldbackground=CARD, foreground=FG, insertcolor=FG,
-                    padding=px(7), bordercolor=CARD, lightcolor=CARD, darkcolor=CARD)
-        s.map("TEntry", bordercolor=[("focus", ACCENT)], lightcolor=[("focus", CARD)])
-        s.configure("Treeview", background=PANEL, fieldbackground=PANEL,
-                    foreground=FG, rowheight=px(28), **flat)
-        s.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])  # no border
-        s.map("Treeview", background=[("selected", SEL)],
-              foreground=[("selected", ACCENT)])
-        s.configure("Treeview.Heading", background=PANEL, foreground=DIM,
-                    relief="flat", font=fonts.semi(9), padding=px((4, 4)), **flat)
-        s.map("Treeview.Heading", background=[("active", PANEL)])
-        s.configure("Horizontal.TScale", background=ACCENT, troughcolor="#4a4a4a",
-                    sliderthickness=px(10), sliderlength=px(10), borderwidth=0,
-                    bordercolor="#4a4a4a", lightcolor="#4a4a4a", darkcolor="#4a4a4a",
-                    troughrelief="flat")
-        s.configure("Vertical.TScrollbar", background=THUMB, troughcolor=PANEL,
-                    arrowcolor=PANEL, gripcount=0, arrowsize=8, relief="flat", **flat)
+        # The three places in the top bar: bigger pills.
+        s.configure("Nav.TButton", background=PANEL_, foreground=DIM_, padding=px((16, 6)),
+                    font=fonts.semi(11), bordercolor=PANEL_, lightcolor=PANEL_, darkcolor=PANEL_)
+        s.map("Nav.TButton", background=[("active", CARD_)], foreground=[("active", FG_)],
+              lightcolor=[("active", CARD_)], darkcolor=[("active", CARD_)], bordercolor=[("active", CARD_)])
+        s.configure("NavOn.TButton", background=CARD_, foreground=FG_, padding=px((16, 6)),
+                    font=fonts.semi(11), bordercolor=CARD_, lightcolor=CARD_, darkcolor=CARD_)
+        s.map("NavOn.TButton", background=[("active", hi)], lightcolor=[("active", hi)],
+              darkcolor=[("active", hi)], bordercolor=[("active", hi)])
+        s.configure("Link.TButton", background=PANEL_, foreground=DIM_, padding=px((6, 2)),
+                    font=fonts.semi(9), bordercolor=PANEL_, lightcolor=PANEL_, darkcolor=PANEL_)
+        s.map("Link.TButton", background=[("active", PANEL_)], foreground=[("active", FG_)],
+              lightcolor=[("active", PANEL_)], darkcolor=[("active", PANEL_)], bordercolor=[("active", PANEL_)])
+        s.configure("TEntry", fieldbackground=CARD_, foreground=FG_, insertcolor=FG_,
+                    padding=px(7), bordercolor=CARD_, lightcolor=CARD_, darkcolor=CARD_,
+                    selectbackground=ACC, selectforeground="#000000")
+        s.map("TEntry", bordercolor=[("focus", ACC)], lightcolor=[("focus", CARD_)],
+              fieldbackground=[("readonly", CARD_)])
+        s.configure("Search.TEntry", padding=px((12, 9)), font=fonts.ui(11))
+        rh = px(52)
+        for name in ("Ember.Treeview", "Treeview"):
+            s.configure(name, background=PANEL_, fieldbackground=PANEL_, foreground=FG_,
+                        rowheight=rh, font=fonts.ui(10), indent=0, **flat)
+            s.layout(name, [("Treeview.treearea", {"sticky": "nswe"})])  # no border
+            s.map(name, background=[("selected", SEL)], foreground=[("selected", FG_)])
+        s.configure("Small.Ember.Treeview", rowheight=px(44))
+        # rows never expand: drop the expander's indent so the cover sits at the edge
+        s.layout("Treeview.Item", [("Treeitem.padding", {"sticky": "nswe", "children": [
+            ("Treeitem.image", {"side": "left", "sticky": ""}),
+            ("Treeitem.focus", {"side": "left", "sticky": "", "children": [
+                ("Treeitem.text", {"side": "left", "sticky": ""})]})]})])
+        s.configure("Treeview.Item", padding=px((8, 0, 0, 0)))
+        s.configure("Treeview.Heading", background=PANEL_, foreground=DIM_, relief="flat",
+                    font=fonts.semi(9), padding=px((4, 4)), **flat)
+        s.configure("Vertical.TScrollbar", background=THUMB, troughcolor=PANEL_,
+                    arrowcolor=PANEL_, gripcount=0, arrowsize=px(6), relief="flat", **flat)
         s.map("Vertical.TScrollbar", background=[("active", "#8a8a8a")])
-        s.configure("Heart.TLabel", background=CARD, foreground=ACCENT, font=fonts.semi(16))
-        s.configure("HeartOff.TLabel", background=CARD, foreground="#b0b0b0", font=fonts.semi(16))
-        s.configure("TCheckbutton", background=PANEL, foreground=FG, font=(fonts.UI, 10),
-                    indicatorbackground=CARD, indicatorforeground="#000000",
-                    indicatorcolor=CARD, upperbordercolor=TRACK, lowerbordercolor=TRACK)
-        s.map("TCheckbutton", background=[("active", PANEL)],
-              indicatorcolor=[("selected", ACCENT), ("!selected", CARD)])
-        s.configure("Panel.TLabel", background=PANEL, foreground=FG)
+        for w in ("TCheckbutton", "TRadiobutton"):
+            # clam draws the box/dot from indicatorbackground + indicatorforeground: an
+            # orange fill with a black mark when on (7:1), an empty card when off.
+            s.configure(w, background=PANEL_, foreground=FG_, font=fonts.ui(10),
+                        indicatorbackground=CARD_, indicatorforeground=CARD_,
+                        indicatorcolor=CARD_, upperbordercolor=TRACK, lowerbordercolor=TRACK,
+                        indicatormargin=px((0, 0, 8, 0)), indicatorsize=px(14))
+            s.map(w, background=[("active", PANEL_)], foreground=[("disabled", p["FAINT"])],
+                  indicatorbackground=[("disabled", PANEL_), ("selected", ACC), ("pressed", p["CARD_HI"]),
+                                       ("!selected", CARD_)],
+                  indicatorforeground=[("selected", "#000000"), ("!selected", CARD_)],
+                  indicatorcolor=[("selected", ACC), ("!selected", CARD_)],
+                  upperbordercolor=[("selected", ACC), ("!selected", TRACK)],
+                  lowerbordercolor=[("selected", ACC), ("!selected", TRACK)])
+        # Tk's own widgets (menus, listboxes, dialogs built from tk.*) read the option database.
+        r = self.root
+        for k, v in (("*Menu.background", CARD_), ("*Menu.foreground", FG_),
+                     ("*Menu.activeBackground", hi), ("*Menu.activeForeground", FG_),
+                     ("*Menu.disabledForeground", DIM_), ("*Menu.selectColor", ACC),
+                     ("*Menu.relief", "flat"), ("*Menu.borderWidth", 0),
+                     ("*Listbox.background", CARD_), ("*Listbox.foreground", FG_),
+                     ("*Toplevel.background", PANEL_)):
+            r.option_add(k, v)
 
-    # ---------- glass ----------
-    def toggle_glass(self):
-        self.glass_on = not self.glass_on
-        self.settings["glass"] = self.glass_on
+    # ---------- theme / glass ----------
+    def tint(self, w, role="PANEL"):
+        """Remember a tk (not ttk) widget so theme changes repaint it."""
+        self._tint.append((w, role))
+        return w
+
+    def set_theme(self, name):
+        if name == self.theme:
+            return
+        self.theme = name
+        self.settings["theme"] = name
+        self.settings["glass"] = name == "glass"
+        storage.save_settings(self.settings)
         self._apply_glass()
+
+    def toggle_glass(self):
+        self.set_theme("dark" if self.glass_on else "glass")
 
     def _apply_glass(self, small=None):
         if small is not None:
             self._bd_small = small
+            if not self.glass_on and self.pal.get("_theme") == "dark":
+                return          # a new cover only matters to the Glass theme
+        p = self.pal = theme.palette(self.theme, self._bd_small if self.glass_on else None)
+        p["_theme"] = self.theme
+        self._style(p)
+        self._panel = p["PANEL"]
+        widgets.COLORS.update(tip_bg=p["CARD_HI"], tip_fg=p["FG"], hover=p["HOVER"],
+                              accent=p["ACCENT"], accent_hi=p["ACCENT_HI"], fg=p["FG"],
+                              dim=p["DIM"], faint=p["FAINT"], card_low=p["CARD_LOW"])
         if self.glass_on:
-            t = glass.tints(self._bd_small)
-            self._style(**t)
-            self._panel = t["PANEL"]
             self._bd_size = None
             self._render_backdrop()
         else:
-            self._style()
-            self._panel = PANEL
             self._bd_photo = None
-            self.backdrop.config(image="", bg=BG)
+            self.backdrop.config(image="", bg=p["BG"])
         self._restyle_tables()
-        self.glass_btn.config(text="Glass on" if self.glass_on else "Glass off")
 
     def _render_backdrop(self):
         self._bd_job = None
@@ -387,68 +620,68 @@ class App:
             self._bd_job = self.root.after(200, self._render_backdrop)
 
     def _fit(self):
-        """Small windows: squeeze the layout instead of cutting things off
-        (the seek bar vanished, the title ran under the heart, Like and Remove
-        fell off their rows at the minimum size)."""
+        """Small windows: squeeze the layout instead of cutting things off."""
         self._fit_job = None
         try:
             bw = self.bar.winfo_width()
-            compact = bw < px(900)
-            for b in (self.shuffle_btn, self.repeat_btn):
-                b.config(width=0 if compact else 10)
-            if compact:
-                self.vol_lbl.grid_remove()
+            if bw < px(1000):
+                self.vol.grid_remove()
             else:
-                self.vol_lbl.grid()
-            # Now playing card: wrap the title in the space it really has.
-            cw = self.np_card.winfo_width()
-            if cw > 1:
-                wrap = max(px(110), cw - ART - px(90))
-                self.np_title.config(wraplength=wrap)
-                self.np_artist.config(wraplength=wrap)
-                self._np_wrap = wrap
-                self._set_np_title()
-            pl_narrow = self.right_panel.winfo_width() < px(400)
-            for b, (full, short) in self.pl_btns.items():
-                b.config(text=short if pl_narrow else full)
-            # Up next actions: Up/Down go first (drag a song to move it instead).
-            narrow = self.right_panel.winfo_width() < px(420)
-            for k in ("Up", "Down"):
-                if narrow:
-                    self.q_btns[k].pack_forget()
-                elif not self.q_btns[k].winfo_ismapped():
-                    self.q_btns[k].pack(side="right", padx=px((4, 0)), before=self.q_btns["Remove"])
-            # Result buttons: flow onto a second row rather than off the edge.
-            avail = self.left_panel.winfo_width() - px(24)
-            widths = [b.winfo_reqwidth() + px(6) for b in self.res_btns]
-            cols, used = 0, 0
-            for w in widths:
-                if used + w > avail and cols:
-                    break
-                used += w
-                cols += 1
-            cols = max(1, cols)
-            if cols != self._res_cols:
-                self._res_cols = cols
-                for i, b in enumerate(self.res_btns):
-                    b.grid(row=i // cols, column=i % cols,
-                           padx=(0 if i % cols == 0 else px(6), 0), pady=(0, px(4)), sticky="w")
+                self.vol.grid()
+            # the mini title gets what's left of its column, in one line
+            self._mini_w = max(px(80), self.mini.winfo_width() - ART - px(70))
+            self._set_np_title()
+            self._home_fit()
+            self._grid_fit()
+            # the side panel gives way on a narrow window
+            if self.side_open and self.root.winfo_width() < px(900):
+                self.close_side()
         except (tk.TclError, AttributeError):
             pass
 
     def _restyle_tables(self):
-        for t in (getattr(self, "res_tree", None), getattr(self, "q_tree", None)):
-            if t:
-                t.tag_configure("odd", background=self._row)
-        if hasattr(self, "status_lbl"):
-            self.status_lbl.config(bg=self._panel)
-            self.seek.recolor(self._panel, TRACK)
-            self.vol.recolor(self._panel, TRACK)
-            self.eq.config(bg=self._card)
+        p = self.pal
+        for tl in self._lists():
+            tl.restyle(p)
+        keep = []
+        for w, role in self._tint:
+            try:
+                if not w.winfo_exists():
+                    continue
+                c = p[role]
+                if hasattr(w, "recolor"):
+                    w.recolor(c)
+                else:
+                    w.config(bg=c)
+                keep.append((w, role))
+            except tk.TclError:
+                pass
+        self._tint = keep
+        if hasattr(self, "seek"):
+            self.seek.recolor(p["PANEL"], TRACK)
+            self.vol.recolor(p["PANEL"], TRACK)
+            self.eq.config(bg=p["PANEL"])
         if hasattr(self, "lyr_text"):
-            self.lyr_text.config(bg=self._panel)
+            self.lyr_text.config(bg=p["PANEL"], fg=LYRIC, selectbackground=p["PANEL"],
+                                 inactiveselectbackground=p["PANEL"])
+            self.lyr_text.tag_configure("cur", foreground=p["ACCENT"])
+            self.lyr_text.tag_configure("note", foreground=p["DIM"])
+        if hasattr(self, "sugg"):
+            self.sugg.config(bg=p["CARD"], fg=p["FG"], selectbackground=p["ACCENT"],
+                             highlightbackground=p["LINE_SOFT"])
+        if getattr(self, "coll_head", None) is not None:
+            self._coll_header()
         if getattr(self, "npf", None) is not None:
             self._npf_colors()
+
+    def _lists(self):
+        return [x for x in (getattr(self, "res_list", None), getattr(self, "lib_list", None),
+                            getattr(self, "coll_list", None), getattr(self, "q_list", None)) if x]
+
+    # ---------- layout ----------
+    def icon_btn(self, parent, icon, command, tip, role="PANEL", **kw):
+        b = IconButton(parent, icon, command, tip=tip, bg=self.pal[role], **kw)
+        return self.tint(b, role)
 
     def _build(self):
         r = self.root
@@ -456,255 +689,211 @@ class App:
         self.backdrop = tk.Label(r, bd=0, bg=BG)
         self.backdrop.place(x=0, y=0, relwidth=1, relheight=1)
         self.backdrop.lower()
-        r.columnconfigure(0, weight=3)
-        r.columnconfigure(1, weight=2)
+        r.columnconfigure(0, weight=1)
+        r.columnconfigure(1, weight=0)
         r.rowconfigure(1, weight=1)
+        self.status_var = tk.StringVar(value="Ready")
+        self._toast_job = None
 
-        # Left: search + results
-        left = self.left_panel = ttk.Frame(r, style="Glass.TFrame", padding=px(10))
-        left.grid(row=1, column=0, sticky="nsew", padx=px((14, 6)), pady=px((10, 6)))
-        left.columnconfigure(0, weight=1)
-        left.rowconfigure(3, weight=1)
-        top = ttk.Frame(r, style="Glass.TFrame", padding=px((12, 8)))
-        top.grid(row=0, column=0, columnspan=2, sticky="ew", padx=px(14), pady=px((14, 0)))
+        # ---- top bar: logo, the three places, settings ----
+        top = self.topbar = ttk.Frame(r, style="Glass.TFrame", padding=px((12, 6)))
+        top.grid(row=0, column=0, columnspan=2, sticky="ew", padx=px(14), pady=px((12, 0)))
         try:
             img = Image.open(os.path.join(storage.RES, "assets", "logo-256.png"))
             self._logo = ImageTk.PhotoImage(img.resize((px(24), px(24)), Image.LANCZOS))
             ttk.Label(top, image=self._logo, style="Panel.TLabel").pack(side="left")
         except Exception:
             pass
-        ttk.Label(top, text="Ember", style="Logo.TLabel").pack(side="left", padx=px((6, 16)))
+        ttk.Label(top, text="Ember", style="Logo.TLabel").pack(side="left", padx=px((6, 18)))
         self.tabs = {}
-        self.tab = "search"
+        self.tab = "home"
+        self.page = None
         self._mix_req = None
-        for key, txt in (("search", "Search"), ("daily", "Daily Mix"), ("new", "New Finds"), ("picks", "Senvor's Picks"),
-                         ("library", "Library")):
-            b = ttk.Button(top, text=txt, style="Tab.TButton",
-                           command=lambda k=key: self.show_tab(k))
+        for key, txt in (("home", "Home"), ("search", "Search"), ("library", "Library")):
+            b = ttk.Button(top, text=txt, style="Nav.TButton", command=lambda k=key: self.show_tab(k))
             b.pack(side="left", padx=px((0, 4)))
             self.tabs[key] = b
-        self.tabs["search"].config(style="TabOn.TButton")
-        self.update_btn = ttk.Button(top, text="", style="Accent.TButton",
-                                     command=self.do_update)
-        ttk.Button(top, text="Help", style="Tab.TButton",
-                   command=self.show_help).pack(side="right")
-        ttk.Button(top, text="\u2699", style="Tab.TButton", width=3,
-                   command=self.show_settings).pack(side="right", padx=px((0, 4)))
-        self.glass_btn = ttk.Button(top, text="Glass", style="Tab.TButton",
-                                    command=self.toggle_glass)
-        self.glass_btn.pack(side="right", padx=px((0, 8)))
-        # Packed last on the right, so on a narrow window it's the version that
-        # gives way, not the Glass switch.
-        self.ver_lbl = ttk.Label(top, text=f"v{VERSION}", style="Dim.TLabel")
-        self.ver_lbl.pack(side="right", padx=px((0, 4)), before=self.glass_btn)
+        self.gear_btn = self.icon_btn(top, "gear", self._gear_menu, "Settings and more")
+        self.gear_btn.pack(side="right")
+        self.update_btn = ttk.Button(top, text="", style="Accent.TButton", command=self.do_update)
 
-        self.search_var = tk.StringVar()
-        self.search_entry = ttk.Entry(left, textvariable=self.search_var)
-        self.search_entry.grid(row=0, column=0, sticky="ew")
-        self.search_entry.bind("<Return>", self._enter)
-        self._suggest_box(left)
-        # Songs or Playlists: what the search box looks for.
-        self.search_mode = "songs"
-        self.view = "tracks"        # what the results list holds right now
-        self.pl_results = []
-        self.mode_btn = ttk.Button(left, text="Songs", style="Small.TButton", width=10,
-                                   command=self.toggle_search_mode)
-        self.mode_btn.grid(row=0, column=1, padx=px((6, 0)))
-        self.search_btn = ttk.Button(left, text="Search", style="Accent.TButton",
-                                     command=self.search)
-        self.search_btn.grid(row=0, column=2, padx=px((6, 0)))
-        self.res_head = ttk.Label(left, text="Results", style="Head.TLabel")
-        self.res_head.grid(row=1, column=0, sticky="w", pady=px((12, 4)))
-        self._build_library_bar(left)
-        res_frame, self.res_tree = self._tree(left, ("title", "artist", "dur"))
-        res_frame.grid(row=3, column=0, columnspan=3, sticky="nsew")
-        self.res_tree.bind("<Double-1>", lambda e: self._activate_result())
-        self.res_tree.bind("<Return>", lambda e: self._activate_result())
-        self.res_tree.bind("<BackSpace>", lambda e: self.lib_back())
-        self.res_tree.bind("<Alt-Left>", lambda e: self.lib_back())
-        self.res_tree.bind("<<TreeviewSelect>>", lambda e: self._res_selected(), add="+")
-        # Right-click (and Ctrl-click / two-finger click on a Mac): the row's menu.
-        for ev in ("<Button-3>", "<Button-2>", "<Control-Button-1>"):
-            self.res_tree.bind(ev, self._res_menu, add="+")
-        self.res_tree.tag_configure("head", foreground=DIM)
-        btns = ttk.Frame(left, style="Panel.TFrame")
-        btns.grid(row=4, column=0, columnspan=3, sticky="w", pady=px((8, 0)))
-        self.res_btns_frame, self.res_btns, self._res_cols = btns, [], None
-        for i, (txt, sty, cmd) in enumerate([
-                ("Play", "Accent.TButton", self.play_result),
-                ("Play all", "Small.TButton", self.play_all),
-                ("+ Queue", "Small.TButton", self.add_selected),
-                ("+ Playlist", "Small.TButton", self.add_to_playlist),
-                ("\u2665 Like", "Small.TButton", self.like_selected)]):
-            b = ttk.Button(btns, text=txt, style=sty, command=cmd)
-            b.grid(row=0, column=i, padx=(0 if i == 0 else px(6), 0), pady=(0, px(4)), sticky="w")
-            self.res_btns.append(b)
-        # Beside the heading so it never gets cut off on a narrow window.
-        self.dl_btn = ttk.Button(left, text="Download", style="Small.TButton",
-                                 width=10, command=self.download_selected)
-        self.dl_btn.grid(row=1, column=1, columnspan=2, sticky="e", pady=px((12, 4)))
+        # ---- the page area ----
+        host = self.page_host = ttk.Frame(r, style="Glass.TFrame")
+        host.grid(row=1, column=0, sticky="nsew", padx=px((14, 14)), pady=px((10, 6)))
+        host.columnconfigure(0, weight=1)
+        host.rowconfigure(0, weight=1)
+        self.toast = tk.Label(r, bd=0, padx=px(16), pady=px(8), font=fonts.ui(10), justify="center")
+        self.pages = {}
+        self._build_home()
+        self._build_search()
+        self._build_library()
+        self._build_collection()
 
-        # Right: now playing + queue
-        right = self.right_panel = ttk.Frame(r, style="Glass.TFrame", padding=px(10))
-        right.grid(row=1, column=1, sticky="nsew", padx=px((6, 14)), pady=px((10, 6)))
-        right.columnconfigure(0, weight=1)
-        right.rowconfigure(2, weight=1)
-        card = ttk.Frame(right, style="Card.TFrame", padding=px(10))
-        card.grid(row=0, column=0, sticky="ew")
-        card.columnconfigure(1, weight=1)
-        # Blank placeholder so the label is sized in pixels, not characters.
-        self.blank_art = tk.PhotoImage(width=ART, height=ART)
-        self.art_label = tk.Label(card, bg="#333333", image=self.blank_art, bd=0)
-        self.art_label.grid(row=0, column=0, rowspan=3)
-        np_row = ttk.Frame(card, style="Card.TFrame")
-        np_row.grid(row=0, column=1, sticky="sw", padx=px(12))
-        ttk.Label(np_row, text="NOW PLAYING", style="CardAccent.TLabel").pack(side="left")
-        self.eq = Equalizer(np_row, ACCENT, CARD)
-        self.eq.pack(side="left", padx=px((8, 0)))
-        self.np_title = ttk.Label(card, text="Nothing playing", style="Title.TLabel",
-                                  wraplength=px(220))
-        self.np_title.grid(row=1, column=1, sticky="w", padx=px(12), pady=px((2, 0)))
-        self.np_artist = ttk.Label(card, text="Search for a song", style="CardDim.TLabel",
-                                   wraplength=px(220))
-        self.np_artist.grid(row=2, column=1, sticky="nw", padx=px(12))
-        self.heart = ttk.Label(card, text="\u2661", style="HeartOff.TLabel", cursor="hand2")
-        self.heart.grid(row=0, column=2, rowspan=3, sticky="e", padx=px((0, 4)))
-        self.heart.bind("<Button-1>", lambda e: self.toggle_like())
-        card.rowconfigure(0, weight=1)
-        card.rowconfigure(2, weight=1)
+        # ---- side panel: Up next / Lyrics, only when asked for ----
+        self._build_side()
 
-        # "Up next" and "Lyrics" slide up into the space under Now Playing.
-        qhead = ttk.Frame(right, style="Panel.TFrame")
-        qhead.grid(row=1, column=0, sticky="ew", pady=px((10, 4)))
-        self.view_btns = {}
-        for key, txt in (("queue", "Up next"), ("lyrics", "Lyrics")):
-            b = ttk.Button(qhead, text=txt, style="Tab.TButton",
-                           command=lambda k=key: self.show_np_view(k))
-            b.pack(side="left", padx=px((0, 4)))
-            self.view_btns[key] = b
-        self.q_actions = ttk.Frame(qhead, style="Panel.TFrame")
-        self.q_actions.pack(side="right")
-        self.q_btns = {}
-        for txt, cmd in (("Clear", self.clear_queue), ("Down", lambda: self.move(1)),
-                         ("Up", lambda: self.move(-1)), ("Remove", self.remove)):
-            b = self.q_btns[txt] = ttk.Button(self.q_actions, text=txt, style="Small.TButton",
-                                              command=cmd)
-            b.pack(side="right", padx=px((4, 0)))
-        self.np_body = ttk.Frame(right, style="Panel.TFrame")
-        self.np_body.grid(row=2, column=0, sticky="nsew")
-        q_frame, self.q_tree = self._tree(self.np_body, ("title", "artist"))
-        self.q_frame = q_frame
-        self.q_tree.tag_configure("current", foreground=ACCENT)
-        self.q_tree.bind("<Double-1>", lambda e: self.play_queue_item())
-        self.q_tree.bind("<Return>", lambda e: self.play_queue_item())
-        self.q_tree.bind("<Delete>", lambda e: self.remove())
-        # drag a song to move it in the queue
-        self.q_tree.bind("<ButtonPress-1>", self._q_press, add="+")
-        self.q_tree.bind("<B1-Motion>", self._q_drag, add="+")
-        self.q_tree.bind("<ButtonRelease-1>", lambda e: setattr(self, "_q_from", None), add="+")
-        self._q_from = None
-        self.lyr_frame = tk.Frame(self.np_body, bg=PANEL, bd=0)
-        self.lyr_text = tk.Text(self.lyr_frame, bg=PANEL, fg=LYRIC, bd=0, highlightthickness=0,
-                                wrap="word", cursor="hand2", font=(fonts.UI, 11),
-                                padx=px(6), pady=px(6), spacing1=px(3), spacing3=px(3),
-                                selectbackground=PANEL, inactiveselectbackground=PANEL)
-        self.lyr_text.tag_configure("cur", foreground=ACCENT, font=fonts.semi(12))
-        self.lyr_text.tag_configure("past", foreground=LYRIC_PAST)
-        self.lyr_text.tag_configure("note", foreground=DIM, font=(fonts.UI, 9))
-        self.lyr_text.pack(fill="both", expand=True)
-        self.lyr_text.bind("<Button-1>", self._lyric_click)
-        self.lyr_text.config(state="disabled")
-        q_frame.place(x=0, rely=0, relwidth=1, relheight=1)
-        self.view_btns["queue"].config(style="TabOn.TButton")
-        pl = ttk.Frame(right, style="Panel.TFrame")
-        pl.grid(row=3, column=0, sticky="w", pady=px((6, 0)))
-        b1 = ttk.Button(pl, text="Save queue", command=self.save_playlist)
-        b1.pack(side="left")
-        b2 = ttk.Button(pl, text="Library", command=lambda: self.show_library(library.PLAYLISTS))
-        b2.pack(side="left", padx=px(6))
-        b3 = ttk.Button(pl, text="Import Spotify", command=self.import_spotify)
-        b3.pack(side="left")
-        self.pl_btns = {b1: ("Save queue", "Save"), b2: ("Library", "Library"),
-                        b3: ("Import Spotify", "Spotify")}
-
-        # Bottom: player bar
-        bar = ttk.Frame(r, style="Glass.TFrame", padding=px((10, 8)))
-        bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=px(14), pady=px((6, 14)))
-        self.bar = bar
-        bar.columnconfigure(6, weight=1)
-        ttk.Button(bar, text="|\u25c0", width=3, command=self.prev).grid(row=0, column=0)
-        self.play_btn = ttk.Button(bar, text="\u25b6", width=3, style="Big.TButton",
-                                   command=self.toggle)
-        self.play_btn.grid(row=0, column=1, padx=px(6))
-        ttk.Button(bar, text="\u25b6|", width=3, command=self.next).grid(row=0, column=2)
-        self.shuffle_btn = ttk.Button(bar, text="Shuffle", style="Small.TButton", width=10,
-                                      command=self.toggle_shuffle)
-        self.shuffle_btn.grid(row=0, column=3, padx=px((10, 0)))
-        self.repeat_btn = ttk.Button(bar, text="Repeat", style="Small.TButton", width=10,
-                                     command=self.cycle_repeat)
-        self.repeat_btn.grid(row=0, column=4, padx=px((4, 0)))
-        self.pos_lbl = ttk.Label(bar, text="0:00", style="Time.TLabel", width=6, anchor="e")
-        self.pos_lbl.grid(row=0, column=5, padx=px((12, 6)))
-        self.seek_var = tk.DoubleVar()
-        self.seek = NeonSlider(bar, self.seek_var, ACCENT, TRACK, PANEL,
-                               on_press=lambda: setattr(self, "seeking", True),
-                               on_release=self._seek_release)
-        self.seek.grid(row=0, column=6, sticky="ew")
-        self.dur_lbl = ttk.Label(bar, text="0:00", style="Time.TLabel", width=6)
-        self.dur_lbl.grid(row=0, column=7, padx=px((6, 12)))
-        self.vol_lbl = ttk.Label(bar, text="VOL", style="Time.TLabel")
-        self.vol_lbl.grid(row=0, column=8)
-        self.vol_var = tk.DoubleVar(value=self.settings["volume"])
-        self.vol = NeonSlider(bar, self.vol_var, ACCENT, TRACK, PANEL, length=110,
-                              command=lambda v: self.player.set_volume(v))
-        self.vol.grid(row=0, column=9, padx=px(4))
-        # Open the full-window player (also: click the cover or title, or drag them up).
-        self.expand_btn = ttk.Button(bar, text="\u25b4", width=3, style="Small.TButton",
-                                     command=self.toggle_np_full)
-        self.expand_btn.grid(row=0, column=10, padx=px((6, 0)))
-        # thin neon line along the top of the player bar
-        self.neon = tk.Frame(bar, height=1, bg=ACCENT)
-        self.neon.place(x=0, y=0, relwidth=1)
-        self._mode_buttons()
-
-        self.status_var = tk.StringVar(value="Ready")
-        self.status_lbl = tk.Label(bar, textvariable=self.status_var, bg=PANEL, fg=DIM,
-                                   anchor="w", font=(fonts.UI, 9))
-        self.status_lbl.grid(row=1, column=0, columnspan=11, sticky="ew", pady=px((6, 0)))
-        # The now-playing card and the bar's empty space work like a miniplayer:
-        # click (or drag up) to expand to the full-window player.
-        self.np_card = card
-        for w in (self.art_label, self.np_title, self.np_artist, card, bar, self.status_lbl):
-            w.bind("<ButtonPress-1>", self._mini_press, add="+")
-            w.bind("<B1-Motion>", self._mini_drag, add="+")
-            w.bind("<ButtonRelease-1>", self._mini_release, add="+")
-        for w in (self.art_label, self.np_title, self.np_artist):
-            w.configure(cursor="hand2")
+        # ---- player bar: the miniplayer ----
+        self._build_bar()
         self._build_np_full()
 
-    def _tree(self, parent, cols):
-        frame = ttk.Frame(parent, style="Panel.TFrame")
-        frame.columnconfigure(0, weight=1)
-        frame.rowconfigure(0, weight=1)
-        t = ttk.Treeview(frame, columns=cols, show="headings", selectmode="browse")
-        names = {"title": "Title", "artist": "Artist", "dur": "Time"}
-        for c in cols:
-            t.heading(c, text=names[c], anchor="w")
-            t.column(c, anchor="w", width=px(58 if c == "dur" else 160),
-                     minwidth=px(58 if c == "dur" else 60), stretch=c != "dur")
-        t.tag_configure("odd", background=self._row)
-        sb = ttk.Scrollbar(frame, orient="vertical", command=t.yview)
-        t.configure(yscrollcommand=sb.set)
-        t.grid(row=0, column=0, sticky="nsew")
-        sb.grid(row=0, column=1, sticky="ns", padx=px((4, 0)))
-        return frame, t
+    def _page(self, key):
+        """Show one page (home, search, library, collection)."""
+        if self.page == key:
+            return
+        for k, f in self.pages.items():
+            if k == key:
+                f.grid(row=0, column=0, sticky="nsew")
+            else:
+                f.grid_remove()
+        self.page = key
+        self.toast.place_forget()
 
+    def _tab_on(self, key):
+        self.tab = key
+        for k, b in self.tabs.items():
+            b.config(style="NavOn.TButton" if k == key else "Nav.TButton")
+
+    def show_tab(self, key):
+        if key == "home":
+            self._tab_on("home")
+            self.back_stack = []
+            self._page("home")
+            self._home_load()
+        elif key == "search":
+            self._tab_on("search")
+            self.back_stack = []
+            self._page("search")
+            self.search_entry.focus_set()
+        elif key == "library":
+            self.show_library()
+        elif key in ("daily", "new", "picks"):   # older names: open that mix's page
+            self._tab_on("home")
+            self.open_shelf({"daily": "daily", "new": "finds", "picks": "picks"}[key])
+
+    # ---------- menus and dialogs ----------
+    def _menu(self):
+        p = self.pal
+        return tk.Menu(self.root, tearoff=0, bg=p["CARD"], fg=p["FG"],
+                       activebackground=p["CARD_HI"], activeforeground=p["FG"],
+                       disabledforeground=p["DIM"], selectcolor=p["ACCENT"], bd=0,
+                       relief="flat", font=fonts.ui(10))
+
+    def _popup(self, menu, widget=None, event=None):
+        try:
+            if event is not None:
+                menu.tk_popup(event.x_root, event.y_root)
+            else:
+                menu.tk_popup(widget.winfo_rootx(), widget.winfo_rooty() + widget.winfo_height())
+        finally:
+            menu.grab_release()
+
+    def _fill(self, m, acts):
+        """acts: (label, fn), None for a separator, (label, [sub acts]) for a submenu."""
+        for a in acts:
+            if a is None:
+                m.add_separator()
+            elif isinstance(a[1], list):
+                sub = self._menu()
+                self._fill(sub, a[1])
+                m.add_cascade(label=a[0], menu=sub)
+            elif a[1] is None:
+                m.add_command(label=a[0], state="disabled")
+            else:
+                m.add_command(label=a[0], command=a[1])
+        return m
+
+    def _gear_menu(self):
+        m = self._menu()
+        m.add_command(label="Settings\u2026", command=self.show_settings)
+        tm = self._menu()
+        var = self._theme_var = tk.StringVar(value=self.theme)
+        for key, name in theme.THEMES:
+            tm.add_radiobutton(label=name, variable=var, value=key,
+                               command=lambda k=key: self.set_theme(k))
+        m.add_cascade(label="Theme", menu=tm)
+        m.add_command(label="Import from Spotify\u2026", command=self.import_spotify)
+        m.add_separator()
+        m.add_command(label="Keyboard shortcuts", command=self.show_help)
+        m.add_command(label="Report a problem", command=lambda: webbrowser.open(ISSUES))
+        m.add_command(label=f"About Ember {VERSION}", command=self.show_help)
+        self._popup(m, self.gear_btn)
+
+    def _dialog(self, title):
+        p = self.pal
+        win = tk.Toplevel(self.root, bg=p["PANEL"])
+        win.title(title)
+        win.transient(self.root)
+        win.resizable(False, False)
+        body = ttk.Frame(win, style="Panel.TFrame", padding=px(18))
+        body.pack(fill="both", expand=True)
+        return win, body
+
+    def _center(self, win, third=False):
+        win.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - win.winfo_width()) // 2
+        y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - win.winfo_height()) // (3 if third else 2))
+        win.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+
+    def _modal(self, win):
+        try:
+            win.grab_set()
+        except tk.TclError:
+            pass
+        win.wait_window()
+
+    def _ask(self, title, prompt, initial=""):
+        """A themed text prompt (Tk's simpledialog is grey on Linux). None if cancelled."""
+        win, body = self._dialog(title)
+        out = [None]
+        ttk.Label(body, text=prompt, style="Panel.TLabel", wraplength=px(360)).pack(anchor="w")
+        var = tk.StringVar(value=initial)
+        e = ttk.Entry(body, textvariable=var, width=40)
+        e.pack(fill="x", pady=px((8, 14)))
+        row = ttk.Frame(body, style="Panel.TFrame")
+        row.pack(anchor="e")
+
+        def ok(ev=None):
+            out[0] = var.get()
+            win.destroy()
+        ttk.Button(row, text="Cancel", command=win.destroy).pack(side="left", padx=px((0, 8)))
+        ttk.Button(row, text="OK", style="Accent.TButton", command=ok).pack(side="left")
+        e.bind("<Return>", ok)
+        win.bind("<Escape>", lambda ev: win.destroy())
+        self._center(win, third=True)
+        e.focus_set()
+        e.select_range(0, "end")
+        self._modal(win)
+        return out[0]
+
+    def _confirm(self, title, text, ok="Delete"):
+        win, body = self._dialog(title)
+        out = [False]
+        ttk.Label(body, text=text, style="Panel.TLabel", wraplength=px(380),
+                  justify="left").pack(anchor="w", pady=px((0, 14)))
+        row = ttk.Frame(body, style="Panel.TFrame")
+        row.pack(anchor="e")
+
+        def yes():
+            out[0] = True
+            win.destroy()
+        ttk.Button(row, text="Cancel", command=win.destroy).pack(side="left", padx=px((0, 8)))
+        b = ttk.Button(row, text=ok, style="Accent.TButton", command=yes)
+        b.pack(side="left")
+        win.bind("<Escape>", lambda ev: win.destroy())
+        win.bind("<Return>", lambda ev: yes())
+        self._center(win, third=True)
+        b.focus_set()
+        self._modal(win)
+        return out[0]
+
+    # ---------- keys ----------
     def _keys(self):
         r = self.root
 
         def not_typing(fn):
             def h(e):
-                if e.widget is self.search_entry:
+                if isinstance(e.widget, (tk.Entry, ttk.Entry, tk.Text, tk.Spinbox)) \
+                        and e.widget is not getattr(self, "lyr_text", None):
                     return
                 fn()
                 return "break"
@@ -716,26 +905,90 @@ class App:
         r.bind("<Control-r>", lambda e: self.cycle_repeat())
         r.bind("<Control-Up>", lambda e: self._nudge_volume(5))
         r.bind("<Control-Down>", lambda e: self._nudge_volume(-5))
+        r.bind("<Control-l>", lambda e: self.toggle_side("lyrics"))
+        r.bind("<Control-q>", lambda e: self.toggle_side("queue"))
+        r.bind("<Control-Key-1>", lambda e: self.show_tab("home"))
+        r.bind("<Control-Key-2>", lambda e: self.show_tab("search"))
+        r.bind("<Control-Key-3>", lambda e: self.show_tab("library"))
         r.bind("<F1>", lambda e: self.show_help())
-        r.bind("<Escape>", lambda e: self.npf_open and self.close_np_full())
+        r.bind("<Escape>", lambda e: self.close_np_full() if self.npf_open else self.close_side())
         r.bind("<Control-n>", lambda e: self.toggle_np_full())
+        r.bind("<BackSpace>", not_typing(self.go_back))
+        r.bind("<Alt-Left>", lambda e: self.go_back())
+        if MAC:
+            r.bind("<Command-f>", lambda e: self._focus_search())
         for key, fn in (("<XF86AudioPlay>", self.toggle), ("<XF86AudioNext>", self.next),
                         ("<XF86AudioPrev>", self.prev)):
             try:
                 r.bind(key, lambda e, f=fn: f())
             except tk.TclError:
                 pass  # this system has no such key
-        r.bind("<Control-f>", lambda e: (self.search_entry.focus_set(),
-                                         self.search_entry.select_range(0, "end")))
+        r.bind("<Control-f>", lambda e: self._focus_search())
+
+    def _focus_search(self):
+        self.show_tab("search")
+        self.search_entry.focus_set()
+        self.search_entry.select_range(0, "end")
+
+    # ---------- search page ----------
+    def _build_search(self):
+        f = self.pages["search"] = ttk.Frame(self.page_host, style="Panel.TFrame", padding=px((18, 16)))
+        f.columnconfigure(0, weight=1)
+        f.rowconfigure(3, weight=1)
+        ttk.Label(f, text="Search", style="Big.TLabel").grid(row=0, column=0, sticky="w")
+        row = ttk.Frame(f, style="Panel.TFrame")
+        row.grid(row=1, column=0, sticky="ew", pady=px((10, 0)))
+        row.columnconfigure(0, weight=1)
+        self.search_var = tk.StringVar()
+        self.search_entry = ttk.Entry(row, textvariable=self.search_var, style="Search.TEntry")
+        self.search_entry.grid(row=0, column=0, sticky="ew")
+        self.search_entry.bind("<Return>", self._enter)
+        self.search_entry.bind("<KP_Enter>", self._enter)
+        self._suggest_box(f)
+        # Songs or Playlists: what the search box looks for.
+        self.search_mode = "songs"
+        self.view = "tracks"
+        self.pl_results = []
+        chips = ttk.Frame(row, style="Panel.TFrame")
+        chips.grid(row=0, column=1, padx=px((10, 0)))
+        self.mode_btns = {}
+        for key, txt in (("songs", "Songs"), ("playlists", "Playlists")):
+            b = ttk.Button(chips, text=txt, style="Tab.TButton",
+                           command=lambda k=key: self.set_search_mode(k))
+            b.pack(side="left", padx=px((0, 6)))
+            self.mode_btns[key] = b
+        self.mode_btns["songs"].config(style="TabOn.TButton")
+        self.mode_btn = self.mode_btns["songs"]
+        self.res_head = ttk.Label(f, text="", style="Sub.TLabel")
+        self.res_head.grid(row=2, column=0, sticky="w", pady=px((12, 6)))
+        self.res_list = TrackList(self, f, cols=("artist", "flags", "dur"))
+        self.res_list.frame.grid(row=3, column=0, sticky="nsew")
+        self.res_list.on_activate = self._res_activate
+        self.res_list.on_menu = self._res_menu
+        self.res_tree = self.res_list.tree
+        self.res_hint = ttk.Label(f, text="Find songs, artists and playlists. Press Enter to search.",
+                                  style="Dim.TLabel")
+        self.res_hint.place(in_=self.res_list.frame, relx=0.5, rely=0.25, anchor="center")
+
+    def set_search_mode(self, mode):
+        self.search_mode = mode
+        for k, b in self.mode_btns.items():
+            b.config(style="TabOn.TButton" if k == mode else "Tab.TButton")
+        if self.search_var.get().strip():
+            self.search()
+
+    def toggle_search_mode(self):
+        self.set_search_mode("playlists" if self.search_mode == "songs" else "songs")
 
     # ---------- search suggestions ----------
     def _suggest_box(self, parent):
         """A drop-down of YouTube Music suggestions under the search box, filled while typing."""
         self._sugg_after = None
-        self.sugg = tk.Listbox(parent, bg=CARD, fg=FG, selectbackground=ACCENT,
+        p = self.pal
+        self.sugg = tk.Listbox(parent, bg=p["CARD"], fg=p["FG"], selectbackground=ACCENT,
                                selectforeground="#000000", activestyle="none",
-                               highlightthickness=1, highlightbackground="#4a4a4a",
-                               borderwidth=0, relief="flat", font=(fonts.UI, 10), height=0)
+                               highlightthickness=1, highlightbackground=p["LINE_SOFT"],
+                               borderwidth=0, relief="flat", font=fonts.ui(10), height=0)
         e = self.search_entry
         e.bind("<KeyRelease>", self._typed, add="+")
         e.bind("<Down>", lambda ev: self._sugg_move(1))
@@ -808,212 +1061,1303 @@ class App:
         else:
             self.search()
 
+
     # ---------- search ----------
     def search(self):
         self._sugg_hide()
         q = self.search_var.get().strip()
         if not q:
             return
-        self._tab_on("search")
-        self.res_head.config(text=f"Results for \u201c{q}\u201d")
+        if self.tab != "search":
+            self._tab_on("search")
+        self.back_stack = []
+        self._page("search")
+        self.res_hint.place_forget()
+        self.res_head.config(text=f"Searching \u201c{q}\u201d\u2026")
         self.status(f"Searching \u201c{q}\u201d\u2026")
         self._mix_req = token = object()
         if self.search_mode == "playlists":
-            self.res_head.config(text=f"Playlists for \u201c{q}\u201d")
-
             def got(lists):
-                if self._mix_req is token and self.tab == "search":
+                if self._mix_req is token:
+                    self.res_head.config(text=f"Playlists for \u201c{q}\u201d")
                     self._show_playlists(lists)
             return self.run_bg(self.ytm.search_playlists, (q,), done=got)
 
         def done(tracks):
-            if self._mix_req is token and self.tab == "search":
+            if self._mix_req is token:
+                self.res_head.config(text=f"Songs for \u201c{q}\u201d")
                 self._show_results(tracks)
         self.run_bg(self.ytm.search, (q,), done=done)
 
-    def toggle_search_mode(self):
-        self.search_mode = "playlists" if self.search_mode == "songs" else "songs"
-        self.mode_btn.config(text="Playlists" if self.search_mode == "playlists" else "Songs")
-        if self.search_var.get().strip():
-            self.search()
-        else:
-            self.status("Search finds playlists now" if self.search_mode == "playlists"
-                        else "Search finds songs now")
-
-    # ---------- online playlists ----------
     def _show_playlists(self, lists):
         self.view = "playlists"
         self.pl_results = lists
         self.results = []
-        self.res_tree.delete(*self.res_tree.get_children())
-        for i, p in enumerate(lists):
-            self.res_tree.insert("", "end", iid=str(i), tags=("odd",) if i % 2 else (),
-                                 values=("\u25a4 " + p["title"], p["author"], p["count"]))
+        # "20 songs" needs more room than "3:45"
+        self.res_tree.column("dur", width=px(90), minwidth=px(90))
+        self.res_list.set([{"text": p["title"], "artist": p["author"],
+                            "dur": (p["count"] + " songs") if p.get("count") else "",
+                            "img": ("url", p.get("thumb"))} for p in lists])
         if lists:
             self.res_tree.selection_set("0")
             self.res_tree.focus_set()
-        self.status(f"{len(lists)} playlists. Double-click one to open it" if lists
-                    else "No playlists found")
+        if not lists:
+            self.res_head.config(text="No playlists found")
 
-    def _selected_playlist(self):
-        sel = self.res_tree.selection()
-        return self.pl_results[int(sel[0])] if sel and self.view == "playlists" else None
+    def _show_results(self, tracks):
+        self.view = "tracks"
+        self.results = tracks
+        self.res_tree.column("dur", width=px(54), minwidth=px(28))
+        self.res_list.set(self._track_items(tracks))
+        if tracks:
+            self.res_tree.selection_set("0")
+            self.res_tree.focus_set()
+        else:
+            self.res_head.config(text="No results")
 
-    def _with_playlist(self, then):
-        """Fetch the selected online playlist's songs, then call then(info)."""
-        p = self._selected_playlist()
+    def _track_items(self, tracks, offline_dim=False):
+        cur = self.current["id"] if self.current else None
+        out = []
+        for t in tracks:
+            flags = ("\u2665" if self.taste.is_liked(t["id"]) else "") + \
+                (" \u2713" if t["id"] in self.saved else " \u2913" if t["id"] in self.downloading else "")
+            tags = ["playing"] if t["id"] == cur else []
+            if offline_dim and not self.online and t["id"] not in self.saved:
+                tags.append("off")
+            out.append({"text": t.get("title", ""), "artist": t.get("artist", ""),
+                        "flags": flags.strip(), "dur": t.get("duration", ""),
+                        "img": ("url", cover_of(t, 120)), "tags": tags})
+        return out
+
+    def _res_activate(self, i):
+        if self.view == "playlists":
+            return self.open_online_playlist(self.pl_results[i])
+        if 0 <= i < len(self.results):
+            self.play_list(self.results, i)
+
+    def _res_menu(self, i, e):
+        if self.view == "playlists":
+            p = self.pl_results[i]
+            acts = [("Open", lambda: self.open_online_playlist(p)),
+                    ("Play", lambda: self._with_playlist(p, lambda info: self.play_list(info["tracks"], 0))),
+                    ("Add to queue", lambda: self._with_playlist(p, lambda info: self.enqueue(info["tracks"]))),
+                    None,
+                    ("Save to Library", lambda: self._with_playlist(p, self._keep_online)),
+                    ("Save and download", lambda: self._with_playlist(
+                        p, lambda info: self._keep_online(info, download=True)))]
+            return self._popup(self._fill(self._menu(), acts), event=e)
+        self._song_menu(self.results[i], e)
+
+    # ---------- shared song actions ----------
+    def play_list(self, tracks, i=0, shuffle=False):
+        """Play a list from song i (offline: only its downloaded songs)."""
+        tracks = list(tracks)
+        if not tracks:
+            return
+        pick = tracks[i] if 0 <= i < len(tracks) else tracks[0]
+        ok = library.offline_playable(tracks, self.saved, self.online)
+        if not ok:
+            return self.status("You're offline and none of these are downloaded")
+        if pick not in ok:
+            return self.status("You're offline and this song isn't downloaded")
+        self.queue = ok
+        start = ok.index(pick)
+        if shuffle:
+            random.shuffle(self.queue)
+            start = 0
+        self.play_index(start)
+
+    def enqueue(self, tracks):
+        self.queue.extend(tracks)
+        self._refresh_queue()
+        self.status(f"Added {library.songs(len(tracks))} to Up next" if len(tracks) != 1
+                    else f"Added to Up next: {tracks[0]['title']}")
+
+    def play_next(self, t):
+        pos = self.index + 1
+        self.queue.insert(pos, t)
+        self._refresh_queue()
+        self.status(f"Plays next: {t['title']}")
+
+    def play_now(self, t):
+        pos = self.index + 1
+        self.queue.insert(pos, t)
+        self.play_index(pos)
+
+    def start_radio(self, t):
+        self.status(f"Starting radio from {t['title']}\u2026")
+
+        def done(tracks):
+            tracks = [x for x in tracks if x["id"] != t["id"]]
+            self.queue = [t] + tracks
+            self.play_index(0)
+        self.run_bg(self.ytm.radio, (t["id"],), done=done)
+
+    def _playlist_menu(self, tracks):
+        """The "Add to playlist" submenu: a new one, then every playlist."""
+        acts = [("New playlist\u2026", lambda: self.add_to_playlist(tracks))]
+        names = [n for n, _ in library.sorted_playlists(self.playlists, False)]
+        if names:
+            acts.append(None)
+            acts += [(n if len(n) < 40 else n[:39] + "\u2026", lambda n=n: self.add_to_playlist(tracks, n))
+                     for n in names[:30]]
+        return acts
+
+    def _song_acts(self, t):
+        liked = self.taste.is_liked(t["id"])
+        acts = [("Play", lambda: self.play_now(t)), ("Play next", lambda: self.play_next(t)),
+                ("Add to queue", lambda: self.enqueue([t])), ("Start radio", lambda: self.start_radio(t)),
+                ("Add to playlist", self._playlist_menu([t])), None,
+                ("Remove from Liked Songs" if liked else "Add to Liked Songs", lambda: self.toggle_like(t))]
+        if t["id"] in self.saved:
+            acts.append(("Remove download", lambda: self.delete_saved(t)))
+        elif t["id"] in self.downloading:
+            acts.append(("Downloading\u2026", None))
+        else:
+            acts.append(("Download", lambda: self.download(t)))
+        return acts
+
+    def _song_menu(self, t, e, extra=()):
+        acts = self._song_acts(t) + list(extra)
+        self._popup(self._fill(self._menu(), acts), event=e)
+
+    # ---------- online playlists ----------
+    def _with_playlist(self, p, then):
+        """Fetch an online playlist's songs, then call then(info)."""
         if not p:
             return
         self.status(f"Loading \u201c{p['title']}\u201d\u2026")
         self.run_bg(self.ytm.playlist, (p["id"],), done=then)
 
-    def open_online_playlist(self):
+    def open_online_playlist(self, p=None):
+        p = p or self._selected_playlist()
+        if not p:
+            return
+
         def done(info):
-            if self.tab != "search":
-                return
-            self.res_head.config(text=f"{info['title']} \u00b7 {info['author']}")
-            self._show_results(info["tracks"])
-            self.status(f"{len(info['tracks'])} songs. Play all, or + Playlist to keep one")
-        self._with_playlist(done)
+            self.open_collection({"kind": "online", "key": "online:" + p["id"], "eyebrow": "PLAYLIST",
+                                  "title": info["title"], "sub": f"{info['author']} \u00b7 "
+                                  f"{library.songs(len(info['tracks']))}", "tracks": info["tracks"],
+                                  "info": info, "thumb": p.get("thumb")})
+        self._with_playlist(p, done)
 
-    def _show_results(self, tracks):
-        self.view = "tracks"
-        self._headings(False)
-        self.results = tracks
-        self.res_tree.delete(*self.res_tree.get_children())
-        for i, t in enumerate(tracks):
-            mark = ("\u2665 " if self.taste.is_liked(t["id"]) else "") + \
-                ("\u2713 " if t["id"] in self.saved else "")
-            self.res_tree.insert("", "end", iid=str(i), tags=("odd",) if i % 2 else (),
-                                 values=(mark + t["title"], t["artist"], t["duration"]))
-        if tracks:
-            self.res_tree.selection_set("0")
-            self.res_tree.focus_set()
-        self.status(f"{len(tracks)} songs" if tracks else "No results")
-
-    def _tab_on(self, key):
-        self.tab = key
-        for k, b in self.tabs.items():
-            b.config(style="TabOn.TButton" if k == key else "Tab.TButton")
-        self.dl_btn.config(text="Download", state="normal", width=10)
-        if key == "library":
-            self.lib_bar.grid()
-        else:
-            self.lib_bar.grid_remove()
-            self.lib_open = None
-            self.dl_btn.grid()
-            self._headings(False)
-
-    def show_tab(self, key):
-        if key == "search":
-            self._tab_on("search")
-            self.search_entry.focus_set()
-        elif key == "library":
-            self.show_library()
-        elif key == "picks":
-            self.show_picks()
-        else:
-            self.show_mix(key)
-
-    def show_picks(self):
-        """The creator's hand-picked shelf, read live from picks.json in the repo."""
-        self._tab_on("picks")
-        self.res_head.config(text="Senvor's Picks")
-        self.res_tree.delete(*self.res_tree.get_children())
-        self.results = []
-        self.status("Loading Senvor's Picks\u2026")
-        self._mix_req = token = object()
-
-        def done(res):
-            if self._mix_req is not token or self.tab != "picks":
-                return
-            title, sub, tracks = res
-            self.res_head.config(text=f"{title} \u00b7 {sub}" if sub else title)
-            self._show_results(tracks)
-        self.run_bg(self.ytm.creator_picks, done=done)
-
-    def show_mix(self, kind):
-        self._tab_on(kind)
-        name = "Daily Mix" if kind == "daily" else "New Finds"
-        sub = ("from your plays" if kind == "daily"
-               else "artists new to you")
-        self.res_head.config(text=f"{name} \u00b7 {sub}")
-        self.res_tree.delete(*self.res_tree.get_children())
-        self.results = []           # so Play all never plays the old list
-        self.status(f"Making your {name}\u2026")
-        fn = self.taste.daily_mix if kind == "daily" else self.taste.new_finds
-        self._mix_req = token = object()
-
-        def done(tracks):
-            if self._mix_req is not token or self.tab != kind:
-                return              # user switched tabs while this was loading
-            self._show_results(tracks)
-            if not tracks:
-                # Used to just say "No results", which looked like a bug.
-                self.status(f"Couldn't make your {name} right now. Check your internet "
-                            "connection and open the tab again")
-            elif not self.taste.has_history():
-                # The starter mix comes from the UK charts (taste._trending), not India.
-                self.status("Popular songs for now. Play some songs and "
-                            "your mixes will learn your taste")
-        self.run_bg(fn, done=done)
+    def _selected_playlist(self):
+        i = self.res_list.selected()
+        return self.pl_results[i] if i is not None and self.view == "playlists" else None
 
     def play_all(self):
-        if self.view == "library":
-            return self._play_row(self._selected_row())
+        if self.page == "collection" and self.coll:
+            return self.play_list(self.coll["tracks"], 0)
         if self.view == "playlists":
-            def go(info):
-                if info["tracks"]:
-                    self.queue = list(info["tracks"])
-                    self.play_index(0)
-            return self._with_playlist(go)
-        if not self.results:
+            return self._with_playlist(self._selected_playlist(),
+                                       lambda info: self.play_list(info["tracks"], 0))
+        if self.results:
+            self.play_list(self.results, 0)
+
+    # ---------- Home ----------
+    # Shelves in Android's order. Each: key, title, subtitle, how it loads.
+    SHELVES = (("because", "Because you played", "", "tracks"),
+               ("picks", "Senvor's Picks", "", "tracks"),
+               ("artists", "Your top artists", "From what you play most", "artists"),
+               ("finds", "New Finds", "Fresh artists for you", "tracks"),
+               ("recent", "Recently played", "Jump back in", "tracks"),
+               ("trending", "Trending in India", "What everyone is playing", "tracks"),
+               ("repeat", "On repeat", "Your most played", "tracks"))
+
+    def _build_home(self):
+        sf = self.home = ScrollFrame(self.page_host, bg=self.pal["PANEL"])
+        self.tint(sf, "PANEL")
+        self.pages["home"] = sf
+        inner = sf.inner
+        inner.columnconfigure(0, weight=1)
+        pad = px(18)
+        head = ttk.Frame(inner, style="Panel.TFrame")
+        head.grid(row=0, column=0, sticky="ew", padx=pad, pady=px((16, 4)))
+        head.columnconfigure(0, weight=1)
+        self.greet = ttk.Label(head, text=greeting(), style="Big.TLabel")
+        self.greet.grid(row=0, column=0, sticky="w")
+        self.home_refresh = self.icon_btn(head, "refresh", lambda: self._home_load(force=True),
+                                          "Refresh Home")
+        self.home_refresh.grid(row=0, column=1, sticky="e")
+        # mood chips: each opens the top playlist for "<mood> songs"
+        moods = self.mood_row = ttk.Frame(inner, style="Panel.TFrame")
+        moods.grid(row=1, column=0, sticky="ew", padx=pad, pady=px((8, 0)))
+        self.mood_btns = [ttk.Button(moods, text=m, style="Tab.TButton",
+                                     command=lambda m=m: self.open_mood(m)) for m in MOODS]
+        self._mood_cols = None
+        # Daily Mix card
+        card = self.daily_card = ttk.Frame(inner, style="Card.TFrame", padding=px(14))
+        card.grid(row=2, column=0, sticky="ew", padx=pad, pady=px((16, 0)))
+        card.columnconfigure(1, weight=1)
+        self.daily_art = tk.Label(card, bd=0, cursor="hand2")
+        self.tint(self.daily_art, "CARD")
+        self.daily_art.grid(row=0, column=0, rowspan=4, sticky="nw", padx=px((0, 16)))
+        ttk.Label(card, text="DAILY MIX", style="Eyebrow.TLabel").grid(row=0, column=1, sticky="sw")
+        t = ttk.Label(card, text="Made for today", style="Title.TLabel", cursor="hand2")
+        t.grid(row=1, column=1, sticky="w")
+        self.daily_sub = ttk.Label(card, text="Mixing your songs\u2026", style="CardDim.TLabel")
+        self.daily_sub.grid(row=2, column=1, sticky="nw")
+        acts = ttk.Frame(card, style="Card.TFrame")
+        acts.grid(row=3, column=1, sticky="sw", pady=px((10, 0)))
+        self.daily_play = self.icon_btn(acts, "play", lambda: self._play_shelf("daily"),
+                                        "Play Daily Mix", role="CARD", size=44, glyph=18, filled=True)
+        self.daily_play.pack(side="left")
+        self.daily_shuf = self.icon_btn(acts, "shuffle", lambda: self._play_shelf("daily", shuffle=True),
+                                        "Shuffle Daily Mix", role="CARD", size=40, glyph=20)
+        self.daily_shuf.pack(side="left", padx=px((8, 0)))
+        self.daily_more = self.icon_btn(acts, "more", lambda: self._shelf_menu("daily", self.daily_more),
+                                        "More", role="CARD", size=40, glyph=18)
+        self.daily_more.pack(side="left", padx=px((4, 0)))
+        for w in (card, self.daily_art, t):
+            w.bind("<ButtonRelease-1>", lambda e: self.open_shelf("daily"))
+        card.rowconfigure(3, weight=1)
+        # shelves
+        self.home_data = {"daily": {"title": "Daily Mix", "sub": "Made for today", "tracks": [],
+                                    "loading": False, "failed": False}}
+        self.shelves = {}
+        for i, (key, title, sub, kind) in enumerate(self.SHELVES):
+            f = ttk.Frame(inner, style="Panel.TFrame")
+            f.grid(row=3 + i, column=0, sticky="ew", padx=pad, pady=px((22, 0)))
+            f.columnconfigure(0, weight=1)
+            hd = ttk.Frame(f, style="Panel.TFrame")
+            hd.grid(row=0, column=0, sticky="ew")
+            hd.columnconfigure(0, weight=1)
+            sl = ttk.Label(hd, text=sub, style="Sub.TLabel")
+            tl = ttk.Label(hd, text=title, style="Section.TLabel")
+            sl.grid(row=0, column=0, sticky="w")
+            tl.grid(row=1, column=0, sticky="w")
+            more = ttk.Button(hd, text="Show all", style="Link.TButton",
+                              command=lambda k=key: self.open_shelf(k))
+            if kind == "tracks":
+                more.grid(row=1, column=1, sticky="e")
+            body = ttk.Frame(f, style="Panel.TFrame")
+            body.grid(row=1, column=0, sticky="ew", pady=px((8, 0)))
+            self.shelves[key] = {"frame": f, "title": tl, "sub": sl, "body": body, "kind": kind,
+                                 "tiles": [], "n": None, "w": None}
+            self.home_data[key] = {"title": title, "sub": sub, "tracks": [], "loading": False,
+                                   "failed": False}
+            f.grid_remove()
+        ttk.Frame(inner, style="Panel.TFrame", height=px(24)).grid(row=99, column=0)
+        self._home_loaded = 0.0
+        sf.canvas.bind("<Configure>", lambda e: self._home_fit(), add="+")
+
+    def _home_load(self, force=False):
+        """Fill every shelf in the background, each one showing up as soon as it's ready."""
+        self.greet.config(text=greeting())
+        if not force and time.time() - self._home_loaded < 600:
+            return self._home_fit()
+        self._home_loaded = time.time()
+        if force:
+            self.taste.h.get("mixes", {}).pop("daily", None)
+            self.taste.h.get("mixes", {}).pop("new", None)
+        busy = [0]
+
+        def load(key, fn, args=(), title=None, sub=None):
+            d = self.home_data[key]
+            d["loading"], d["failed"] = True, False
+            busy[0] += 1
+            self.home_refresh.set_on(True, animate=False)
+
+            def done(res):
+                busy[0] -= 1
+                if busy[0] <= 0:
+                    self.home_refresh.set_on(False)
+                if isinstance(res, tuple):        # creator_picks: (title, sub, tracks)
+                    d["title"], d["sub"], res = res[0], res[1] or "Hand-picked by Senvor", res[2]
+                d["tracks"], d["loading"] = list(res or []), False
+                self._home_render(key)
+
+            def fail(e):
+                busy[0] -= 1
+                if busy[0] <= 0:
+                    self.home_refresh.set_on(False)
+                d["loading"], d["failed"] = False, True
+                self._home_render(key)
+            if title:
+                d["title"] = title
+            if sub is not None:
+                d["sub"] = sub
+            self.run_bg(fn, args, done=done, fail=fail)
+
+        last = self.taste.last_played()
+        load("daily", self.taste.daily_mix)
+        if last:
+            load("because", self.ytm.radio, (last["id"],),
+                 title=f"Because you played {last['title']}", sub="")
+        load("picks", self.ytm.creator_picks)
+        load("artists", self.taste.top_artists)
+        load("finds", self.taste.new_finds)
+        load("recent", lambda: self.taste.recent(20))
+        load("trending", self.taste.trending_india)
+        load("repeat", lambda: [v["track"] for _, v in self.taste._top(self.taste.h["songs"], 20)])
+
+    def _home_render(self, key):
+        d = self.home_data[key]
+        if key == "daily":
+            n = len(d["tracks"])
+            self.daily_sub.config(text=(f"{library.songs(n)} \u00b7 from your plays" if n and self.taste.has_history()
+                                        else f"{library.songs(n)} \u00b7 popular songs to start you off" if n
+                                        else "Couldn't make your mix. Check your connection and refresh"
+                                        if d["failed"] or not d["loading"] else "Mixing your songs\u2026"))
+            urls = [cover_of(t) for t in d["tracks"][:8]]
+            ph = self.covers.mosaic(urls, px(132), lambda p: self.daily_art.config(image=p), key="daily-mix")
+            self.daily_art.config(image=ph or self.covers.tile("blank", px(132)))
+            for b in (self.daily_play, self.daily_shuf, self.daily_more):
+                b.set_enabled(bool(n))
             return
-        self.queue = list(self.results)
-        self.play_index(0)
+        sh = self.shelves[key]
+        items = d["tracks"]
+        if key == "because" and items:
+            items = items[1:] if items[0].get("id") == (self.taste.last_played() or {}).get("id") else items
+            d["tracks"] = items
+        if not items:
+            sh["frame"].grid_remove()
+            return
+        sh["title"].config(text=d["title"])
+        sh["sub"].config(text=d["sub"])
+        if not d["sub"]:
+            sh["sub"].grid_remove()
+        else:
+            sh["sub"].grid()
+        sh["frame"].grid()
+        sh["n"] = None          # rebuild its tiles
+        self._shelf_tiles(key)
 
-    def _selected_result(self):
-        sel = self.res_tree.selection()
-        if sel and self.view == "library":
-            row = self._selected_row()
-            return row.get("track") if row and row["kind"] == "song" else None
-        if not sel or self.view != "tracks":
-            return None
-        return self.results[int(sel[0])]
+    def _home_fit(self):
+        if self.page != "home":
+            return
+        try:
+            w = self.home.canvas.winfo_width() - 2 * px(18)
+        except tk.TclError:
+            return
+        if w < 50:
+            return
+        # mood chips flow onto as many rows as they need
+        rows, cur, used = [], [], 0
+        for b in self.mood_btns:
+            bw = b.winfo_reqwidth() + px(8)
+            if used + bw > w and cur:
+                rows.append(cur)
+                cur, used = [], 0
+            cur.append(b)
+            used += bw
+        rows.append(cur)
+        shape = tuple(len(r) for r in rows)
+        if shape != self._mood_cols:
+            self._mood_cols = shape
+            frames = getattr(self, "_mood_frames", [])
+            while len(frames) < len(rows):
+                frames.append(ttk.Frame(self.mood_row, style="Panel.TFrame"))
+            self._mood_frames = frames
+            for b in self.mood_btns:
+                b.pack_forget()
+            for i, fr in enumerate(frames):
+                if i < len(rows):
+                    fr.pack(anchor="w", pady=(0, px(8)))
+                    for b in rows[i]:
+                        b.pack(in_=fr, side="left", padx=(0, px(8)))
+                        b.lift(fr)
+                else:
+                    fr.pack_forget()
+        for key in self.shelves:
+            if self.home_data[key]["tracks"]:
+                self._shelf_tiles(key)
 
-    # ---------- downloads ----------
+    def _tile_layout(self, w):
+        """How many tiles fit a row, and the cover size that fills it exactly."""
+        gap, pad = px(6), px(8)
+        n = max(2, int((w + gap) // (px(150) + 2 * pad + gap)))
+        cover = int((w - gap * (n - 1)) / n - 2 * pad)
+        return n, max(px(96), min(px(190), cover)), gap
+
+    def _shelf_tiles(self, key):
+        sh, d = self.shelves[key], self.home_data[key]
+        try:
+            w = self.home.canvas.winfo_width() - 2 * px(18)
+        except tk.TclError:
+            return
+        if w < 50:
+            return
+        n, cover, gap = self._tile_layout(w)
+        if sh["n"] == (n, cover):
+            return
+        sh["n"] = (n, cover)
+        for t in sh["tiles"]:
+            t.destroy()
+        sh["tiles"] = []
+        bg = self.pal["PANEL"]
+        for i, item in enumerate(d["tracks"][:n]):
+            if sh["kind"] == "artists":
+                a = item
+                tile = CoverTile(sh["body"], cover, a["name"], "Artist", bg, round_cover=True,
+                                 on_open=lambda a=a: self.open_artist(a))
+                url = cover_of({"id": "", "thumb": a.get("thumb")}) if a.get("thumb") else ""
+                shape = "circle"
+            else:
+                t = item
+                tile = CoverTile(sh["body"], cover, t.get("title", ""), t.get("artist", ""), bg,
+                                 on_play=lambda i=i, k=key: self.play_list(self.home_data[k]["tracks"], i),
+                                 on_menu=lambda e, t=t: self._song_menu(t, e))
+                url = cover_of(t)
+                shape = "round"
+            tile.grid(row=0, column=i, padx=(0 if i == 0 else gap, 0), sticky="nw")
+            self.tint(tile, "PANEL")
+            ph = self.covers.get(url, cover, tile.set_image, shape=shape) if url else None
+            if ph is not None:
+                tile.set_image(ph)
+            elif not url:
+                tile.set_image(self.covers.tile("blank", cover, shape))
+            sh["tiles"].append(tile)
+
+    def _play_shelf(self, key, shuffle=False):
+        self.play_list(self.home_data[key]["tracks"], 0, shuffle=shuffle)
+
+    def _shelf_menu(self, key, widget):
+        tracks = self.home_data[key]["tracks"]
+        acts = [("Open", lambda: self.open_shelf(key)), ("Add to queue", lambda: self.enqueue(tracks)),
+                ("Save as playlist\u2026", lambda: self.add_to_playlist(tracks))]
+        self._popup(self._fill(self._menu(), acts), widget)
+
+    def open_shelf(self, key):
+        d = self.home_data[key]
+        eyebrow = {"daily": "DAILY MIX", "picks": "PLAYLIST", "finds": "MIX", "trending": "CHART"}.get(key, "MIX")
+        title = d["title"] if key != "daily" else "Daily Mix"
+        sub = d["sub"] if key != "daily" else "Made for today"
+        tracks = d["tracks"]
+        coll = {"kind": "mix", "key": "home:" + key, "eyebrow": eyebrow, "title": title,
+                "sub": (sub + " \u00b7 " if sub else "") + library.songs(len(tracks)), "tracks": tracks}
+        if not tracks:
+            if d["loading"]:
+                return self.status(f"Still loading {title}\u2026")
+            self._home_loaded = 0
+            self._home_load()
+            return self.status(f"Loading {title}\u2026")
+        self.open_collection(coll)
+
+    def open_mood(self, mood):
+        """Like the phone: find "<mood> songs" playlists and open the first."""
+        if getattr(self, "_mood_busy", None):
+            return
+        self._mood_busy = mood
+        self.status(f"Finding a {mood} playlist\u2026")
+
+        def got(lists):
+            self._mood_busy = None
+            if not lists:
+                return self.status(f"Couldn't find a {mood} playlist. Check your connection")
+            self.open_online_playlist(lists[0])
+
+        def fail(e):
+            self._mood_busy = None
+            self._error(e)
+        self.run_bg(self.ytm.search_playlists, (f"{mood} songs",), done=got, fail=fail)
+
+    def open_artist(self, a):
+        self.status(f"Loading {a['name']}\u2026")
+
+        def done(res):
+            songs = res[0]
+            self.open_collection({"kind": "artist", "key": "artist:" + a["id"], "eyebrow": "ARTIST",
+                                  "title": a["name"], "sub": f"Top songs \u00b7 {library.songs(len(songs))}",
+                                  "tracks": songs, "thumb": a.get("thumb"), "circle": True})
+        self.run_bg(self.ytm.artist, (a["id"],), done=done)
+
+    # ---------- collection page (a playlist, mix, artist, Liked Songs...) ----------
+    def _build_collection(self):
+        f = self.pages["collection"] = ttk.Frame(self.page_host, style="Panel.TFrame")
+        f.columnconfigure(0, weight=1)
+        f.rowconfigure(2, weight=1)
+        self.coll = None
+        self.back_stack = []
+        hc = self.coll_head = tk.Canvas(f, height=px(180), bd=0, highlightthickness=0)
+        hc.grid(row=0, column=0, sticky="ew")
+        hc.bind("<Configure>", lambda e: self._coll_header())
+        self._coll_color = None
+        hc.tag_bind("back", "<ButtonRelease-1>", lambda e: self.go_back())
+        hc.tag_bind("back", "<Enter>", lambda e: (hc.itemconfigure("backbg", fill=theme.mix(self._coll_top, "#000000", 0.35)),
+                                                  hc.config(cursor="hand2")))
+        hc.tag_bind("back", "<Leave>", lambda e: (hc.itemconfigure("backbg", fill=""),
+                                                  hc.config(cursor="")))
+        widgets.Tooltip(hc, "Back", tag="back")
+        row = self.coll_actions = ttk.Frame(f, style="Panel.TFrame", padding=px((18, 6, 18, 8)))
+        row.grid(row=1, column=0, sticky="ew")
+        self.coll_play = self.icon_btn(row, "play", lambda: self.coll and self.play_list(self.coll["tracks"], 0),
+                                       "Play", size=52, glyph=20, filled=True)
+        self.coll_play.pack(side="left")
+        self.coll_shuf = self.icon_btn(row, "shuffle",
+                                       lambda: self.coll and self.play_list(self.coll["tracks"], 0, shuffle=True),
+                                       "Shuffle", size=42, glyph=22)
+        self.coll_shuf.pack(side="left", padx=px((10, 0)))
+        self.coll_dl = self.icon_btn(row, "download", self._coll_download, lambda: self._coll_dl_tip(),
+                                     size=42, glyph=22)
+        self.coll_save = self.icon_btn(row, "library_add", self._coll_save, "Save to your Library",
+                                       size=42, glyph=20)
+        self.coll_more = self.icon_btn(row, "more", self._coll_menu, "More", size=42, glyph=20)
+        self.coll_list = TrackList(self, f, cols=("artist", "flags", "dur"))
+        self.coll_list.frame.grid(row=2, column=0, sticky="nsew", padx=px((10, 6)), pady=px((0, 8)))
+        self.coll_list.on_activate = lambda i: self.coll and self.play_list(self.coll["tracks"], i)
+        self.coll_list.on_menu = self._coll_row_menu
+        self.coll_empty = ttk.Label(f, text="", style="Dim.TLabel")
+
+    def open_collection(self, coll, push=True):
+        """Show a list of songs with a cover-colour header (from Home, Library or Search)."""
+        if push and self.page and self.page != "collection":
+            self.back_stack = [self.page]
+        elif push and self.page == "collection" and self.coll:
+            self.back_stack.append(self.coll)
+        self.coll = coll
+        self._coll_color = {"liked": theme.for_backdrop((255, 106, 26)),
+                            "saved": theme.for_backdrop((42, 120, 90))}.get(coll.get("tile"))
+        self._page("collection")
+        self._coll_render()
+        tracks = coll["tracks"]
+        url = coll.get("thumb") or (cover_of(tracks[0]) if tracks else "")
+        if url and not coll.get("tile"):
+            key = coll["key"]
+            self.covers.backdrop(url, lambda c: self.coll and self.coll["key"] == key
+                                 and self._set_coll_color(c))
+        self.coll_list.tree.focus_set()
+
+    def _set_coll_color(self, c):
+        self._coll_color = c
+        self._coll_header()
+
+    def go_back(self):
+        if self.npf_open:
+            return self.close_np_full()
+        if self.page == "collection":
+            if self.back_stack and isinstance(self.back_stack[-1], dict):
+                return self.open_collection(self.back_stack.pop(), push=False)
+            prev = self.back_stack[-1] if self.back_stack else self.tab
+            self.back_stack = []
+            if prev == "library":
+                return self.show_library(keep=True)
+            self._tab_on(prev if prev in self.tabs else "home")
+            self._page(prev if prev in self.pages else "home")
+            if self.page == "home":
+                self._home_fit()
+        elif self.page == "library" and self.lib_filter:
+            self.show_library("")
+    lib_back = go_back
+
+    def _coll_header(self):
+        """The cover's colour fading down into the panel, cover and title on top."""
+        hc, c = self.coll_head, self.coll
+        if c is None:
+            return
+        p = self.pal
+        W = max(hc.winfo_width(), 200)
+        H = px(150) if self.root.winfo_height() < px(760) else px(196)
+        hc.config(height=H, bg=p["PANEL"])
+        top = self._coll_top = self._coll_color or theme.mix(p["CARD_HI"], p["PANEL"], 0.3)
+        key = (W, H, top, p["PANEL"])
+        if getattr(self, "_coll_grad_key", None) != key:
+            self._coll_grad_key = key
+            a = tuple(int(top[i:i + 2], 16) for i in (1, 3, 5))
+            b = tuple(int(p["PANEL"][i:i + 2], 16) for i in (1, 3, 5))
+            col = Image.new("RGB", (1, H))
+            for y in range(H):
+                k = (y / max(H - 1, 1)) ** 0.9
+                col.putpixel((0, y), tuple(int(x + (z - x) * k) for x, z in zip(a, b)))
+            self._coll_grad = ImageTk.PhotoImage(col.resize((W, H)))
+        hc.delete("all")
+        hc.create_image(0, 0, image=self._coll_grad, anchor="nw")
+        size = H - px(48)
+        x0, y0 = px(18), px(40)
+        tracks = c["tracks"]
+        art = None
+        if c.get("tile"):
+            art = self.covers.tile(c["tile"], size)
+        elif c.get("thumb") and c.get("circle"):
+            art = self.covers.get(cover_of({"id": "", "thumb": c["thumb"]}), size,
+                                  lambda ph: self._coll_header(), shape="circle")
+        elif c.get("thumb"):
+            art = self.covers.get(c["thumb"], size, lambda ph: self._coll_header())
+        elif tracks:
+            art = self.covers.mosaic([cover_of(t) for t in tracks[:8]], size,
+                                     lambda ph: self._coll_header(), key=c["key"])
+        hc.create_image(x0, y0, image=art or self.covers.tile("blank", size), anchor="nw")
+        tx = x0 + size + px(18)
+        tw = W - tx - px(18)
+        hc.create_text(tx, y0 + size - px(4), anchor="sw", fill=LYRIC, font=fonts.ui(10),
+                       text=ellipsize(c.get("sub", ""), fonts.ui(10), tw))
+        tsize = 26 if W > px(700) else 20
+        hc.create_text(tx, y0 + size - px(26), anchor="sw", fill="#ffffff", font=fonts.display(tsize),
+                       text=ellipsize(c["title"], fonts.display(tsize), tw))
+        hc.create_text(tx, y0 + size - px(26) - px(tsize * 1.9), anchor="sw", fill=LYRIC,
+                       font=fonts.mono(8), text=c.get("eyebrow", ""))
+        r, cx, cy = px(16), px(28), px(22)
+        hc.create_oval(cx - r, cy - r, cx + r, cy + r, outline="", fill="", tags=("back", "backbg"))
+        import icons
+        icons.draw(hc, "back", cx, cy, px(16), "#ffffff", tag="back")
+
+    def _coll_render(self, keep=False):
+        c = self.coll
+        if c is None:
+            return
+        if c["kind"] == "lib":
+            got = library.collection(c["key"], self.playlists, self.taste.liked(), self.saved)
+            if c["key"] == "saved":
+                got = ("Downloaded", "Downloaded", [e["track"] for e in self.saved.values()][::-1])
+            if c["key"] == "queue":
+                got = ("Up next", "Queue", list(self.queue))
+            if got is None:
+                return self.go_back()
+            title, kind, tracks = got
+            c.update(title=title, tracks=tracks, sub=f"{kind} \u00b7 {library.songs(len(tracks))}")
+            if c["key"].startswith("pl:"):
+                name = c["key"][3:]
+                label, have, total = library.download_state(tracks, self.saved, name in self._offline_names(),
+                                                            name in self.pl_jobs)
+                if name in self._offline_names() and have < total:
+                    c["sub"] += f" \u00b7 {have} downloaded"
+        tracks = c["tracks"]
+        self.coll_list.set(self._track_items(tracks, offline_dim=True), keep=keep)
+        for b in (self.coll_dl, self.coll_save, self.coll_more):
+            b.pack_forget()
+        is_pl = c["key"].startswith("pl:")
+        if is_pl:
+            self.coll_dl.pack(side="left", padx=px((4, 0)))
+            self._coll_dl_state()
+        if c["kind"] == "online":
+            self.coll_save.pack(side="left", padx=px((4, 0)))
+        self.coll_more.pack(side="left", padx=px((4, 0)))
+        on = bool(library.offline_playable(tracks, self.saved, self.online))
+        self.coll_play.set_enabled(on)
+        self.coll_shuf.set_enabled(on and len(tracks) > 1)
+        if not tracks:
+            msg = {"liked": "No liked songs yet. Press \u2661 on a playing song",
+                   "queue": "Nothing in Up next"}.get(c["key"], "No songs here yet. Add some from a song's menu")
+            self.coll_empty.config(text=msg)
+            self.coll_empty.place(in_=self.coll_list.frame, relx=0.5, rely=0.3, anchor="center")
+        else:
+            self.coll_empty.place_forget()
+        self._coll_header()
+
+    def _coll_dl_state(self):
+        c = self.coll
+        if not c or not c["key"].startswith("pl:"):
+            return
+        name = c["key"][3:]
+        label, have, total = library.download_state(c["tracks"], self.saved, name in self._offline_names(),
+                                                    name in self.pl_jobs)
+        if name in self.pl_jobs:
+            self.coll_dl.set_progress(have / total if total else 0)
+        elif label == "Downloaded":
+            self.coll_dl.set_progress("done")
+        else:
+            self.coll_dl.set_progress(None)
+            self.coll_dl.set_on(name in self._offline_names(), animate=False)
+
+    def _coll_dl_tip(self):
+        c = self.coll
+        if not c or not c["key"].startswith("pl:"):
+            return ""
+        name = c["key"][3:]
+        label, have, total = library.download_state(c["tracks"], self.saved, name in self._offline_names(),
+                                                    name in self.pl_jobs)
+        return {"Downloaded": "Downloaded \u00b7 click to remove the download",
+                "Download": "Download playlist"}.get(label, label)
+
+    def _coll_download(self):
+        c = self.coll
+        if c and c["key"].startswith("pl:"):
+            self._toggle_playlist_download(c["key"][3:])
+
+    def _coll_save(self):
+        c = self.coll
+        if c and c.get("info"):
+            self._keep_online(c["info"])
+
+    def _coll_menu(self):
+        c = self.coll
+        if not c:
+            return
+        tracks = c["tracks"]
+        acts = [("Play", lambda: self.play_list(tracks, 0)),
+                ("Shuffle", lambda: self.play_list(tracks, 0, shuffle=True)),
+                ("Add to queue", lambda: self.enqueue(tracks))]
+        if c["kind"] != "lib" or not c["key"].startswith("pl:"):
+            acts.append(("Save as playlist\u2026", lambda: self.add_to_playlist(tracks)))
+        if c["kind"] == "online":
+            acts.append(("Save and download", lambda: self._keep_online(c["info"], download=True)))
+        if c["key"].startswith("pl:"):
+            name = c["key"][3:]
+            acts.append(None)
+            acts.append(("Rename\u2026", lambda: self.rename_playlist(name)))
+            if name in self._offline_names():
+                acts.append(("Remove download", lambda: self.remove_playlist_download(name)))
+            else:
+                acts.append(("Download", lambda: self.download_playlist(name)))
+            acts.append(("Delete playlist", lambda: self.delete_playlist(name)))
+        if c["key"] == "queue":
+            acts += [None, ("Clear Up next", self.clear_queue)]
+        self._popup(self._fill(self._menu(), acts), self.coll_more)
+
+    def _coll_row_menu(self, i, e):
+        c = self.coll
+        t = c["tracks"][i]
+        extra = []
+        if c["key"].startswith("pl:"):
+            name = c["key"][3:]
+            extra = [None, ("Remove from this playlist", lambda: self.remove_from_playlist(name, t))]
+        self._song_menu(t, e, extra)
+
+    # ---------- Library ----------
+    def _build_library(self):
+        f = self.pages["library"] = ttk.Frame(self.page_host, style="Panel.TFrame", padding=px((18, 16, 18, 8)))
+        f.columnconfigure(0, weight=1)
+        f.rowconfigure(2, weight=1)
+        self.lib_filter = ""
+        self.lib_open = None
+        self.lib_rows = []
+        head = ttk.Frame(f, style="Panel.TFrame")
+        head.grid(row=0, column=0, sticky="ew")
+        head.columnconfigure(0, weight=1)
+        self.lib_title = ttk.Label(head, text="Your Library", style="Big.TLabel")
+        self.lib_title.grid(row=0, column=0, sticky="w")
+        tools = ttk.Frame(head, style="Panel.TFrame")
+        tools.grid(row=0, column=1, sticky="e")
+        self.lib_sort_btn = ttk.Button(tools, text="", style="Link.TButton", command=self._sort_menu)
+        widgets.Tooltip(self.lib_sort_btn, "Sort")
+        self.lib_sort_btn.pack(side="left", padx=px((0, 4)))
+        self.lib_view_btn = self.icon_btn(tools, "grid", self.toggle_lib_view,
+                                          lambda: "List view" if self._lib_grid() else "Grid view")
+        self.lib_view_btn.pack(side="left")
+        self.lib_more_btn = self.icon_btn(tools, "more", self._lib_menu, "More")
+        self.lib_more_btn.pack(side="left", padx=px((2, 0)))
+        chips = self.lib_chips = ttk.Frame(f, style="Panel.TFrame")
+        chips.grid(row=1, column=0, sticky="w", pady=px((10, 10)))
+        self.lib_clear = self.icon_btn(chips, "close", lambda: self.show_library(""), "Show everything",
+                                       size=30, glyph=12)
+        self.lib_chip_btns = {}
+        for key, txt in library.FILTERS:
+            b = ttk.Button(chips, text=txt, style="Tab.TButton",
+                           command=lambda k=key: self.show_library("" if self.lib_filter == k else k))
+            b.pack(side="left", padx=px((0, 6)))
+            self.lib_chip_btns[key] = b
+        self.lib_list = TrackList(self, f, cols=("sub", "dur"), cover=44)
+        self.lib_list.frame.grid(row=2, column=0, sticky="nsew")
+        self.lib_list.on_activate = self._lib_activate
+        self.lib_list.on_menu = self._lib_menu_row
+        self.lib_grid = ScrollFrame(f, bg=self.pal["PANEL"])
+        self.tint(self.lib_grid, "PANEL")
+        self.lib_grid.grid(row=2, column=0, sticky="nsew")
+        self.lib_grid.grid_remove()
+        self.lib_grid.canvas.bind("<Configure>", lambda e: self._grid_fit(), add="+")
+        self._grid_n = None
+        self.lib_tiles = []
+        self.lib_note = ttk.Label(f, text="", style="Dim.TLabel", wraplength=px(420), justify="center")
+
+    def _lib_grid(self):
+        return self.settings.get("lib_view") == "grid"
+
+    def toggle_lib_view(self):
+        self.settings["lib_view"] = "list" if self._lib_grid() else "grid"
+        storage.save_settings(self.settings)
+        self._lib_render()
+
+    def show_library(self, filt=None, keep=False):
+        if filt is not None:
+            self.lib_filter = filt
+        self._tab_on("library")
+        self.back_stack = []
+        self._page("library")
+        self.lib_open = None
+        self._lib_render(keep_selection=keep)
+        if self.lib_rows and not self._lib_grid():
+            self.lib_list.tree.focus_set()
+
     def show_saved(self):
         self.show_library(library.DOWNLOADED)
 
+    def lib_open_key(self, key):
+        """Open a Library collection (pl:<name>, ar:<name>, liked, saved, queue) as a page."""
+        if key == "queue":
+            return self.open_side("queue")
+        self.lib_open = key
+        eyebrow = {"liked": "PLAYLIST", "saved": "DOWNLOADED"}.get(key, "ARTIST" if key.startswith("ar:") else "PLAYLIST")
+        coll = {"kind": "lib", "key": key, "eyebrow": eyebrow, "title": "", "sub": "", "tracks": [],
+                "tile": {"liked": "liked", "saved": "saved"}.get(key)}
+        if self.page != "library":
+            self._tab_on("library")
+            self.back_stack = ["library"]
+            self.page = "library"
+        self.open_collection(coll)
+        if key.startswith("ar:") and coll["tracks"]:
+            coll["thumb"] = cover_of(coll["tracks"][0])
+            coll["circle"] = True
+            self._coll_header()
+
+    def _sort_az(self):
+        return self.settings.get("lib_sort") == "az"
+
+    def _sort_menu(self):
+        m = self._menu()
+        var = self._sort_var = tk.StringVar(value="az" if self._sort_az() else "recent")
+        m.add_command(label="Sort by", state="disabled")
+
+        def pick(v):
+            self.settings["lib_sort"] = v
+            storage.save_settings(self.settings)
+            self._lib_render()
+        m.add_radiobutton(label="Recent", variable=var, value="recent", command=lambda: pick("recent"))
+        m.add_radiobutton(label="A\u2013Z", variable=var, value="az", command=lambda: pick("az"))
+        self._popup(m, self.lib_sort_btn)
+
+    def _lib_menu(self):
+        acts = [("New playlist from Up next\u2026", self.save_playlist),
+                ("Import from Spotify\u2026", self.import_spotify), None,
+                ("Grid view" if not self._lib_grid() else "List view", self.toggle_lib_view)]
+        self._popup(self._fill(self._menu(), acts), self.lib_more_btn)
+
+    def _lib_row_item(self, r):
+        if r["kind"] == "head":
+            return {"text": r["title"], "tags": ("head",)}
+        img = None
+        if r["kind"] in ("liked", "saved", "queue"):
+            img = ("tile", r["kind"])
+        elif r["kind"] == "pl":
+            img = ("mosaic", [cover_of(t) for t in r["tracks"][:8]], "pl:" + r["title"])
+        elif r["kind"] == "ar":
+            img = ("url", cover_of(r["tracks"][0]) if r["tracks"] else "", "circle")
+        elif r["kind"] == "song":
+            img = ("url", cover_of(r["track"]))
+        sub = r["sub"]
+        dur = r.get("dur", "")
+        if r.get("glyph") == library.DONE_GLYPH:
+            dur = "\u2713"
+        if r["kind"] == "song" and self.taste.is_liked(r["track"]["id"]):
+            dur = "\u2665  " + dur
+        return {"text": r["title"], "sub": sub, "dur": dur, "img": img}
+
+    def _lib_render(self, keep_selection=False):
+        """Re-render whatever shows Library data: the Library page, or an open collection."""
+        if self.page == "collection" and self.coll and self.coll["kind"] in ("lib", "mix", "online", "artist"):
+            self._coll_render(keep=True)
+            return
+        if self.page == "search" and self.view == "tracks" and self.results:
+            return self.res_list.set(self._track_items(self.results), keep=True)
+        if self.page != "library":
+            return
+        liked = self.taste.liked()
+        az = self._sort_az()
+        self.lib_sort_btn.config(text="A\u2013Z" if az else "Recent")
+        for k, b in self.lib_chip_btns.items():
+            b.config(style="TabOn.TButton" if k == self.lib_filter else "Tab.TButton")
+        if self.lib_filter:
+            if not self.lib_clear.winfo_ismapped():
+                self.lib_clear.pack(side="left", padx=px((0, 6)), before=self.lib_chip_btns[library.FILTERS[0][0]])
+        else:
+            self.lib_clear.pack_forget()
+        self.lib_rows = library.rows(self.lib_filter, self.playlists, liked, self.saved,
+                                     self._offline_names(), self.pl_jobs, az, queue=self.queue)
+        self.view = "library"
+        self.lib_view_btn.set_icon("list" if self._lib_grid() else "grid")
+        if self._lib_grid():
+            self.lib_list.frame.grid_remove()
+            self.lib_grid.grid()
+            self._grid_n = None
+            self._grid_fit()
+        else:
+            self.lib_grid.grid_remove()
+            self.lib_list.frame.grid()
+            self.lib_list.set([self._lib_row_item(r) for r in self.lib_rows], keep=keep_selection)
+            if not keep_selection:
+                first = next((str(i) for i, r in enumerate(self.lib_rows) if r["kind"] != "head"), None)
+                if first:
+                    self.lib_list.tree.selection_set(first)
+        empty = {library.ARTISTS: "No artists yet. Like, download or save songs and their artists gather here",
+                 library.DOWNLOADED: ("You're offline and nothing is downloaded yet" if not self.online else
+                                      "Nothing downloaded yet. Download a song, or a whole playlist from its page")}
+        real = [r for r in self.lib_rows if r["kind"] != "head"]
+        if not real and self.lib_filter in empty:
+            self.lib_note.config(text=empty[self.lib_filter])
+            self.lib_note.place(in_=self.lib_list.frame, relx=0.5, rely=0.3, anchor="center")
+        elif self.lib_filter in ("", library.PLAYLISTS) and not self.playlists:
+            self.lib_note.config(text="No playlists yet. Save Up next, import from Spotify,\n"
+                                      "or use Add to playlist on any song")
+            self.lib_note.place(in_=self.lib_list.frame if not self._lib_grid() else self.lib_grid,
+                                relx=0.5, rely=0.75, anchor="center")
+        else:
+            self.lib_note.place_forget()
+
+    def _grid_fit(self):
+        if self.page != "library" or not self._lib_grid():
+            return
+        w = self.lib_grid.canvas.winfo_width()
+        if w < 50:
+            return
+        n, cover, gap = self._tile_layout(w - px(4))
+        rows = [r for r in self.lib_rows if r["kind"] != "head"]
+        key = (n, cover, len(rows), tuple(r["key"] for r in rows), tuple(r["sub"] for r in rows))
+        if key == self._grid_n:
+            return
+        self._grid_n = key
+        for t in self.lib_tiles:
+            t.destroy()
+        self.lib_tiles = []
+        bg = self.pal["PANEL"]
+        for i, r in enumerate(rows):
+            tile = CoverTile(self.lib_grid.inner, cover, r["title"], r["sub"], bg,
+                             round_cover=r["kind"] == "ar",
+                             on_open=lambda r=r: self._lib_open_row(r),
+                             on_play=(lambda r=r: self._play_row(r)) if r["kind"] != "queue" else None,
+                             on_menu=lambda e, r=r: self._lib_menu_for(r, e))
+            tile.grid(row=i // n, column=i % n, padx=(0 if i % n == 0 else gap, 0), pady=(0, px(6)), sticky="nw")
+            self.tint(tile, "PANEL")
+            it = self._lib_row_item(r)["img"]
+            ph = None
+            if it[0] == "tile":
+                ph = self.covers.tile(it[1], cover)
+            elif it[0] == "mosaic":
+                ph = self.covers.mosaic(it[1], cover, tile.set_image, key=it[2])
+            elif it[1]:
+                ph = self.covers.get(it[1], cover, tile.set_image, shape=it[2] if len(it) > 2 else "round")
+            tile.set_image(ph or self.covers.tile("blank", cover))
+            self.lib_tiles.append(tile)
+
+    def _selected_row(self):
+        i = self.lib_list.selected()
+        if i is None or self.page != "library":
+            return None
+        return self.lib_rows[i] if i < len(self.lib_rows) else None
+
+    def _lib_activate(self, i):
+        r = self.lib_rows[i] if i < len(self.lib_rows) else None
+        if r:
+            self._lib_open_row(r)
+
+    def _lib_open_row(self, r):
+        if r["kind"] == "head":
+            return
+        if r["kind"] == "song":
+            return self._play_row(r)
+        if r["kind"] == "saved" and self._offline_names():
+            return self.show_library(library.DOWNLOADED)
+        self.lib_open_key(r["key"])
+
+    def _activate_result(self):
+        """Enter / double-click on whatever list is in front."""
+        if self.page == "library":
+            i = self.lib_list.selected()
+            if i is not None:
+                self._lib_activate(i)
+        elif self.page == "search":
+            i = self.res_list.selected()
+            if i is not None:
+                self._res_activate(i)
+        elif self.page == "collection":
+            i = self.coll_list.selected()
+            if i is not None and self.coll:
+                self.play_list(self.coll["tracks"], i)
+
+    def _play_row(self, row, shuffle=False):
+        if not row or row["kind"] == "head":
+            return
+        if row["kind"] == "song":
+            return self.play_list(row["tracks"], row["tracks"].index(row["track"])
+                                  if row["track"] in row["tracks"] else 0)
+        self.play_list(row["tracks"], 0, shuffle=shuffle)
+
+    def _row_actions(self, row):
+        """The right-click menu of a Library row: [(label, fn)], None = separator."""
+        if not row or row["kind"] == "head":
+            return []
+        if row["kind"] == "queue":
+            return [("Show Up next", lambda: self.open_side("queue")),
+                    ("Save as playlist\u2026", self.save_playlist), ("Clear Up next", self.clear_queue)]
+        if row["kind"] == "song":
+            t = row["track"]
+            return self._song_acts(t)
+        acts = [("Open", lambda: self._lib_open_row(row)),
+                ("Play", lambda: self._play_row(row)),
+                ("Shuffle", lambda: self._play_row(row, shuffle=True)),
+                ("Add to queue", lambda: self.enqueue(row["tracks"]))]
+        if row["kind"] == "pl":
+            name = row["title"]
+            label, _, _ = library.download_state(row["tracks"], self.saved,
+                                                 name in self._offline_names(), name in self.pl_jobs)
+            acts.append(None)
+            acts.append(("Rename\u2026", lambda: self.rename_playlist(name)))
+            if name in self._offline_names():
+                acts.append(("Remove download", lambda: self.remove_playlist_download(name)))
+                if label != "Downloaded" and name not in self.pl_jobs:
+                    acts.append(("Download the rest", lambda: self.download_playlist(name)))
+            else:
+                acts.append(("Download", lambda: self.download_playlist(name)))
+            acts.append(("Delete playlist", lambda: self.delete_playlist(name)))
+        return acts
+
+    def _lib_menu_row(self, i, e):
+        self._lib_menu_for(self.lib_rows[i], e)
+
+    def _lib_menu_for(self, row, e):
+        acts = self._row_actions(row)
+        if acts:
+            self._popup(self._fill(self._menu(), acts), event=e)
+
+    # ---------- side panel: Up next / Lyrics ----------
+    def _build_side(self):
+        side = self.side = ttk.Frame(self.root, style="Glass.TFrame", padding=px(10), width=px(340))
+        side.columnconfigure(0, weight=1)
+        side.rowconfigure(1, weight=1)
+        head = ttk.Frame(side, style="Panel.TFrame")
+        head.grid(row=0, column=0, sticky="ew", pady=px((0, 8)))
+        self.view_btns = {}
+        for key, txt in (("queue", "Up next"), ("lyrics", "Lyrics")):
+            b = ttk.Button(head, text=txt, style="Tab.TButton", command=lambda k=key: self.show_np_view(k))
+            b.pack(side="left", padx=px((0, 6)))
+            self.view_btns[key] = b
+        self.view_btns["queue"].config(style="TabOn.TButton")
+        self.side_close = self.icon_btn(head, "close", self.close_side, "Close", size=30, glyph=12)
+        self.side_close.pack(side="right")
+        self.q_more = self.icon_btn(head, "more", self._queue_menu, "Up next options", size=30, glyph=16)
+        self.q_more.pack(side="right")
+        self.np_body = ttk.Frame(side, style="Panel.TFrame")
+        self.np_body.grid(row=1, column=0, sticky="nsew")
+        self.q_list = TrackList(self, self.np_body, cols=("dur",), cover=36)
+        self.q_list.tree.column("#0", width=px(200), minwidth=px(100))
+        self.q_list.tree.column("dur", width=px(46), minwidth=px(40))
+        self.q_list.tree.configure(style="Small.Ember.Treeview")
+        self.q_frame = self.q_list.frame
+        self.q_tree = self.q_list.tree
+        self.q_list.on_activate = lambda i: self.play_index(i)
+        self.q_list.on_menu = self._queue_row_menu
+        self.q_tree.bind("<Delete>", lambda e: self.remove())
+        # drag a song to move it in the queue
+        self.q_tree.bind("<ButtonPress-1>", self._q_press, add="+")
+        self.q_tree.bind("<B1-Motion>", self._q_drag, add="+")
+        self.q_tree.bind("<ButtonRelease-1>", lambda e: setattr(self, "_q_from", None), add="+")
+        self._q_from = None
+        p = self.pal
+        self.lyr_frame = tk.Frame(self.np_body, bg=p["PANEL"], bd=0)
+        self.tint(self.lyr_frame, "PANEL")
+        self.lyr_text = tk.Text(self.lyr_frame, bg=p["PANEL"], fg=LYRIC, bd=0, highlightthickness=0,
+                                wrap="word", cursor="hand2", font=fonts.ui(11),
+                                padx=px(6), pady=px(6), spacing1=px(3), spacing3=px(3),
+                                selectbackground=p["PANEL"], inactiveselectbackground=p["PANEL"])
+        self.lyr_text.tag_configure("cur", foreground=ACCENT, font=fonts.semi(12))
+        self.lyr_text.tag_configure("past", foreground=LYRIC_PAST)
+        self.lyr_text.tag_configure("note", foreground=DIM, font=fonts.ui(9))
+        self.lyr_text.pack(fill="both", expand=True)
+        self.lyr_text.bind("<Button-1>", self._lyric_click)
+        self.lyr_text.config(state="disabled")
+        self.q_frame.place(x=0, rely=0, relwidth=1, relheight=1)
+
+    def open_side(self, view=None):
+        if self.root.winfo_width() < px(900):
+            self.status("Make the window wider to show Up next and Lyrics beside the page")
+            return self.open_np_full()
+        if not self.side_open:
+            self.side_open = True
+            self.page_host.grid_configure(padx=px((14, 6)))
+            self.side.grid(row=1, column=1, sticky="nsew", padx=px((6, 14)), pady=px((10, 6)))
+            self.side.grid_propagate(False)
+            self.root.columnconfigure(1, minsize=px(340))
+        if view:
+            self.show_np_view(view)
+        self._side_buttons()
+        self.root.after(80, self._fit)
+
+    def close_side(self):
+        if not self.side_open:
+            return
+        self.side_open = False
+        self.side.grid_remove()
+        self.root.columnconfigure(1, minsize=0)
+        self.page_host.grid_configure(padx=px((14, 14)))
+        self._side_buttons()
+        self.root.after(80, self._fit)
+
+    def toggle_side(self, view):
+        if self.side_open and self.np_view == view:
+            self.close_side()
+        else:
+            self.open_side(view)
+
+    def _side_buttons(self):
+        self.queue_btn.set_on(self.side_open and self.np_view == "queue")
+        self.lyrics_btn.set_on(self.side_open and self.np_view == "lyrics")
+
+    def _queue_menu(self):
+        acts = [("Save as playlist\u2026", self.save_playlist), ("Shuffle Up next", self._shuffle_rest),
+                None, ("Clear Up next", self.clear_queue)]
+        self._popup(self._fill(self._menu(), acts), self.q_more)
+
+    def _shuffle_rest(self):
+        if self.index + 2 < len(self.queue):
+            rest = self.queue[self.index + 1:]
+            random.shuffle(rest)
+            self.queue[self.index + 1:] = rest
+            self._refresh_queue()
+
+    def _queue_row_menu(self, i, e):
+        t = self.queue[i]
+        acts = [("Play", lambda: self.play_index(i)),
+                ("Move up", lambda: self.move(-1)), ("Move down", lambda: self.move(1)),
+                ("Remove from Up next", self.remove), None,
+                ("Remove from Liked Songs" if self.taste.is_liked(t["id"]) else "Add to Liked Songs",
+                 lambda: self.toggle_like(t)),
+                ("Add to playlist", self._playlist_menu([t]))]
+        self._popup(self._fill(self._menu(), acts), event=e)
+
+    # ---------- player bar ----------
+    def _build_bar(self):
+        r = self.root
+        bar = self.bar = ttk.Frame(r, style="Glass.TFrame", padding=px((10, 8)))
+        bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=px(14), pady=px((6, 14)))
+        bar.columnconfigure(0, weight=3, uniform="bar")
+        bar.columnconfigure(1, weight=4, uniform="bar")
+        bar.columnconfigure(2, weight=3, uniform="bar")
+        # left: the miniplayer (click or drag up to open the full player)
+        mini = self.mini = ttk.Frame(bar, style="Panel.TFrame")
+        mini.grid(row=0, column=0, sticky="ew")
+        mini.columnconfigure(3, weight=1)
+        self.blank_art = self.covers.tile("blank", ART)
+        self.art_label = tk.Label(mini, image=self.blank_art, bd=0, cursor="hand2")
+        self.tint(self.art_label, "PANEL")
+        self.art_label.grid(row=0, column=0, rowspan=2, padx=px((0, 10)))
+        trow = ttk.Frame(mini, style="Panel.TFrame")
+        trow.grid(row=0, column=1, sticky="sw")
+        self.np_title = ttk.Label(trow, text="Nothing playing", style="Mini.TLabel", cursor="hand2")
+        self.np_title.pack(side="left")
+        self.eq = Equalizer(trow, ACCENT, PANEL)
+        self.eq.pack(side="left", padx=px((6, 0)))
+        self.np_artist = ttk.Label(mini, text="Pick a song to start", style="MiniDim.TLabel", cursor="hand2")
+        self.np_artist.grid(row=1, column=1, sticky="nw")
+        self.heart = self.icon_btn(mini, "heart", self.toggle_like,
+                                   lambda: "Remove from Liked Songs" if self._liked_now() else "Add to Liked Songs",
+                                   size=34, glyph=17)
+        self.heart.grid(row=0, column=2, rowspan=2, padx=px((6, 0)))
+        self.np_card = mini
+        # middle: controls over the seek bar
+        mid = ttk.Frame(bar, style="Panel.TFrame")
+        mid.grid(row=0, column=1, sticky="ew", padx=px(8))
+        mid.columnconfigure(1, weight=1)
+        ctl = ttk.Frame(mid, style="Panel.TFrame")
+        ctl.grid(row=0, column=0, columnspan=3)
+        self.shuffle_btn = self.icon_btn(ctl, "shuffle", self.toggle_shuffle,
+                                         lambda: "Shuffle is on" if self.shuffle else "Shuffle",
+                                         size=32, glyph=16, on=self.shuffle)
+        self.shuffle_btn.pack(side="left", padx=px((0, 6)))
+        self.icon_btn(ctl, "prev", self.prev, "Previous", size=34, glyph=15).pack(side="left")
+        self.play_btn = self.icon_btn(ctl, "play", self.toggle, lambda: "Pause" if self._playing() else "Play",
+                                      size=40, glyph=16, filled=True)
+        self.play_btn.pack(side="left", padx=px(8))
+        self.icon_btn(ctl, "next", self.next, "Next", size=34, glyph=15).pack(side="left")
+        self.repeat_btn = self.icon_btn(ctl, "repeat_one" if self.repeat == "one" else "repeat",
+                                        self.cycle_repeat,
+                                        lambda: {"off": "Repeat", "all": "Repeating Up next",
+                                                 "one": "Repeating this song"}[self.repeat],
+                                        size=32, glyph=16, on=self.repeat != "off")
+        self.repeat_btn.pack(side="left", padx=px((6, 0)))
+        self.pos_lbl = ttk.Label(mid, text="0:00", style="Time.TLabel", width=5, anchor="e")
+        self.pos_lbl.grid(row=1, column=0, padx=px((0, 6)))
+        self.seek_var = tk.DoubleVar()
+        self.seek = NeonSlider(mid, self.seek_var, ACCENT, TRACK, PANEL,
+                               on_press=lambda: setattr(self, "seeking", True),
+                               on_release=self._seek_release, height=14)
+        self.seek.grid(row=1, column=1, sticky="ew")
+        self.dur_lbl = ttk.Label(mid, text="0:00", style="Time.TLabel", width=5)
+        self.dur_lbl.grid(row=1, column=2, padx=px((6, 0)))
+        # right: lyrics, up next, volume, open the player
+        right = ttk.Frame(bar, style="Panel.TFrame")
+        right.grid(row=0, column=2, sticky="e")
+        self.lyrics_btn = self.icon_btn(right, "lyrics", lambda: self.toggle_side("lyrics"), "Lyrics",
+                                        size=32, glyph=16)
+        self.lyrics_btn.grid(row=0, column=0)
+        self.queue_btn = self.icon_btn(right, "queue", lambda: self.toggle_side("queue"), "Up next",
+                                       size=32, glyph=16)
+        self.queue_btn.grid(row=0, column=1, padx=px((2, 0)))
+        self.vol_btn = self.icon_btn(right, "volume", self._toggle_mute,
+                                     lambda: "Unmute" if self.vol_var.get() < 1 else "Mute", size=32, glyph=16)
+        self.vol_btn.grid(row=0, column=2, padx=px((6, 0)))
+        self.vol_var = tk.DoubleVar(value=self.settings["volume"])
+        self.vol = NeonSlider(right, self.vol_var, ACCENT, TRACK, PANEL, length=96,
+                              command=self._set_volume)
+        self.vol.grid(row=0, column=3, padx=px((2, 4)))
+        self.vol_lbl = self.vol
+        self.expand_btn = self.icon_btn(right, "up", self.toggle_np_full,
+                                        lambda: "Close the player" if self.npf_open else "Open the player",
+                                        size=32, glyph=14)
+        self.expand_btn.grid(row=0, column=4, padx=px((2, 0)))
+        # thin neon line along the top of the player bar
+        self.neon = tk.Frame(bar, height=1, bg=ACCENT)
+        self.neon.place(x=0, y=0, relwidth=1)
+        self.status_lbl = self.np_artist
+        for w in (self.art_label, self.np_title, self.np_artist, mini, trow, bar):
+            w.bind("<ButtonPress-1>", self._mini_press, add="+")
+            w.bind("<B1-Motion>", self._mini_drag, add="+")
+            w.bind("<ButtonRelease-1>", self._mini_release, add="+")
+        for w in (self.art_label, self.np_title, self.np_artist):
+            w.bind("<ButtonRelease-3>" if not MAC else "<ButtonRelease-2>",
+                   lambda e: self.current and self._song_menu(self.current, e))
+        self._mini_w = px(200)
+
+    def _playing(self):
+        return bool(self.current) and not self.player.paused
+
+    def _liked_now(self):
+        return bool(self.current) and self.taste.is_liked(self.current["id"])
+
+    def _set_volume(self, v):
+        self.player.set_volume(v)
+        self.vol_btn.set_icon("mute" if float(v) < 1 else "volume")
+
+    def _toggle_mute(self):
+        v = self.vol_var.get()
+        if v >= 1:
+            self._unmute_to = v
+            self.vol_var.set(0)
+            self._set_volume(0)
+        else:
+            back = getattr(self, "_unmute_to", 70) or 70
+            self.vol_var.set(back)
+            self._set_volume(back)
+
+    def _mode_buttons(self):
+        for sb, rb in ((self.shuffle_btn, self.repeat_btn), (getattr(self, "npf_shuffle", None),
+                                                             getattr(self, "npf_repeat", None))):
+            if sb is None:
+                continue
+            sb.set_on(self.shuffle)
+            rb.set_icon("repeat_one" if self.repeat == "one" else "repeat")
+            rb.set_on(self.repeat != "off")
+
+    # ---------- downloads ----------
     def download_selected(self):
-        if self.view == "playlists":
-            return self.status("Open the playlist first, then download songs from it")
-        if self.view == "library":
-            row = self._selected_row()
-            if row and row["kind"] == "pl":
-                return self._toggle_playlist_download(row["title"])
-            if row and row["kind"] == "song":
-                return self.delete_saved(row["track"])
-            return
-        t = self._selected_result()
-        if not t:
-            return
+        """Ctrl-D / older callers: download whatever song is selected in front."""
+        t = None
+        if self.page == "search" and self.view == "tracks":
+            i = self.res_list.selected()
+            t = self.results[i] if i is not None else None
+        elif self.page == "collection" and self.coll:
+            i = self.coll_list.selected()
+            t = self.coll["tracks"][i] if i is not None else None
+        if t:
+            self.download(t)
+
+    def download(self, t):
         tid = t["id"]
         if tid in self.saved:
             if self.saved[tid].get("auto"):  # smart offline got it: now it's yours to keep
                 self.saved[tid]["auto"] = False
                 storage.save_saved(self.saved)
                 return self.status(f"Kept for good: {t['title']}")
-            return self.status(f"Already saved: {t['title']}")
+            return self.status(f"Already downloaded: {t['title']}")
         if tid in self.downloading:
             return self.status(f"Already downloading: {t['title']}")
+        if not self.online:
+            return self.status("You're offline. Download it when you're back online")
         self.downloading.add(tid)
         self.status(f"Downloading {t['title']}\u2026")
+        self._lib_render(keep_selection=True)
         last = [0]
 
         def progress(p):  # called on the worker thread
             pct = int(p * 100)
-            if pct >= last[0] + 10:
+            if pct >= last[0] + 25:
                 last[0] = pct
                 self.events.put((self.status, (f"Downloading {t['title']}  {pct}%",)))
 
@@ -1021,21 +2365,19 @@ class App:
             self.downloading.discard(tid)
             self.saved[tid] = {"track": dict(t), "file": path, "added": time.time()}
             storage.save_saved(self.saved)
-            self.status(f"Saved: {t['title']}")
-            if self.tab == "library":
-                self._lib_render(keep_selection=True)
-            elif self.tab in ("search", "daily", "new", "picks") and self.view == "tracks":
-                self._show_results(self.results)  # show the tick
+            self.status(f"Downloaded: {t['title']}")
+            self._lib_render(keep_selection=True)
 
         def fail(e):
             self.downloading.discard(tid)
+            self._lib_render(keep_selection=True)
             self._error(e)
         self.run_bg(self.ytm.download, (tid, storage.music_dir(), progress),
                     done=done, fail=fail)
 
     def delete_saved(self, t):
-        if not messagebox.askyesno("Delete download",
-                                   f"Delete {t['title']} from this PC?", parent=self.root):
+        if not self._confirm("Remove download", f"Remove the download of \u201c{t['title']}\u201d "
+                             "from this computer?", ok="Remove"):
             return
         hit = self.saved.pop(t["id"], None)
         if hit:
@@ -1044,21 +2386,21 @@ class App:
             except OSError:
                 pass
             storage.save_saved(self.saved)
-        if self.tab == "library":
-            self._lib_render()
-        self.status(f"Deleted: {t['title']}")
+        self._lib_render(keep_selection=True)
+        self.status(f"Removed the download: {t['title']}")
 
     # ---------- queue ----------
     def _refresh_queue(self):
         self._drop_gapless()  # the order may have changed: line up the next song again
-        self.q_tree.delete(*self.q_tree.get_children())
-        for i, t in enumerate(self.queue):
-            mark = "\u25b6 " if i == self.index else ""
-            tags = ("odd",) if i % 2 else ()
-            if i == self.index:
-                tags += ("current",)
-            self.q_tree.insert("", "end", iid=str(i), tags=tags,
-                               values=(mark + t["title"], t["artist"]))
+        items = self._track_items(self.queue)
+        for i, it in enumerate(items):
+            it["tags"] = ["playing"] if i == self.index else []
+            it["dur"] = it["dur"]
+        self.q_list.set(items, keep=True)
+        if self.page == "library" and not self._lib_grid() and any(r["kind"] == "queue" for r in self.lib_rows[:4]):
+            self._lib_render(keep_selection=True)
+        elif self.page == "collection" and self.coll and self.coll["key"] == "queue":
+            self._coll_render(keep=True)
 
     def _drop_gapless(self):
         self.player.drop_appended()
@@ -1086,39 +2428,6 @@ class App:
         self._refresh_queue()
         self.q_tree.selection_set(to)
         self._q_from = to
-
-    def add_selected(self):
-        if self.view == "library" and (self._selected_row() or {}).get("kind") not in (None, "song", "head"):
-            tracks = self._selected_row()["tracks"]
-            self.queue.extend(tracks)
-            self._refresh_queue()
-            return self.status(f"Queued {library.songs(len(tracks))}")
-        if self.view == "playlists":
-            def go(info):
-                self.queue.extend(info["tracks"])
-                self._refresh_queue()
-                self.status(f"Queued {len(info['tracks'])} songs from {info['title']}")
-            return self._with_playlist(go)
-        t = self._selected_result()
-        if t:
-            self.queue.append(t)
-            self._refresh_queue()
-            self.status(f"Queued: {t['title']}")
-
-    def play_result(self):
-        if self.tab == "library" and self.lib_open and self.view == "tracks":
-            return self._activate_result()   # play from this song, within the collection
-        if self.view == "library" and (self._selected_row() or {}).get("kind") not in (None, "song"):
-            return self._play_row(self._selected_row())
-        if self.view == "playlists":
-            return self.open_online_playlist()
-        t = self._selected_result()
-        if not t:
-            return
-        # Insert right after the current song and play it.
-        pos = self.index + 1
-        self.queue.insert(pos, t)
-        self.play_index(pos)
 
     def play_queue_item(self):
         sel = self.q_tree.selection()
@@ -1168,8 +2477,9 @@ class App:
         self._lfm_on = lastfm.enabled()
         self._refresh_queue()
         self._set_np_title()
-        self.np_artist.config(text=t["artist"])
         self._npf_texts()
+        if self.npf_open:
+            self._npf_colors()
         self._set_play("\u2016")
         self._show_heart()
         self._load_art(t)
@@ -1426,7 +2736,7 @@ class App:
         self.status("You're offline and no saved songs are left in the queue")
 
     # ---------- offline ----------
-    HOME_TABS = ("search", "daily", "new", "picks")
+    HOME_TABS = ("home", "search")
 
     def _busy_elsewhere(self):
         """Now Playing, Settings or another window is open: don't move the user."""
@@ -1521,14 +2831,7 @@ class App:
     def _nudge_volume(self, d):
         v = max(0, min(100, int(self.vol_var.get()) + d))
         self.vol_var.set(v)
-        self.player.set_volume(v)
-
-    def _mode_buttons(self):
-        self.shuffle_btn.config(text="Shuffle on" if self.shuffle else "Shuffle",
-                                style="SmallOn.TButton" if self.shuffle else "Small.TButton")
-        label = {"off": "Repeat", "all": "Repeat all", "one": "Repeat one"}[self.repeat]
-        self.repeat_btn.config(text=label, style="Small.TButton" if self.repeat == "off"
-                               else "SmallOn.TButton")
+        self._set_volume(v)
 
     def toggle_shuffle(self):
         """Shuffle mixes up the songs after the current one, so you can see
@@ -1548,7 +2851,6 @@ class App:
         self.status({"off": "Repeat off", "all": "Repeating the queue",
                      "one": "Repeating this song"}[self.repeat])
 
-    # ---------- help ----------
     def _open_path(self, path):
         try:
             if os.name == "nt":
@@ -1561,31 +2863,31 @@ class App:
             self.status(f"Couldn't open it: {str(e)[:60]}")
 
     def show_help(self):
+        """Keyboard shortcuts and what Ember is: from the \u2699 menu or F1."""
         if getattr(self, "_help", None) and self._help.winfo_exists():
             self._help.lift()
             return
-        win = self._help = tk.Toplevel(self.root, bg=BG)
-        win.title("About Ember")
-        win.transient(self.root)
-        win.resizable(False, False)
-        body = ttk.Frame(win, style="Panel.TFrame", padding=px(18))
-        body.pack(fill="both", expand=True)
+        win, body = self._dialog("Ember \u00b7 shortcuts and about")
+        self._help = win
+        p = self.pal
         ttk.Label(body, text="Ember", style="Logo.TLabel").pack(anchor="w")
         ttk.Label(body, text=f"Version {VERSION}  \u00b7  free and open source (GPL-3.0)",
                   style="Dim.TLabel").pack(anchor="w", pady=px((2, 12)))
         keys = (("Space", "play / pause"), ("Ctrl + \u2192 / \u2190", "next / previous"),
                 ("Ctrl + \u2191 / \u2193", "volume"), ("Ctrl + S", "shuffle"),
-                ("Ctrl + R", "repeat"), ("Ctrl + F", "search"),
-                ("Backspace", "back, in Library"), ("Right-click", "more options on a row"),
+                ("Ctrl + R", "repeat"), ("Ctrl + F", "search"), ("Ctrl + 1 / 2 / 3", "Home / Search / Library"),
+                ("Ctrl + Q", "Up next"), ("Ctrl + L", "lyrics"), ("Ctrl + N", "full player"),
+                ("Backspace", "back"), ("Double-click", "play / open"),
+                ("Right-click" if not MAC else "Right-click / Ctrl-click", "more options"),
                 ("Media keys", "play / pause, next, previous"))
-        grid = tk.Frame(body, bg=self._panel)
+        grid = tk.Frame(body, bg=p["PANEL"])
         grid.pack(anchor="w")
         for i, (k, what) in enumerate(keys):
-            tk.Label(grid, text=k, bg=self._panel, fg=ACCENT, font=fonts.mono(10)
+            tk.Label(grid, text=k, bg=p["PANEL"], fg=p["ACCENT"], font=fonts.mono(10)
                      ).grid(row=i, column=0, sticky="w", padx=px((0, 14)))
-            tk.Label(grid, text=what, bg=self._panel, fg=FG, font=(fonts.UI, 10)
+            tk.Label(grid, text=what, bg=p["PANEL"], fg=p["FG"], font=fonts.ui(10)
                      ).grid(row=i, column=1, sticky="w")
-        ttk.Label(body, text="Your settings, playlists and history stay on this PC.",
+        ttk.Label(body, text="Your settings, playlists and history stay on this computer.",
                   style="Dim.TLabel").pack(anchor="w", pady=px((12, 10)))
         row = ttk.Frame(body, style="Panel.TFrame")
         row.pack(anchor="w")
@@ -1599,10 +2901,7 @@ class App:
         ttk.Label(body, text="Not affiliated with YouTube or Google.",
                   style="Dim.TLabel").pack(anchor="w", pady=px((12, 0)))
         win.bind("<Escape>", lambda e: win.destroy())
-        win.update_idletasks()
-        x = self.root.winfo_rootx() + (self.root.winfo_width() - win.winfo_width()) // 2
-        y = self.root.winfo_rooty() + (self.root.winfo_height() - win.winfo_height()) // 3
-        win.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+        self._center(win, third=True)
 
     def prev(self):
         if self.player.position() > 3 or self.index <= 0:
@@ -1658,23 +2957,20 @@ class App:
         self.root.after(250 if self.np_view == "lyrics" else 500, self._tick)
 
     def _set_np_title(self):
-        """At most two lines in the card: a long title used to grow the card
-        until the Up next list had no room left."""
+        """One line each in the miniplayer, cut with \u2026 to the room it has."""
         t = self.current
         if not t:
             return
-        title = t["title"]
-        wrap = getattr(self, "_np_wrap", px(220))
-        limit = max(12, int(wrap / px(11)) * 2)
-        if len(title) > limit:
-            title = title[:limit - 1].rstrip() + "\u2026"
-        self.np_title.config(text=title)
+        w = getattr(self, "_mini_w", px(200))
+        self.np_title.config(text=ellipsize(t["title"], fonts.semi(10), w))
+        self.np_artist.config(text=ellipsize(t["artist"], fonts.ui(9), w + px(30)))
 
     # ---------- full-window Now Playing ----------
     def _set_play(self, text):
-        self.play_btn.config(text=text)
+        icon = "play" if text == "\u25b6" else "pause"
+        self.play_btn.set_icon(icon)
         if getattr(self, "npf", None) is not None:
-            self.npf_play.config(text=text)
+            self.npf_play.set_icon(icon)
 
     def _build_np_full(self):
         """A big cover with title and controls that slides up over the window
@@ -1686,22 +2982,24 @@ class App:
         self._npf_drag = None
         self._npf_photo = None
         self._npf_size = 0
+        self._npf_bg = PANEL
         head = tk.Frame(f, bd=0)
         head.pack(fill="x", padx=px(16), pady=px((12, 0)))
         self.npf_head = head
-        ttk.Button(head, text="\u2304  Close", style="Tab.TButton",
-                   command=self.close_np_full).pack(side="left")
+        self.npf_close = IconButton(head, "down", self.close_np_full, tip="Close (Esc)", size=36,
+                                    glyph=16, bg=PANEL, fg=LYRIC)
+        self.npf_close.pack(side="left")
         self.npf_label = tk.Label(head, text="NOW PLAYING", font=fonts.mono(9))
         self.npf_label.pack(side="left", expand=True)
-        self.npf_hint = tk.Label(head, text="Esc  \u00b7  drag down to close",
-                                 font=(fonts.UI, 9))
-        self.npf_hint.pack(side="right")
+        self.npf_more = IconButton(head, "more", lambda: self.current and self._song_menu_at(self.npf_more),
+                                   tip="More", size=36, glyph=16, bg=PANEL, fg=LYRIC)
+        self.npf_more.pack(side="right")
         self.npf_cover = tk.Label(f, bd=0, cursor="fleur")
         self.npf_cover.pack(pady=px((10, 12)), expand=True)
         self.npf_title = tk.Label(f, text="", font=fonts.semi(18), wraplength=px(560),
                                   justify="center")
         self.npf_title.pack(padx=px(24))
-        self.npf_artist = tk.Label(f, text="", font=(fonts.UI, 12), wraplength=px(560),
+        self.npf_artist = tk.Label(f, text="", font=fonts.ui(12), wraplength=px(560),
                                    justify="center")
         self.npf_artist.pack(padx=px(24), pady=px((2, 8)))
         self.npf_time = tk.Label(f, text="0:00  /  0:00", font=fonts.mono(10))
@@ -1709,31 +3007,58 @@ class App:
         ctl = tk.Frame(f, bd=0)
         ctl.pack(pady=px((8, 18)))
         self.npf_ctl = ctl
-        ttk.Button(ctl, text="|\u25c0", width=4, command=self.prev).pack(side="left")
-        self.npf_play = ttk.Button(ctl, text=self.play_btn.cget("text"), width=4,
-                                   style="Big.TButton", command=self.toggle)
-        self.npf_play.pack(side="left", padx=px(8))
-        ttk.Button(ctl, text="\u25b6|", width=4, command=self.next).pack(side="left")
-        self.npf_like = ttk.Button(ctl, text="\u2661 Like", style="Small.TButton",
-                                   command=self.toggle_like)
-        self.npf_like.pack(side="left", padx=px((14, 0)))
+        mk = lambda *a, **k: IconButton(ctl, *a, bg=PANEL, fg=LYRIC, **k)  # noqa: E731
+        self.npf_shuffle = mk("shuffle", self.toggle_shuffle, tip="Shuffle", size=44, glyph=20, on=self.shuffle)
+        self.npf_shuffle.pack(side="left", padx=px((0, 10)))
+        self.npf_prev = mk("prev", self.prev, tip="Previous", size=48, glyph=20)
+        self.npf_prev.pack(side="left")
+        self.npf_play = mk("play", self.toggle, tip="Play / pause", size=64, glyph=24, filled=True)
+        self.npf_play.pack(side="left", padx=px(12))
+        self.npf_next = mk("next", self.next, tip="Next", size=48, glyph=20)
+        self.npf_next.pack(side="left")
+        self.npf_repeat = mk("repeat_one" if self.repeat == "one" else "repeat", self.cycle_repeat,
+                             tip="Repeat", size=44, glyph=20, on=self.repeat != "off")
+        self.npf_repeat.pack(side="left", padx=px((10, 0)))
+        self.npf_like = mk("heart", self.toggle_like, tip="Like", size=44, glyph=22)
+        self.npf_like.pack(side="left", padx=px((18, 0)))
+        self.npf_btns = (self.npf_close, self.npf_more, self.npf_shuffle, self.npf_prev, self.npf_play,
+                         self.npf_next, self.npf_repeat, self.npf_like)
         # Drag the header or the cover down to close; it follows the mouse.
-        for w in (head, self.npf_label, self.npf_hint, self.npf_cover, f):
+        for w in (head, self.npf_label, self.npf_cover, f):
             w.bind("<ButtonPress-1>", self._npf_press, add="+")
             w.bind("<B1-Motion>", self._npf_motion, add="+")
             w.bind("<ButtonRelease-1>", self._npf_release, add="+")
         f.bind("<Configure>", lambda e: self._npf_art(), add="+")
         self._npf_colors()
 
+    def _song_menu_at(self, widget):
+        m = self._fill(self._menu(), self._song_acts(self.current))
+        self._popup(m, widget)
+
     def _npf_colors(self):
-        bg = self._panel
+        """The full player sits on the cover's colour, like the phone (darkened so the
+        grey text keeps 4.5:1). The Glass theme uses its tinted panel instead."""
+        if self.glass_on or not self.current:
+            bg = self._panel
+        else:
+            url = cover_of(self.current)
+            c = self.covers.color.get(url)
+            if c is None:
+                self.covers.backdrop(url, lambda c: self._npf_colors())
+                bg = self._panel
+            else:
+                c2 = theme.mix(c, BG, 0.45)
+                rgb = tuple(int(c2[i:i + 2], 16) for i in (1, 3, 5))
+                bg = glass._hex(glass._darken_until(rgb, (214, 214, 214), 4.5))
+        self._npf_bg = bg
         for w in (self.npf, self.npf_head, self.npf_ctl, self.npf_cover):
             w.config(bg=bg)
-        self.npf_label.config(bg=bg, fg=ACCENT)
-        self.npf_hint.config(bg=bg, fg=DIM)
+        self.npf_label.config(bg=bg, fg=ACCENT if self.glass_on or not self.current else LYRIC)
         self.npf_title.config(bg=bg, fg=FG)
         self.npf_artist.config(bg=bg, fg=LYRIC)   # lighter than DIM: readable on tinted glass
         self.npf_time.config(bg=bg, fg=LYRIC)
+        for b in self.npf_btns:
+            b.recolor(bg)
 
     def _npf_texts(self):
         t = self.current
@@ -1758,7 +3083,7 @@ class App:
             self.npf_cover.config(image=self._npf_photo, bg="#333333")
             return
         self._npf_photo = ImageTk.PhotoImage(img.resize((size, size), Image.LANCZOS))
-        self.npf_cover.config(image=self._npf_photo, bg=self._panel)
+        self.npf_cover.config(image=self._npf_photo, bg=self._npf_bg)
         self.npf_title.config(wraplength=max(px(240), w - px(80)))
         self.npf_artist.config(wraplength=max(px(240), w - px(80)))
 
@@ -1795,20 +3120,27 @@ class App:
     def _npf_closed_off(self):
         return max(self.root.winfo_height() - self._npf_bar_h(), px(200))
 
+    def _npf_show(self):
+        self.npf_open = True
+        self._npf_texts()
+        self._npf_key = None
+        self._npf_colors()
+        self._npf_art()
+        self._show_heart()
+        self.npf_play.set_icon(self.play_btn.icon)
+        self.npf_play.morph = self.play_btn.morph
+        self.npf_shuffle.set_on(self.shuffle, animate=False)
+        self.npf_repeat.set_on(self.repeat != "off", animate=False)
+        self.expand_btn.set_icon("down")
+
     def open_np_full(self):
         if not self.current:
             return self.status("Play something first, then open the player")
         if self.npf_open and not self._npf_job:
             return
         if not self.npf_open:
-            self.npf_open = True
-            self._npf_texts()
-            self._npf_key = None
-            self._npf_art()
-            self._show_heart()
-            self.npf_play.config(text=self.play_btn.cget("text"))
+            self._npf_show()
             self._npf_place(self._npf_closed_off())
-            self.expand_btn.config(text="\u25be")
         self._npf_animate(0)
 
     def close_np_full(self):
@@ -1818,7 +3150,7 @@ class App:
         def gone():
             self.npf.place_forget()
             self.npf_open = False
-            self.expand_btn.config(text="\u25b4")
+            self.expand_btn.set_icon("up")
         self._npf_animate(self._npf_closed_off(), ms=200, then=gone)
 
     def toggle_np_full(self):
@@ -1859,13 +3191,7 @@ class App:
         if dy > px(12) and self.current:
             self._mini_dragged = True
             if not self.npf_open:
-                self.npf_open = True
-                self._npf_texts()
-                self._npf_key = None
-                self._npf_art()
-                self._show_heart()
-                self.npf_play.config(text=self.play_btn.cget("text"))
-                self.expand_btn.config(text="\u25be")
+                self._npf_show()
             self._npf_place(max(0, self._npf_closed_off() - dy))
 
     def _mini_release(self, e):
@@ -1879,29 +3205,32 @@ class App:
                 self._npf_animate(0, ms=180)
             else:
                 self.close_np_full()
-        elif e.widget in (self.art_label, self.np_title, self.np_artist, self.np_card):
-            self.open_np_full()
-        elif e.widget in (self.bar, self.status_lbl) and abs(y0 - e.y_root) < px(4):
+        elif e.widget in (self.art_label, self.np_title, self.np_artist) and abs(y0 - e.y_root) < px(4):
             self.open_np_full()
 
     # ---------- now playing: up next / lyrics ----------
     NP_VIEW_MS = 300
 
     def show_np_view(self, key):
-        """Slide "Up next" or "Lyrics" up into the space under Now Playing."""
+        """Slide "Up next" or "Lyrics" up into the side panel."""
+        if not self.side_open:
+            return self.open_side(key)
         if key == self.np_view:
-            return
+            return self._side_buttons()
         self.np_view = key
         for k, b in self.view_btns.items():
             b.config(style="TabOn.TButton" if k == key else "Tab.TButton")
+        self._side_buttons()
         show = self.q_frame if key == "queue" else self.lyr_frame
         hide = self.lyr_frame if key == "queue" else self.q_frame
         if key == "queue":
-            self.q_actions.pack(side="right")
+            self.q_more.pack(side="right", before=None) if not self.q_more.winfo_ismapped() else None
         else:
-            self.q_actions.pack_forget()
+            self.q_more.pack_forget()
             if self.current and self._lyr_for != self.current["id"]:
                 self._fetch_lyrics()
+            elif not self.current:
+                self._lyr_set([("Play a song to see its lyrics.", "note")])
         # A view switch mid-slide takes over from where the last one was, no jump.
         job = getattr(self, "_npv_job", None)
         if job:
@@ -1918,8 +3247,7 @@ class App:
         t0, ms = time.monotonic(), self.NP_VIEW_MS
 
         def slide():
-            # Time-based, critically-damped ease (the same feel as the phone's spring),
-            # so it eases all the way in on a slow PC instead of popping in five steps.
+            # Time-based, critically-damped ease (the same feel as the phone's spring).
             k = min(1.0, (time.monotonic() - t0) * 1000 / ms)
             e = 1 - (1 - k) ** 3 * (1 + 3 * k)  # smooth ease-out, no overshoot
             show.place_configure(rely=start * (1 - e))
@@ -2004,12 +3332,10 @@ class App:
 
     # ---------- likes ----------
     def _show_heart(self):
-        on = bool(self.current) and self.taste.is_liked(self.current["id"])
-        self.heart.config(text="\u2665" if on else "\u2661",
-                          style="Heart.TLabel" if on else "HeartOff.TLabel")
+        on = self._liked_now()
+        self.heart.set_on(on)
         if getattr(self, "npf", None) is not None:
-            self.npf_like.config(text="\u2665 Liked" if on else "\u2661 Like",
-                                 style="SmallOn.TButton" if on else "Small.TButton")
+            self.npf_like.set_on(on)
 
     def toggle_like(self, t=None):
         t = t or self.current
@@ -2018,16 +3344,15 @@ class App:
         on = self.taste.toggle_like(t)
         self._show_heart()
         self.status(("Added to Liked Songs: " if on else "Removed from Liked Songs: ") + t["title"])
-        if self.tab == "library":
-            self._lib_render(keep_selection=True)
-        elif self.view == "tracks" and self.results:
-            sel = self.res_tree.selection()
-            self._show_results(self.results)
-            if sel:
-                self.res_tree.selection_set(sel)
+        self._lib_render(keep_selection=True)
+        if self.side_open:
+            self._refresh_queue()
 
     def like_selected(self):
-        t = self._selected_result()
+        t = None
+        if self.page == "search" and self.view == "tracks":
+            i = self.res_list.selected()
+            t = self.results[i] if i is not None else None
         if t:
             self.toggle_like(t)
 
@@ -2047,9 +3372,7 @@ class App:
 
     # ---------- Spotify ----------
     def import_spotify(self):
-        link = simpledialog.askstring(
-            "Import from Spotify", "Paste a public Spotify playlist or album link:",
-            parent=self.root)
+        link = self._ask("Import from Spotify", "Paste a public Spotify playlist or album link:")
         if not link:
             return
         if not spotify.parse_link(link):
@@ -2225,8 +3548,7 @@ class App:
         self.playlists.pop(name, None)
         self.playlists[name] = list(tracks)
         storage.save_playlists(self.playlists)
-        if self.tab == "library":
-            self._lib_render(keep_selection=True)
+        self._lib_render(keep_selection=True)
         if name in self._offline_names():
             self.root.after(500, lambda: self.download_playlist(name, quiet=True))
         return name
@@ -2243,45 +3565,70 @@ class App:
         if download:
             self.download_playlist(name)
 
-    def add_to_playlist(self):
-        if self.view == "playlists":
-            return self._with_playlist(self._keep_online)
-        t = self._selected_result()
-        if not t:
+    def add_to_playlist(self, tracks=None, name=None):
+        """Add songs to a playlist (a new one when no name is given)."""
+        if tracks is None:
+            i = self.res_list.selected() if self.page == "search" and self.view == "tracks" else None
+            tracks = [self.results[i]] if i is not None else []
+            if self.view == "playlists" and self.page == "search":
+                return self._with_playlist(self._selected_playlist(), self._keep_online)
+        if not tracks:
             return
-        name = simpledialog.askstring("Add to playlist", "Playlist name:", parent=self.root)
-        if name and name.strip():
+        if name is None:
+            name = self._ask("New playlist", "Name your playlist:",
+                             tracks[0]["title"] if len(tracks) == 1 else "")
+            if not name or not name.strip():
+                return
             name = name.strip()
-            tracks = list(self.playlists.get(name, []))
-            if any(x["id"] == t["id"] for x in tracks):
-                return self.status(f"Already in {name}")
-            # Adding a song keeps the playlist's place: only the songs change.
-            self.playlists[name] = tracks + [t]
-            storage.save_playlists(self.playlists)
-            if name in self._offline_names():
-                self.download_playlist(name, quiet=True)
-            if self.tab == "library":
-                self._lib_render(keep_selection=True)
-            self.status(f"Added to {name}")
+        have = list(self.playlists.get(name, []))
+        ids = {x["id"] for x in have}
+        new = [t for t in tracks if t["id"] not in ids]
+        if not new:
+            return self.status(f"Already in {name}")
+        # Adding songs keeps the playlist's place: only the songs change.
+        self.playlists[name] = have + new
+        storage.save_playlists(self.playlists)
+        if name in self._offline_names():
+            self.download_playlist(name, quiet=True)
+        self._lib_render(keep_selection=True)
+        self.status(f"Added {library.songs(len(new))} to {name}" if len(new) != 1 else f"Added to {name}")
 
     def save_playlist(self):
         if not self.queue:
-            return
-        name = simpledialog.askstring("Save playlist", "Playlist name:", parent=self.root)
+            return self.status("Up next is empty")
+        name = self._ask("Save Up next", "Save Up next as a playlist called:")
         if name and name.strip():
             name = self._save_playlist(name, self.queue)
             self.status(f"Saved playlist {name}")
 
+    def rename_playlist(self, name):
+        new = self._ask("Rename playlist", "New name:", name)
+        if not new or not new.strip() or new.strip() == name:
+            return
+        new = new.strip()
+        if new in self.playlists:
+            return self.status(f"There's already a playlist called {new}")
+        self.playlists = {(new if k == name else k): v for k, v in self.playlists.items()}
+        storage.save_playlists(self.playlists)
+        if name in self._offline_names():
+            self._mark_offline(name, False)
+            self._mark_offline(new, True)
+        if self.coll and self.coll["key"] == "pl:" + name:
+            self.coll["key"] = "pl:" + new
+        self._lib_render(keep_selection=True)
+        self.status(f"Renamed to {new}")
+
     def delete_playlist(self, name):
-        if not messagebox.askyesno("Delete playlist", f"Delete \u201c{name}\u201d?\n\n"
-                                   "Downloaded songs stay until you remove them.", parent=self.root):
+        if not self._confirm("Delete playlist", f"Delete \u201c{name}\u201d?\n\n"
+                             "Downloaded songs stay until you remove them."):
             return
         self.playlists.pop(name, None)
         storage.save_playlists(self.playlists)
         self._mark_offline(name, False)
-        if self.lib_open == "pl:" + name:
+        if self.coll and self.coll["key"] == "pl:" + name and self.page == "collection":
             self.lib_open = None
-        if self.tab == "library":
+            self.show_library(keep=True)
+        else:
             self._lib_render()
         self.status(f"Deleted playlist {name}")
 
@@ -2369,14 +3716,12 @@ class App:
         tracks = self.playlists.get(name, [])
         label, have, total = library.download_state(tracks, self.saved, True, True)
         self.status(f"Downloading \u201c{name}\u201d  {have}/{total}")
-        if self.tab == "library":
-            self._lib_render(keep_selection=True)
+        self._lib_render(keep_selection=True)
 
     def remove_playlist_download(self, name, ask=True):
-        if ask and not messagebox.askyesno(
+        if ask and not self._confirm(
                 "Remove download", f"Remove the download of \u201c{name}\u201d?\n\n"
-                "It stays in your Library, but its songs won't play without internet.",
-                parent=self.root):
+                "It stays in your Library, but its songs won't play without internet.", ok="Remove"):
             return
         self._mark_offline(name, False)
         keep = {t["id"] for n in self._offline_names() for t in self.playlists.get(n, [])}
@@ -2411,357 +3756,19 @@ class App:
             if any(t["id"] not in self.saved for t in self.playlists.get(name, [])):
                 self.download_playlist(name, quiet=True)
 
-    # ---------- library ----------
-    def _build_library_bar(self, left):
-        """One row: filter chips + one Sort button, or Back + the open collection's actions."""
-        self.lib_filter = ""
-        self.lib_open = None
-        self.lib_rows = []
-        self.pl_jobs = {}
-        bar = self.lib_bar = ttk.Frame(left, style="Panel.TFrame")
-        bar.grid(row=2, column=0, columnspan=3, sticky="ew", pady=px((0, 6)))
-        self.lib_chips = ttk.Frame(bar, style="Panel.TFrame")
-        self.lib_chip_btns = {}
-        for key, txt in library.FILTERS:
-            b = ttk.Button(self.lib_chips, text=txt, style="Tab.TButton",
-                           command=lambda k=key: self.show_library(
-                               "" if self.lib_filter == k else k))
-            b.pack(side="left", padx=px((0, 6)))
-            self.lib_chip_btns[key] = b
-        self.lib_sort_btn = ttk.Button(bar, text="", style="Small.TButton", command=self._sort_menu)
-        self.lib_back_btn = ttk.Button(bar, text="\u2039 Library", style="Tab.TButton",
-                                       command=self.lib_back)
-        self.lib_dl_btn = ttk.Button(bar, text="Download", style="Small.TButton",
-                                     command=lambda: self.lib_open and self.lib_open.startswith("pl:")
-                                     and self._toggle_playlist_download(self.lib_open[3:]))
-        self.lib_more_btn = ttk.Button(bar, text="\u22ef", style="Small.TButton", width=3,
-                                       command=self._open_menu)
-        self.lib_sub = ttk.Label(bar, text="", style="Dim.TLabel")
-        bar.grid_remove()
 
-    def _headings(self, lib):
-        names = ({"title": "Title", "artist": "Type", "dur": ""} if lib
-                 else {"title": "Title", "artist": "Artist", "dur": "Time"})
-        for c, n in names.items():
-            try:
-                self.res_tree.heading(c, text=n)
-            except tk.TclError:
-                pass
-
-    def show_library(self, filt=None):
-        if self.tab != "library":
-            self._tab_on("library")
-        if filt is not None:
-            self.lib_filter = filt
-        self.lib_open = None
-        self._lib_render()
-        if self.lib_rows:
-            self.res_tree.focus_set()
-
-    def lib_open_key(self, key):
-        self.lib_open = key
-        self._lib_render()
-
-    def lib_back(self):
-        if self.tab != "library":
-            return
-        if self.lib_open:
-            self.lib_open = None
-        elif self.lib_filter:
-            self.lib_filter = ""
-        else:
-            return
-        self._lib_render()
-
-    def _sort_az(self):
-        return self.settings.get("lib_sort") == "az"
-
-    def _sort_menu(self):
-        m = tk.Menu(self.root, tearoff=0, bg=CARD, fg=FG, activebackground="#3a3a3a",
-                    activeforeground=FG, bd=0)
-        var = tk.StringVar(value="az" if self._sort_az() else "recent")
-        m.add_command(label="Sort by", state="disabled")
-
-        def pick(v):
-            self.settings["lib_sort"] = v
-            storage.save_settings(self.settings)
-            self._lib_render()
-        m.add_radiobutton(label="Recent", variable=var, value="recent", command=lambda: pick("recent"))
-        m.add_radiobutton(label="A\u2013Z", variable=var, value="az", command=lambda: pick("az"))
-        self._popup(m, self.lib_sort_btn)
-
-    def _popup(self, menu, widget=None, event=None):
-        try:
-            if event is not None:
-                menu.tk_popup(event.x_root, event.y_root)
-            else:
-                menu.tk_popup(widget.winfo_rootx(), widget.winfo_rooty() + widget.winfo_height())
-        finally:
-            menu.grab_release()
-
-    def _lib_render(self, keep_selection=False):
-        if self.tab != "library":
-            return
-        sel = self.res_tree.selection() if keep_selection else ()
-        for w in (self.lib_chips, self.lib_sort_btn, self.lib_back_btn, self.lib_dl_btn, self.lib_more_btn,
-                  self.lib_sub):
-            w.pack_forget()
-        # Inside a playlist the bar's "Download playlist" replaces the per-song button
-        # (single songs still download from their right-click menu).
-        if self.lib_open and self.lib_open.startswith("pl:"):
-            self.dl_btn.grid_remove()
-        else:
-            self.dl_btn.grid()
-        liked = self.taste.liked()
-        az = self._sort_az()
-        if self.lib_open:
-            got = library.collection(self.lib_open, self.playlists, liked, self.saved)
-            if got is None:
-                self.lib_open = None
-                return self._lib_render()
-            title, kind, tracks = got
-            self.lib_back_btn.pack(side="left")
-            self.lib_more_btn.pack(side="right")
-            sub = f"{kind} \u00b7 {library.songs(len(tracks))}"
-            if self.lib_open.startswith("pl:"):
-                name = self.lib_open[3:]
-                label, have, total = library.download_state(
-                    tracks, self.saved, name in self._offline_names(), name in self.pl_jobs)
-                word = {"Download": "Download playlist"}.get(label, label)
-                self.lib_dl_btn.config(text=("\u2713 " if label == "Downloaded" else "\u2913 ") + word,
-                                       style="SmallOn.TButton" if label == "Downloaded" else "Small.TButton")
-                self.lib_dl_btn.pack(side="right", padx=px((0, 6)))
-                if name in self._offline_names() and have < total:
-                    sub += f" \u00b7 {have} downloaded"
-            self.res_head.config(text=title if len(title) <= 34 else title[:33] + "\u2026")
-            self.lib_sub.config(text=sub)
-            self.lib_sub.pack(side="left", padx=px((10, 0)))
-            self._show_results(tracks)
-            if not self.online and tracks:
-                n = sum(1 for t in tracks if t["id"] in self.saved)
-                self.status(f"Offline: {n} of {library.songs(len(tracks))} here are downloaded")
-            elif not tracks:
-                self.status({"liked": "No liked songs yet. Press \u2661 next to a playing song"}.get(
-                    self.lib_open, "No songs here yet. Add some with + Playlist"))
-            else:
-                self.status(f"{library.songs(len(tracks))}. Double-click one to play it")
-        else:
-            self.lib_chips.pack(side="left")
-            for k, b in self.lib_chip_btns.items():
-                b.config(style="TabOn.TButton" if k == self.lib_filter else "Tab.TButton")
-            self.lib_sort_btn.config(text=("A\u2013Z" if az else "Recent") + " \u25be")
-            self.lib_sort_btn.pack(side="right")
-            self.lib_rows = library.rows(self.lib_filter, self.playlists, liked, self.saved,
-                                         self._offline_names(), self.pl_jobs, az)
-            self.view = "library"
-            self.results = []
-            self._headings(True)
-            self.res_tree.delete(*self.res_tree.get_children())
-            for i, r in enumerate(self.lib_rows):
-                if r["kind"] == "head":
-                    self.res_tree.insert("", "end", iid=str(i), tags=("head",), values=(r["title"], "", ""))
-                    continue
-                title = (r["glyph"] + "  " if r["glyph"] else "") + r["title"]
-                if r["kind"] == "song":
-                    mark = "\u2665 " if self.taste.is_liked(r["track"]["id"]) else ""
-                    title = mark + r["title"]
-                self.res_tree.insert("", "end", iid=str(i), tags=("odd",) if i % 2 else (),
-                                     values=(title, r["sub"], r.get("dur", "")))
-            head = {"": "Your Library", library.PLAYLISTS: "Playlists",
-                    library.ARTISTS: "Artists", library.DOWNLOADED: "Downloaded"}[self.lib_filter]
-            self.res_head.config(text=head)
-            empty = {library.ARTISTS: "No artists yet. Like, download or save songs and their artists gather here",
-                     library.DOWNLOADED: ("You're offline and nothing is downloaded yet" if not self.online else
-                                          "Nothing downloaded yet. Download a song, or a whole playlist from its page")}
-            real = [r for r in self.lib_rows if r["kind"] != "head"]
-            if not real:
-                self.status(empty.get(self.lib_filter, ""))
-            elif self.lib_filter in ("", library.PLAYLISTS) and not self.playlists:
-                self.status("No playlists yet. Save your queue, import from Spotify, or + Playlist on a song")
-            else:
-                self.status("Double-click to open \u00b7 Play to start it \u00b7 right-click for more")
-        if sel:
-            try:
-                self.res_tree.selection_set(sel)
-            except tk.TclError:
-                pass
-        elif self.res_tree.get_children():
-            first = next((c for c in self.res_tree.get_children()
-                          if "head" not in self.res_tree.item(c, "tags")), None)
-            if first:
-                self.res_tree.selection_set(first)
-        self._res_selected()
-
-    def _selected_row(self):
-        sel = self.res_tree.selection()
-        if not sel or self.view != "library":
-            return None
-        i = int(sel[0])
-        return self.lib_rows[i] if i < len(self.lib_rows) else None
-
-    def _res_selected(self):
-        """Keep the Download button's word right for what's selected."""
-        if self.tab != "library":
-            return
-        row = self._selected_row()
-        if self.view == "library":
-            if row and row["kind"] == "pl":
-                label, _, _ = library.download_state(row["tracks"], self.saved,
-                                                     row["title"] in self._offline_names(),
-                                                     row["title"] in self.pl_jobs)
-                self.dl_btn.config(text="Remove download" if label == "Downloaded" else "Download",
-                                   state="normal", width=0)
-            elif row and row["kind"] == "song":
-                self.dl_btn.config(text="Delete", state="normal", width=10)
-            else:
-                self.dl_btn.config(text="Download", state="disabled", width=10)
-        else:
-            self.dl_btn.config(text="Download", state="normal", width=10)
-
-    def _activate_result(self):
-        """Double-click / Enter: open a collection, play a song."""
-        row = self._selected_row()
-        if row is not None:
-            if row["kind"] == "head":
-                return
-            if row["kind"] == "saved":
-                return self.show_library(library.DOWNLOADED)
-            if row["kind"] in ("liked", "pl", "ar"):
-                return self.lib_open_key(row["key"])
-            return self._play_row(row)
-        if self.tab == "library" and self.lib_open and self.view == "tracks":
-            # Inside a collection: play from this song (offline, only downloaded ones).
-            sel = self.res_tree.selection()
-            if not sel:
-                return
-            t = self.results[int(sel[0])]
-            tracks = library.offline_playable(self.results, self.saved, self.online)
-            if t not in tracks:
-                return self.status("You're offline and this song isn't downloaded")
-            self.queue = list(tracks)
-            return self.play_index(tracks.index(t))
-        self.play_result()
-
-    def _play_row(self, row, shuffle=False):
-        if not row or row["kind"] == "head":
-            return
-        tracks = library.offline_playable(row["tracks"], self.saved, self.online)
-        if row["kind"] == "song":
-            start = tracks.index(row["track"]) if row["track"] in tracks else 0
-        else:
-            start = 0
-        if not tracks:
-            return self.status("You're offline and none of these are downloaded"
-                               if not self.online else "Nothing to play here yet")
-        self.queue = list(tracks)
-        if shuffle:
-            random.shuffle(self.queue)
-            start = 0
-        self.play_index(start)
-
-    def _row_actions(self, row):
-        """The right-click menu of a Library row: [(label, fn)], None = separator."""
-        if not row or row["kind"] == "head":
-            return []
-        acts = []
-        if row["kind"] in ("liked", "saved", "pl", "ar"):
-            acts += [("Open", lambda: self._activate_result()),
-                     ("Play", lambda: self._play_row(row)),
-                     ("Shuffle", lambda: self._play_row(row, shuffle=True)),
-                     ("Add to queue", self.add_selected)]
-        if row["kind"] == "pl":
-            name = row["title"]
-            label, _, _ = library.download_state(row["tracks"], self.saved,
-                                                 name in self._offline_names(), name in self.pl_jobs)
-            acts.append(None)
-            if name in self._offline_names():
-                acts.append(("Remove download", lambda: self.remove_playlist_download(name)))
-                if label != "Downloaded" and name not in self.pl_jobs:
-                    acts.append(("Download the rest", lambda: self.download_playlist(name)))
-            else:
-                acts.append(("Download", lambda: self.download_playlist(name)))
-            acts.append(("Delete playlist", lambda: self.delete_playlist(name)))
-        if row["kind"] == "song":
-            t = row["track"]
-            acts += [("Play", lambda: self._play_row(row)), ("Add to queue", self.add_selected),
-                     ("+ Playlist", self.add_to_playlist),
-                     ("Unlike" if self.taste.is_liked(t["id"]) else "Like", lambda: self.toggle_like(t)),
-                     None, ("Delete download", lambda: self.delete_saved(t))]
-        return acts
-
-    def _res_menu(self, e):
-        iid = self.res_tree.identify_row(e.y)
-        if not iid:
-            return
-        self.res_tree.selection_set(iid)
-        acts = []
-        if self.view == "library":
-            acts = self._row_actions(self._selected_row())
-        elif self.view == "playlists":
-            acts = [("Open", self.open_online_playlist), ("Play all", self.play_all),
-                    ("Save to Library", self.add_to_playlist),
-                    ("Save and download", lambda: self._with_playlist(
-                        lambda info: self._keep_online(info, download=True)))]
-        elif self.view == "tracks":
-            t = self.results[int(iid)]
-            acts = [("Play", self.play_result), ("Add to queue", self.add_selected),
-                    ("+ Playlist", self.add_to_playlist),
-                    ("Unlike" if self.taste.is_liked(t["id"]) else "Like", lambda: self.toggle_like(t)),
-                    ("Delete download" if t["id"] in self.saved else "Download",
-                     (lambda: self.delete_saved(t)) if t["id"] in self.saved else self.download_selected)]
-            if self.tab == "library" and self.lib_open and self.lib_open.startswith("pl:"):
-                name = self.lib_open[3:]
-                acts += [None, ("Remove from playlist", lambda: self.remove_from_playlist(name, t))]
-        if not acts:
-            return "break"
-        m = tk.Menu(self.root, tearoff=0, bg=CARD, fg=FG, activebackground="#3a3a3a",
-                    activeforeground=FG, bd=0)
-        for a in acts:
-            if a is None:
-                m.add_separator()
-            else:
-                m.add_command(label=a[0], command=a[1])
-        self._popup(m, event=e)
-        return "break"
-
-    def _open_menu(self):
-        """The ⋯ button of an open collection."""
-        key = self.lib_open or ""
-        got = library.collection(key, self.playlists, self.taste.liked(), self.saved)
-        if not got:
-            return
-        title, kind, tracks = got
-        row = {"kind": key.split(":")[0] if ":" in key else key, "key": key, "title": title,
-               "tracks": tracks}
-        acts = [("Play", lambda: self._play_row(row)), ("Shuffle", lambda: self._play_row(row, shuffle=True))]
-        if tracks:
-            acts.append(("Add to queue", lambda: (self.queue.extend(tracks), self._refresh_queue(),
-                                                 self.status(f"Queued {library.songs(len(tracks))}"))))
-        if key.startswith("pl:"):
-            name = key[3:]
-            acts.append(None)
-            if name in self._offline_names():
-                acts.append(("Remove download", lambda: self.remove_playlist_download(name)))
-            acts.append(("Delete playlist", lambda: self.delete_playlist(name)))
-        m = tk.Menu(self.root, tearoff=0, bg=CARD, fg=FG, activebackground="#3a3a3a",
-                    activeforeground=FG, bd=0)
-        for a in acts:
-            if a is None:
-                m.add_separator()
-            else:
-                m.add_command(label=a[0], command=a[1])
-        self._popup(m, self.lib_more_btn)
-
-    # ---------- settings ----------
     def show_settings(self):
         if getattr(self, "_settings_win", None) and self._settings_win.winfo_exists():
             self._settings_win.lift()
             return
-        win = self._settings_win = tk.Toplevel(self.root, bg=PANEL)
+        p = self.pal
+        win = self._settings_win = tk.Toplevel(self.root, bg=p["PANEL"])
         win.title("Ember settings")
         win.transient(self.root)
-        win.resizable(False, False)
-        body = ttk.Frame(win, style="Panel.TFrame", padding=px(16))
+        win.resizable(False, True)
+        sf = ScrollFrame(win, bg=p["PANEL"])
+        sf.pack(fill="both", expand=True)
+        body = ttk.Frame(sf.inner, style="Panel.TFrame", padding=px(18))
         body.pack(fill="both", expand=True)
         st = self.settings
 
@@ -2772,8 +3779,8 @@ class App:
             ttk.Label(body, text=text, style="Dim.TLabel", wraplength=px(380),
                       justify="left").pack(anchor="w", pady=px((0, 4)))
 
-        def check(text, key, then=None):
-            var = tk.BooleanVar(value=bool(st.get(key)))
+        def check(text, key, then=None, default=False):
+            var = tk.BooleanVar(value=bool(st.get(key, default)))
 
             def flip():
                 st[key] = var.get()
@@ -2783,6 +3790,14 @@ class App:
             ttk.Checkbutton(body, text=text, variable=var, command=flip).pack(anchor="w", pady=px(2))
             return var
 
+        head("Appearance")
+        tvar = tk.StringVar(value=self.theme)
+        for key, name in theme.THEMES:
+            ttk.Radiobutton(body, text=name, value=key, variable=tvar,
+                            command=lambda k=key: (self.set_theme(k), self._settings_recolor())
+                            ).pack(anchor="w", pady=px(2))
+        note("Glass tints the panels with the playing song's cover. Both keep every text readable.")
+
         head("Playback")
 
         def norm_changed():
@@ -2790,8 +3805,8 @@ class App:
                 self.player.set_gain(0.0)
             elif self.current:
                 self.player.set_gain(self._gain_now(self.current["id"]))
-        check("Even out volume between songs (uses YouTube's loudness)", "normalize", norm_changed)
-        check("Gapless playback", "gapless", self._drop_gapless)
+        check("Even out volume between songs (uses YouTube's loudness)", "normalize", norm_changed, default=True)
+        check("Gapless playback", "gapless", self._drop_gapless, default=True)
         row = ttk.Frame(body, style="Panel.TFrame")
         row.pack(anchor="w", fill="x", pady=px((4, 0)))
         xf_lbl = ttk.Label(row, style="Panel.TLabel", width=18)
@@ -2805,7 +3820,8 @@ class App:
             storage.save_settings(st)
         xf.set(float(st.get("crossfade", 0) or 0) / 8 * 100)
         set_xf(xf.get())
-        NeonSlider(row, xf, ACCENT, TRACK, PANEL, length=200, command=set_xf).pack(side="left")
+        self._xf_slider = NeonSlider(row, xf, ACCENT, TRACK, p["PANEL"], length=200, command=set_xf)
+        self._xf_slider.pack(side="left")
 
         head("Smart offline")
         check("Keep today's Daily Mix and On repeat downloaded", "auto_offline",
@@ -2815,9 +3831,10 @@ class App:
         ttk.Label(cap_row, text="Use up to", style="Panel.TLabel").pack(side="left")
         cap = tk.StringVar(value=str(st.get("offline_cap_mb", 500)))
         sp = tk.Spinbox(cap_row, from_=100, to=10000, increment=100, width=6, textvariable=cap,
-                        bg=CARD, fg=FG, buttonbackground=CARD, insertbackground=FG,
-                        highlightthickness=0, relief="flat", font=(fonts.UI, 10))
+                        bg=p["CARD"], fg=p["FG"], buttonbackground=p["CARD"], insertbackground=p["FG"],
+                        highlightthickness=0, relief="flat", font=fonts.ui(10))
         sp.pack(side="left", padx=px(6))
+        self._cap_spin = sp
         ttk.Label(cap_row, text="MB. Songs you download yourself never count.",
                   style="Dim.TLabel").pack(side="left")
 
@@ -2830,7 +3847,7 @@ class App:
         cap.trace_add("write", set_cap)
 
         head("Discord")
-        check("Show what I'm listening to on Discord", "discord", self._presence)
+        check("Show what I'm listening to on Discord", "discord", self._presence, default=True)
         if not discord_rpc.DISCORD_CLIENT_ID:
             note("Rich Presence needs Ember's Discord app ID, which this build doesn't have yet.")
 
@@ -2895,12 +3912,40 @@ class App:
         lf_status.pack(anchor="w", pady=px((2, 0)))
         show_status()
         note("Only a session key is kept. Your password is sent to Last.fm once and never saved.")
-        ttk.Button(body, text="Done", command=win.destroy).pack(anchor="e", pady=px((10, 0)))
+
+        head("About")
+        ttk.Label(body, text=f"Ember {VERSION}  \u00b7  free and open source (GPL-3.0)",
+                  style="Panel.TLabel").pack(anchor="w")
+        note("Not affiliated with YouTube or Google. Your settings, playlists and history stay "
+             "on this computer.")
+        about = ttk.Frame(body, style="Panel.TFrame")
+        about.pack(anchor="w", pady=px((4, 2)))
+        ttk.Button(about, text="Shortcuts", command=self.show_help).pack(side="left")
+        ttk.Button(about, text="Report a problem",
+                   command=lambda: webbrowser.open(ISSUES)).pack(side="left", padx=px(6))
+        ttk.Button(about, text="Data folder", command=lambda: self._open_path(storage.DATA)
+                   ).pack(side="left")
+        ttk.Button(body, text="Done", style="Accent.TButton", command=win.destroy
+                   ).pack(anchor="e", pady=px((14, 0)))
         win.bind("<Escape>", lambda e: win.destroy())
+        self._settings_sf = sf
         win.update_idletasks()
-        x = self.root.winfo_rootx() + (self.root.winfo_width() - win.winfo_width()) // 2
-        y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - win.winfo_height()) // 3)
-        win.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+        w = body.winfo_reqwidth() + px(16)
+        h = min(body.winfo_reqheight() + px(4), self.root.winfo_screenheight() - px(140))
+        win.geometry(f"{w}x{h}")
+        self._center(win, third=True)
+
+    def _settings_recolor(self):
+        """The settings window follows a theme switch made inside it."""
+        win = getattr(self, "_settings_win", None)
+        if not win or not win.winfo_exists():
+            return
+        p = self.pal
+        win.config(bg=p["PANEL"])
+        self._settings_sf.recolor(p["PANEL"])
+        self._xf_slider.recolor(p["PANEL"], TRACK)
+        self._cap_spin.config(bg=p["CARD"], fg=p["FG"], buttonbackground=p["CARD"], insertbackground=p["FG"])
+
 
     def _auto_offline_now(self):
         if not getattr(self, "_offline_busy", False):
@@ -2968,7 +4013,7 @@ class App:
             # Only a normal window's spot is worth keeping: a maximised one reports
             # -8,-8 (off the top) and a minimised one a tiny size.
             self.settings["geometry"] = self.root.geometry()
-        self.settings.update(volume=int(self.vol_var.get()), glass=self.glass_on,
+        self.settings.update(volume=int(self.vol_var.get()), glass=self.glass_on, theme=self.theme,
                              zoomed=zoomed, scale=dpi.SCALE,
                              shuffle=self.shuffle, repeat=self.repeat,
                              queue=self.queue[-200:])

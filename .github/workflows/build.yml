@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, android-dev]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -55,7 +55,7 @@ jobs:
         run: >
           pyinstaller --noconsole --name Ember --icon assets/logo.ico
           --add-binary "libmpv-2.dll;." --add-binary "vulkan-1.dll;."
-          --add-data "assets;assets" --add-binary "bin/qjs.exe;bin" --collect-data ytmusicapi --collect-data yt_dlp_ejs main.py
+          --add-data "assets;assets" --add-binary "bin/qjs.exe;bin" --hidden-import PIL._tkinter_finder --collect-data ytmusicapi --collect-data yt_dlp_ejs main.py
 
       - name: Installer
         shell: pwsh
@@ -102,7 +102,7 @@ jobs:
           LIB=$(ls /usr/lib/x86_64-linux-gnu/libmpv.so.* | head -1)
           pyinstaller --noconsole --name Ember --add-binary "$LIB:." \
             --add-data "assets:assets" --add-binary "bin/qjs:bin" \
-            --collect-data ytmusicapi --collect-data yt_dlp_ejs main.py
+            --hidden-import PIL._tkinter_finder --collect-data ytmusicapi --collect-data yt_dlp_ejs main.py
           mkdir -p out && tar -czf out/Ember-linux-x64.tar.gz -C dist Ember
       - name: Smoke test
         run: |
@@ -136,7 +136,7 @@ jobs:
           pyinstaller --windowed --name Ember --icon assets/logo.icns --add-binary "$LIB:." \
             --add-data "assets:assets" --add-binary "bin/qjs:bin" \
             --osx-bundle-identifier dev.senvor.ember \
-            --collect-data ytmusicapi --collect-data yt_dlp_ejs main.py
+            --hidden-import PIL._tkinter_finder --collect-data ytmusicapi --collect-data yt_dlp_ejs main.py
           mkdir -p out && ditto -c -k --keepParent dist/Ember.app out/Ember-macos-arm64.zip
       - name: Smoke test
         run: |

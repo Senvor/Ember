@@ -19,8 +19,26 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
+/**
+ * True when the user turned animations off (Settings > Accessibility > Remove
+ * animations, or Developer options > Animator duration scale = off). Every
+ * flourish below checks it and shows the end state at once.
+ */
+@Composable
+fun reducedMotion(): Boolean {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    return remember {
+        runCatching {
+            android.provider.Settings.Global.getFloat(
+                ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+            ) == 0f
+        }.getOrDefault(false)
+    }
+}
+
 /** Shrinks a little while pressed and springs back, so taps feel physical. */
 fun Modifier.pressScale(source: MutableInteractionSource, pressed: Float = 0.97f): Modifier = composed {
+    if (reducedMotion()) return@composed Modifier
     val down by source.collectIsPressedAsState()
     val s by animateFloatAsState(
         if (down) pressed else 1f,
@@ -39,6 +57,7 @@ private val entered = java.util.Collections.synchronizedSet(HashSet<Any>())
  * (fast scrolling, coming back to a tab) show instantly.
  */
 fun Modifier.enterRise(index: Int = 0, distance: Int = 18, key: Any? = null): Modifier = composed {
+    if (reducedMotion()) return@composed Modifier
     val px = with(LocalDensity.current) { distance.dp.toPx() }
     val done = key != null && key in entered
     val a = remember { Animatable(if (done) 1f else 0f) }
@@ -57,6 +76,7 @@ fun Modifier.enterRise(index: Int = 0, distance: Int = 18, key: Any? = null): Mo
 
 /** Spins continuously while [active], then eases to a full turn and rests. Used on the Refresh icon. */
 fun Modifier.spinWhile(active: Boolean): Modifier = composed {
+    if (reducedMotion()) return@composed Modifier
     val r = remember { Animatable(0f) }
     LaunchedEffect(active) {
         if (active) {
@@ -71,6 +91,7 @@ fun Modifier.spinWhile(active: Boolean): Modifier = composed {
 
 /** Turns by [degrees] every time [key] changes (skips the first composition). */
 fun Modifier.turnOnChange(key: Any?, degrees: Float = 360f): Modifier = composed {
+    if (reducedMotion()) return@composed Modifier
     val r = remember { Animatable(0f) }
     val first = remember { booleanArrayOf(true) }
     LaunchedEffect(key) {
@@ -82,6 +103,7 @@ fun Modifier.turnOnChange(key: Any?, degrees: Float = 360f): Modifier = composed
 
 /** Swells and springs back every time [key] changes, like a little heartbeat. */
 fun Modifier.popOnChange(key: Any?, peak: Float = 1.3f): Modifier = composed {
+    if (reducedMotion()) return@composed Modifier
     val s = remember { Animatable(1f) }
     val first = remember { booleanArrayOf(true) }
     LaunchedEffect(key) {
@@ -94,6 +116,7 @@ fun Modifier.popOnChange(key: Any?, peak: Float = 1.3f): Modifier = composed {
 
 /** A quick side-to-side shake every time [key] changes. */
 fun Modifier.wiggleOnChange(key: Any?): Modifier = composed {
+    if (reducedMotion()) return@composed Modifier
     val r = remember { Animatable(0f) }
     val first = remember { booleanArrayOf(true) }
     LaunchedEffect(key) {
