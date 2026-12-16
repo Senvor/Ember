@@ -112,6 +112,10 @@ class AppTest {
             .getOrElse(androidx.compose.ui.semantics.SemanticsProperties.StateDescription) { "?" }
     }.getOrDefault("none")
     private fun queueOpen() = rule.onAllNodesWithTag("queueClose").fetchSemanticsNodes().isNotEmpty()
+    private fun queueLevel(): String = runCatching {
+        rule.onNodeWithTag("queueSheet").fetchSemanticsNode().config
+            .getOrElse(androidx.compose.ui.semantics.SemanticsProperties.StateDescription) { "?" }
+    }.getOrDefault("closed")
 
     /** Tap, drag, back and the chevron on the player; the queue swipe inside it. Every step is an [err] on failure. */
     private fun checkPlayerSheet(prefix: String) {
@@ -191,6 +195,33 @@ class AppTest {
             }
         }
 
+        // v1.3.12: three levels, YouTube Music style. Up next -> half (compact header over a
+        // half-height queue); swipe up -> full (only the queue); back steps down one level each.
+        runCatching { rule.onNodeWithTag("upNextHandle").performClick() }
+        if (waitFor(6_000) { queueLevel() == "half" && shown("compactHeader") }) log("$prefix: Up next -> half queue with compact header")
+        else err("$prefix: Up next did not open the half queue with the compact header (level=${queueLevel()})")
+        Thread.sleep(800)
+        shot("$prefix-d-queue-half")
+        alignedRow("compact-controls", listOf("compactPrev", "compactPlay", "compactNext"), "compactControls")
+        val screenH = rule.onNodeWithTag("playerSheet").fetchSemanticsNode().size.height.toFloat()
+        rule.onNodeWithTag("queueHandle").performTouchInput {
+            swipeUp(startY = centerY, endY = centerY - screenH * 0.45f, durationMillis = 250)
+        }
+        if (waitFor(6_000) { queueLevel() == "full" && shown("queueStrip") }) log("$prefix: swipe up -> full-screen queue with now-playing strip")
+        else err("$prefix: swiping up on the half queue did not go full screen (level=${queueLevel()})")
+        Thread.sleep(800)
+        shot("$prefix-e-queue-full")
+        back()
+        if (waitFor(5_000) { queueLevel() == "half" }) log("$prefix: back from full -> half")
+        else err("$prefix: back from the full queue did not step down to half (level=${queueLevel()})")
+        Thread.sleep(500)
+        rule.onNodeWithTag("queueHandle").performTouchInput {
+            swipeDown(startY = centerY, endY = centerY + screenH * 0.5f, durationMillis = 250)
+        }
+        if (waitFor(5_000) { !queueOpen() && expanded() }) log("$prefix: swipe down from half -> full cover")
+        else { err("$prefix: swiping down on the half queue did not close it (level=${queueLevel()})"); back(); waitFor(5_000) { !queueOpen() } }
+        Thread.sleep(500)
+
         // Swipe down on the player (top area) collapses it
         rule.onNodeWithTag("nowPlaying").performTouchInput {
             swipeDown(startY = height * 0.12f, endY = height * 0.85f, durationMillis = 300)
@@ -233,6 +264,32 @@ class AppTest {
         Thread.sleep(1200)
         val bmp: Bitmap = inst.uiAutomation.takeScreenshot() ?: return
         File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /**
+     * Layout check for a row of icon actions (v1.3.12): every button found must share
+     * one vertical centre (within 1dp) and be at least a 48dp touch target. Saves a
+     * crop of the row as align-<name>.png.
+     */
+    private fun alignedRow(name: String, tags: List<String>, rowTag: String? = null) {
+        rule.waitForIdle()
+        val d = inst.targetContext.resources.displayMetrics.density
+        val found = tags.mapNotNull { t ->
+            rule.onAllNodesWithTag(t).fetchSemanticsNodes().firstOrNull()?.let { t to it.boundsInRoot }
+        }
+        if (found.size < 2) { err("align $name: only ${found.size} of ${tags.size} buttons on screen"); return }
+        val cy = found.map { it.second.center.y }
+        val spread = (cy.maxOrNull()!! - cy.minOrNull()!!) / d
+        log("align $name: ${found.joinToString { (t, b) -> "$t ${"%.0f".format(b.width / d)}x${"%.0f".format(b.height / d)}dp @cy ${"%.1f".format(b.center.y / d)}" }}; centre spread ${"%.2f".format(spread)}dp")
+        if (spread > 1f) err("align $name: buttons are not on one line (centres differ by ${"%.1f".format(spread)}dp)")
+        found.forEach { (t, b) ->
+            if (b.height / d < 47.5f || b.width / d < 47.5f)
+                err("align $name: $t is ${"%.0f".format(b.width / d)}x${"%.0f".format(b.height / d)}dp, needs 48dp")
+        }
+        if (rowTag != null) runCatching {
+            val img = rule.onNodeWithTag(rowTag).captureToImage().asAndroidBitmap()
+            File(out, "align-$name.png").outputStream().use { img.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
     }
 
     private fun waitFor(ms: Long, cond: () -> Boolean): Boolean = runCatching {
@@ -390,6 +447,7 @@ class AppTest {
             val songs = rule.onAllNodesWithTag("libTrack").fetchSemanticsNodes().size
             if (songs == 4) log("library: playlist shows 4 songs") else err("library: playlist shows $songs songs, expected 4")
             shot("43-playlist-open")
+            alignedRow("library-playlist", listOf("libPlay", "libShuffle", "libDownload"), "libActions")
 
             // Download it: it moves into Downloaded > Playlists
             rule.onNodeWithTag("libDownload").performClick()
@@ -446,6 +504,7 @@ class AppTest {
         }
         Thread.sleep(4000) // let covers load
         shot("01-home")
+        if (shown("mixPlay")) alignedRow("home-mix", listOf("mixPlay", "mixShuffle"), "mixActions")
         log("home: daily mix ${if (rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Try again")).fetchSemanticsNodes().isEmpty()) "loaded" else "failed"}")
 
         // 4. Search
@@ -469,6 +528,7 @@ class AppTest {
         if (playing) log("playback started: true") else warn("playback started: false (YouTube often blocks CI)")
         Thread.sleep(3000)
         shot("04-playing")
+        if (mini) alignedRow("miniplayer", listOf("miniPlay", "miniNext"))
 
         // 6. Now Playing: one surface with the miniplayer
         if (mini) {
@@ -476,6 +536,7 @@ class AppTest {
             if (!waitFor(8_000) { expanded() }) err("now playing did not open from the miniplayer")
             Thread.sleep(1500)
             shot("05-now-playing")
+            alignedRow("now-playing", listOf("npShuffle", "npPrev", "playPause", "npNext", "npRepeat"))
             val closes = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Close")).fetchSemanticsNodes().size
             log("close buttons on screen: $closes, sheet=${sheetState()}")
             runCatching { rule.onNodeWithTag("collapse").performClick() }
@@ -616,6 +677,7 @@ class AppTest {
         log("playlist opened: ${if (songs) rule.onAllNodesWithTag("pl_track").fetchSemanticsNodes().size else 0} songs")
         Thread.sleep(2500)
         shot("11-playlist-open")
+        alignedRow("search-playlist", listOf("pl_play", "pl_shuffle", "pl_save", "pl_download"), "pl_actions")
         assertTrue("playlist shows songs", songs)
         rule.onNodeWithTag("pl_save").performClick()
         val kept = runCatching { dev.senvor.ember.data.Store.playlists.value.isNotEmpty() }.getOrDefault(false)

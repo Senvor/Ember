@@ -175,6 +175,23 @@ class Taste:
                         "thumb": best["track"].get("thumb", "") if best else ""})
         return out
 
+    def artists_songs(self, artists, per=5):
+        """Your most played songs by each artist, artist by artist in the order given:
+        what "Play all" on the top artists shelf plays."""
+        now = time.time()
+        out, seen = [], set()
+        for a in artists:
+            aid = a.get("id") if isinstance(a, dict) else a
+            mine = sorted((s for s in self.h["songs"].values()
+                           if s.get("track", {}).get("artist_id") == aid),
+                          key=lambda s: self._decayed(s, now), reverse=True)
+            for s in mine[:per]:
+                t = s["track"]
+                if t.get("id") and t["id"] not in seen:
+                    seen.add(t["id"])
+                    out.append(t)
+        return out
+
     def trending_india(self, artists=6, per_artist=3):
         """What's charting in India today: a few top songs from each trending artist.
         Built once a day and cached like the other mixes."""

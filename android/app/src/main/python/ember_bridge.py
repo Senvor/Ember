@@ -161,6 +161,12 @@ def top_artists(n=8):
     return _out(_taste.top_artists(int(n)))
 
 
+def artists_songs(ids_json, per=5):
+    """Your top songs by each of these artists, artist by artist (Play all on Home)."""
+    ids = json.loads(ids_json) if isinstance(ids_json, str) else list(ids_json)
+    return _out(_taste.artists_songs(ids, int(per)))
+
+
 def recent(n=10):
     """The last songs played, newest first, each once."""
     return _out(_taste.recent(int(n)))

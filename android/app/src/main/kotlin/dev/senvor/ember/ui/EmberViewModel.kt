@@ -542,6 +542,16 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Play all on the top artists shelf: your top songs by each artist, in shelf order. */
+    fun playTopArtists() {
+        val ids = _home.value.artists.artists.map { it.id }
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val songs = runCatching { Py.artistsSongs(ids) }.getOrDefault(emptyList())
+            playAll(songs)
+        }
+    }
+
     /** Play now, keeping the rest of the queue. */
     fun play(track: Track) = withPlayer { c ->
         val existing = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == track.id }

@@ -1330,6 +1330,10 @@ class App:
                               command=lambda k=key: self.open_shelf(k))
             if kind == "tracks":
                 more.grid(row=1, column=1, sticky="e")
+            # Play all: icon only, on the title's line, at the right edge (v1.3.12)
+            pa = self.icon_btn(hd, "play", lambda k=key: self._play_shelf(k), "Play all",
+                               size=36, glyph=16, filled=True)
+            pa.grid(row=1, column=2, sticky="e", padx=px((8, 0)))
             body = ttk.Frame(f, style="Panel.TFrame")
             body.grid(row=1, column=0, sticky="ew", pady=px((8, 0)))
             self.shelves[key] = {"frame": f, "title": tl, "sub": sl, "body": body, "kind": kind,
@@ -1509,8 +1513,17 @@ class App:
                 tile.set_image(self.covers.tile("blank", cover, shape))
             sh["tiles"].append(tile)
 
+    def _shelf_songs(self, key):
+        """The songs a shelf plays: its tracks, or for the artists shelf, your top songs
+        by each of those artists."""
+        d = self.home_data[key]
+        if self.shelves.get(key, {}).get("kind") == "artists":
+            return self.taste.artists_songs(d["tracks"])
+        return list(d["tracks"])
+
     def _play_shelf(self, key, shuffle=False):
-        self.play_list(self.home_data[key]["tracks"], 0, shuffle=shuffle)
+        """Plays the shelf in order from its first song, replacing Up next."""
+        self.play_list(self._shelf_songs(key), 0, shuffle=shuffle)
 
     def _shelf_menu(self, key, widget):
         tracks = self.home_data[key]["tracks"]
