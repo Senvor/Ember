@@ -36,7 +36,7 @@ jobs:
             libasound2-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libx11-xcb-dev \
             libxcb1-dev libxcb-xkb-dev libxcb-randr0-dev libxi-dev libfontconfig1-dev libfreetype-dev \
             libvulkan-dev mesa-vulkan-drivers libzstd-dev libssl-dev pkg-config \
-            xvfb imagemagick ffmpeg
+            xvfb imagemagick ffmpeg pulseaudio pulseaudio-utils libasound2-plugins
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -65,8 +65,11 @@ jobs:
         run: |
           set -x
           mkdir -p "$EMBER_DATA" ../shots
-          # ALSA writes what Ember plays to a file, so we can check real audio came out.
-          printf 'pcm.!default { type file; slave.pcm "null"; file "%s/out.raw"; format "raw" }\n' "$RUNNER_TEMP" > ~/.asoundrc
+          # PulseAudio null sink; parec records what Ember plays so we can check real audio came out.
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=ember_null
+          pactl set-default-sink ember_null
+          timeout 45 parec -d ember_null.monitor --format=s16le --rate=44100 --channels=2 > "$RUNNER_TEMP/out.raw" &
           export PATH="$HOME/.local/bin:$PATH"
           Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &
           sleep 2
@@ -85,9 +88,9 @@ jobs:
           if not os.path.exists(p):
               print("no audio file written"); sys.exit(0)
           b = open(p, "rb").read()
-          n = len(b) // 4
-          vals = struct.unpack("<%df" % n, b[: n * 4]) if n else ()
-          loud = sum(1 for v in vals if abs(v) > 0.01)
+          n = len(b) // 2
+          vals = struct.unpack("<%dh" % n, b[: n * 2]) if n else ()
+          loud = sum(1 for v in vals if abs(v) > 300)
           print(f"audio bytes={len(b)} samples={n} non_silent={loud}")
           PY
 
