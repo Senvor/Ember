@@ -638,12 +638,11 @@ private fun SectionLabel(text: String) {
 
 @Composable
 private fun PlayShuffleRow(onPlay: () -> Unit, onShuffle: () -> Unit, enabled: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        dev.senvor.ember.ui.PlayAction(onClick = onPlay, enabled = enabled, size = 48.dp)
+    dev.senvor.ember.ui.ActionRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        dev.senvor.ember.ui.PlayAction(onClick = onPlay, enabled = enabled)
         var mixed by remember { mutableIntStateOf(0) }
         dev.senvor.ember.ui.RoundAction(onClick = { mixed++; onShuffle() }, description = "Shuffle", enabled = enabled,
-            size = 44.dp, icon = Icons.Rounded.Shuffle, iconModifier = Modifier.wiggleOnChange(mixed))
+            icon = Icons.Rounded.Shuffle, iconModifier = Modifier.wiggleOnChange(mixed))
     }
 }
 
@@ -734,11 +733,10 @@ private fun LibraryDetail(
                             )
                         }
                     }
-                    // FlowRow: on a narrow (320dp) phone the buttons wrap instead of clipping.
-                    FlowRow(
-                        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    // One centred line: Play (56dp) and the 48dp actions share a vertical centre.
+                    // Four actions are 236dp wide, so this fits a 320dp phone without wrapping.
+                    dev.senvor.ember.ui.ActionRow(
+                        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp).testTag("libActions"),
                     ) {
                         dev.senvor.ember.ui.PlayAction(
                             onClick = { if (key == "queue") vm.jumpTo(0) else vm.playAll(playable) },
@@ -750,6 +748,7 @@ private fun LibraryDetail(
                             onClick = { mixed++; vm.playAll(playable, playable.indices.random(), shuffle = true) },
                             description = "Shuffle", enabled = playable.isNotEmpty(),
                             icon = Icons.Rounded.Shuffle, iconModifier = Modifier.wiggleOnChange(mixed),
+                            modifier = Modifier.testTag("libShuffle"),
                         )
                         if (key == "queue") dev.senvor.ember.ui.RoundAction(
                             onClick = { naming = true }, description = "Save as playlist", enabled = tracks.isNotEmpty(),
@@ -859,7 +858,7 @@ private fun DownloadButton(
         dev.senvor.ember.ui.DownloadGlyph(
             done = state == DlState.Done,
             progress = if (state == DlState.Running) (if (total == 0) 0f else have.toFloat() / total) else null,
-            idle = Fg, size = 22.dp, partial = state == DlState.Partial,
+            idle = Fg, size = dev.senvor.ember.ui.ActionSize.Icon, partial = state == DlState.Partial,
         )
     }
 }

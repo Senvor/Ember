@@ -750,6 +750,55 @@ def discord_id():
     check("Discord client ID is set (a snowflake)", cid.isdigit() and 17 <= len(cid) <= 20, repr(cid))
 
 
+# ---------- Play all on every Home shelf (v1.3.12) ----------
+@section
+def shelf_play_all():
+    import re
+    import time as _t
+    from taste import Taste
+    tz = Taste.__new__(Taste)
+    now = _t.time()
+    mk = lambda i, aid, sc: {"track": {"id": i, "title": i, "artist": aid, "artist_id": aid},
+                             "score": sc, "last": now}
+    tz.h = {"songs": {"a1": mk("a1", "A", 1), "a2": mk("a2", "A", 5), "b1": mk("b1", "B", 3)},
+            "artists": {}, "mixes": {}, "recent": [], "liked": []}
+    got = [t["id"] for t in Taste.artists_songs(tz, [{"id": "B"}, "A"])]
+    check("top artists Play all: artist order, most played first", got == ["b1", "a2", "a1"], str(got))
+    src = open(os.path.join(ROOT, "ui.py"), encoding="utf-8").read()
+    check("desktop: every shelf header has a Play all button", '"Play all"' in src
+          and "for i, (key, title, sub, kind) in enumerate(self.SHELVES)" in src
+          and "def _shelf_songs" in src)
+    home = open(os.path.join(ROOT, "android", "app", "src", "main", "kotlin", "dev", "senvor", "ember", "ui",
+                             "screens", "HomeScreen.kt"), encoding="utf-8").read()
+    tags = set(re.findall(r'testTag\("playAll_(\w+)"\)', home))
+    want = {"because", "picks", "artists", "finds", "recent", "trending", "repeat"}
+    check("android: every Home shelf has Play all", tags == want, str(sorted(tags)))
+
+
+# ---------- Android Now Playing: queue with three levels (v1.3.12) ----------
+@section
+def queue_three_levels():
+    np_ = open(os.path.join(ROOT, "android", "app", "src", "main", "kotlin", "dev", "senvor", "ember", "ui",
+                            "screens", "NowPlaying.kt"), encoding="utf-8").read()
+    check("android: queue sheet rests closed / half / full and back steps down",
+          all(k in np_ for k in ("fun topOf(", "fun stepDown()", "BackHandler(enabled = queueOpen) { qs.stepDown() }",
+                                 "CompactHeader(", "NowStrip(", '"half"', '"full"')))
+    # the settle rule, mirrored: flings move one level, slow drags go to the nearest
+    import math
+
+    def settle(q, v, tops=(1000.0, 450.0, 80.0)):
+        top_of = lambda x: tops[0] + (tops[1] - tops[0]) * x if x <= 1 else tops[1] + (tops[2] - tops[1]) * (x - 1)
+        if v < -700:
+            return min(2.0, math.floor(q + 0.001) + 1)
+        if v > 700:
+            return max(0.0, math.ceil(q - 0.001) - 1)
+        return min((0.0, 1.0, 2.0), key=lambda a: abs(top_of(a) - top_of(q)))
+    check("queue settle: fling up from half -> full, fling down from full -> half",
+          settle(1.0, -1500) == 2 and settle(2.0, 1500) == 1 and settle(1.0, 1500) == 0)
+    check("queue settle: slow drags land on the nearest level",
+          settle(0.3, 0) == 0 and settle(0.8, 0) == 1 and settle(1.8, 0) == 2)
+
+
 print()
 print(f"{len(PASSES)} passed, {len(FAILS)} failed")
 if FAILS:

@@ -289,17 +289,15 @@ fun SectionTitle(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     // Big bold header with an optional small grey line above it, like Spotify's shelves.
-    Row(
-        modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 24.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.Bottom
-    ) {
-        Column(Modifier.weight(1f)) {
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium, color = Dim,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+    // The trailing action (Play all) sits on the title's line, centred with it.
+    Column(modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 24.dp, bottom = 12.dp)) {
+        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium, color = Dim,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
-                color = Fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                color = Fg, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            trailing?.invoke()
         }
-        trailing?.invoke()
     }
 }
 

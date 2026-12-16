@@ -166,26 +166,26 @@ fun HomeScreen(
             onRetry = { vm.loadHome(force = true) }) }
 
         if (home.because.tracks.isNotEmpty() || (home.because.loading && home.becauseTitle.isNotBlank())) {
-            item { SectionTitle("Because you played ${home.becauseTitle}") }
+            item { SectionTitle("Because you played ${home.becauseTitle}", trailing = { dev.senvor.ember.ui.ShelfPlayAll({ vm.playAll(home.because.tracks) }, Modifier.testTag("playAll_because"), enabled = home.because.tracks.isNotEmpty()) }) }
             item { CoverRow(home.because, playingId, "b", "these songs") { i -> vm.playAll(home.because.tracks, i) } }
         }
 
         if (home.picks.tracks.isNotEmpty() || home.picks.loading) {
-            item { SectionTitle(home.picksTitle, subtitle = home.picksSub.takeIf { it.isNotBlank() }) }
+            item { SectionTitle(home.picksTitle, subtitle = home.picksSub.takeIf { it.isNotBlank() }, trailing = { dev.senvor.ember.ui.ShelfPlayAll({ vm.playAll(home.picks.tracks) }, Modifier.testTag("playAll_picks"), enabled = home.picks.tracks.isNotEmpty()) }) }
             item { CoverRow(home.picks, playingId, "p", "these picks") { i -> vm.playAll(home.picks.tracks, i) } }
         }
 
         // Show the shimmer while it loads instead of popping in later.
         if (home.artists.artists.isNotEmpty() || home.artists.loading) {
-            item { SectionTitle("Your top artists", subtitle = "From what you play most") }
+            item { SectionTitle("Your top artists", subtitle = "From what you play most", trailing = { dev.senvor.ember.ui.ShelfPlayAll({ vm.playTopArtists() }, Modifier.testTag("playAll_artists"), enabled = home.artists.artists.isNotEmpty()) }) }
             item { ArtistRow(home.artists) { a -> vm.openArtist(a) } }
         }
 
-        item { SectionTitle("New Finds", subtitle = "Fresh artists for you") }
+        item { SectionTitle("New Finds", subtitle = "Fresh artists for you", trailing = { dev.senvor.ember.ui.ShelfPlayAll({ vm.playAll(home.finds.tracks) }, Modifier.testTag("playAll_finds"), enabled = home.finds.tracks.isNotEmpty()) }) }
         item { CoverRow(home.finds, playingId, "f", "new finds") { i -> vm.playAll(home.finds.tracks, i) } }
 
         if (home.recent.tracks.isNotEmpty()) {
-            item { SectionTitle("Recently played", subtitle = "Jump back in") }
+            item { SectionTitle("Recently played", subtitle = "Jump back in", trailing = { dev.senvor.ember.ui.ShelfPlayAll({ vm.playAll(home.recent.tracks) }, Modifier.testTag("playAll_recent")) }) }
             itemsIndexed(home.recent.tracks.take(10), key = { _, t -> "h" + t.id }) { i, t ->
                 TrackRow(
                     t, onClick = { vm.playAll(home.recent.tracks, i) },
@@ -197,12 +197,12 @@ fun HomeScreen(
         }
 
         if (home.trending.tracks.isNotEmpty() || home.trending.loading) {
-            item { SectionTitle("Trending in India", subtitle = "What everyone is playing") }
+            item { SectionTitle("Trending in India", subtitle = "What everyone is playing", trailing = { dev.senvor.ember.ui.ShelfPlayAll({ vm.playAll(home.trending.tracks) }, Modifier.testTag("playAll_trending"), enabled = home.trending.tracks.isNotEmpty()) }) }
             item { CoverRow(home.trending, playingId, "t", "what's trending") { i -> vm.playAll(home.trending.tracks, i) } }
         }
 
         if (home.repeat.tracks.isNotEmpty()) {
-            item { SectionTitle("On repeat") }
+            item { SectionTitle("On repeat", trailing = { dev.senvor.ember.ui.ShelfPlayAll({ vm.playAll(home.repeat.tracks) }, Modifier.testTag("playAll_repeat")) }) }
             itemsIndexed(home.repeat.tracks.take(8), key = { _, t -> "r" + t.id }) { i, t ->
                 TrackRow(
                     t, onClick = { vm.playAll(home.repeat.tracks, i) },
@@ -313,8 +313,7 @@ private fun ArtistSheet(
             }
             item {
                 Column(Modifier.padding(horizontal = 24.dp)) {
-                    Row(Modifier.padding(top = 6.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
+                    dev.senvor.ember.ui.ActionRow(Modifier.padding(top = 6.dp, bottom = 8.dp)) {
                         dev.senvor.ember.ui.PlayAction(
                             onClick = { vm.playAll(open.tracks) }, enabled = open.tracks.isNotEmpty(),
                             modifier = Modifier.testTag("artist_play"),
@@ -404,17 +403,17 @@ private fun DailyMixCard(shelf: Shelf, onPlay: () -> Unit, onShuffle: () -> Unit
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            dev.senvor.ember.ui.ActionRow(Modifier.testTag("mixActions")) {
                 if (shelf.failed && shelf.tracks.isEmpty()) {
                     dev.senvor.ember.ui.RoundAction(onClick = onRetry, description = "Try again",
                         icon = Icons.Rounded.Refresh, iconModifier = Modifier.spinWhile(shelf.loading))
                 } else {
                     dev.senvor.ember.ui.PlayAction(onClick = onPlay, enabled = shelf.tracks.isNotEmpty(),
-                        iconModifier = Modifier.popOnChange(shelf.tracks.firstOrNull()?.id))
+                        modifier = Modifier.testTag("mixPlay"), iconModifier = Modifier.popOnChange(shelf.tracks.firstOrNull()?.id))
                     var mixed by remember { mutableIntStateOf(0) }
                     dev.senvor.ember.ui.RoundAction(onClick = { mixed++; onShuffle() }, description = "Shuffle",
                         enabled = shelf.tracks.isNotEmpty(), icon = Icons.Rounded.Shuffle,
-                        iconModifier = Modifier.wiggleOnChange(mixed))
+                        iconModifier = Modifier.wiggleOnChange(mixed), modifier = Modifier.testTag("mixShuffle"))
                 }
             }
         }

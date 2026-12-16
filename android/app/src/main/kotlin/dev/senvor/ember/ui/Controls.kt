@@ -57,6 +57,29 @@ import dev.senvor.ember.ui.theme.Fg
  * here is 150-300 ms and is skipped when the system's animations are off.
  */
 
+/** One set of sizes for every row of icon actions, so they line up. */
+object ActionSize {
+    val Touch = 48.dp      // every small action: Material's minimum touch target
+    val Icon = 24.dp       // the glyph inside it
+    val Play = 56.dp       // the orange Play, centred on the same line
+    val PlayIcon = 30.dp
+    val Gap = 12.dp
+}
+
+/**
+ * A row of icon actions: everything centred on one line, the same gap between
+ * each. Used for the Play / Shuffle / Save / Download rows on every page.
+ */
+@Composable
+fun ActionRow(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    androidx.compose.foundation.layout.Row(
+        modifier,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(ActionSize.Gap),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
 /** Heart that fills from the centre and pops when liked, and settles back when unliked. */
 @Composable
 fun AnimatedHeart(liked: Boolean, modifier: Modifier = Modifier, idle: Color = Dim, size: Dp = 24.dp) {
@@ -176,7 +199,8 @@ fun ToggleIcon(
 @Composable
 fun PlayAction(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-    description: String = "Play", size: Dp = 52.dp, iconModifier: Modifier = Modifier,
+    description: String = "Play", size: Dp = ActionSize.Play, iconModifier: Modifier = Modifier,
+    iconSize: Dp = ActionSize.PlayIcon,
 ) {
     val press = remember { MutableInteractionSource() }
     FilledIconButton(
@@ -187,7 +211,7 @@ fun PlayAction(
         ),
         modifier = modifier.size(size).pressScale(press, 0.88f),
     ) {
-        Icon(Icons.Rounded.PlayArrow, description, modifier = iconModifier.size(size * 0.55f))
+        Icon(Icons.Rounded.PlayArrow, description, modifier = iconModifier.size(iconSize))
     }
 }
 
@@ -195,7 +219,7 @@ fun PlayAction(
 @Composable
 fun RoundAction(
     onClick: () -> Unit, description: String, modifier: Modifier = Modifier, enabled: Boolean = true,
-    size: Dp = 48.dp, icon: ImageVector? = null, iconModifier: Modifier = Modifier,
+    size: Dp = ActionSize.Touch, icon: ImageVector? = null, iconModifier: Modifier = Modifier,
     content: (@Composable () -> Unit)? = null,
 ) {
     val press = remember { MutableInteractionSource() }
@@ -206,6 +230,13 @@ fun RoundAction(
         modifier = modifier.size(size).pressScale(press, 0.88f),
     ) {
         if (content != null) content()
-        else if (icon != null) Icon(icon, description, modifier = iconModifier.size(22.dp))
+        else if (icon != null) Icon(icon, description, modifier = iconModifier.size(ActionSize.Icon))
     }
+}
+
+/** "Play all" for a Home shelf header: a 48dp orange play, icon only. */
+@Composable
+fun ShelfPlayAll(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    PlayAction(onClick = onClick, enabled = enabled, description = "Play all",
+        size = ActionSize.Touch, iconSize = ActionSize.Icon, modifier = modifier)
 }

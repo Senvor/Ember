@@ -91,6 +91,8 @@ private val ROW = 64.dp
 fun QueueSheet(
     p: PlayerState,
     progress: Float,
+    /** The fully open value: 1 for a two-state sheet, 2 for closed / half / full. */
+    maxProgress: Float = 1f,
     sheetHeightPx: Float,
     tint: Color,
     /** A drag on the sheet began / moved by dy px (down positive) / ended at velocity px/s. */
@@ -107,6 +109,8 @@ fun QueueSheet(
     /** The live progress. [progress] only updates on recomposition, so a fast swipe
      *  (several drag events per frame) read a stale value and the sheet barely moved. */
     current: () -> Float = { progress },
+    /** Pixels of the sheet below the bottom of the screen (half open), added to the list's end. */
+    hiddenBottomPx: Float = 0f,
 ) {
     val density = LocalDensity.current
     val rowPx = with(density) { ROW.toPx() }
@@ -133,7 +137,7 @@ fun QueueSheet(
         object : NestedScrollConnection {
             var pulling = false
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y < 0 && liveProgress() < 1f) {
+                if (source == NestedScrollSource.UserInput && available.y < 0 && liveProgress() < maxProgress) {
                     if (!pulling) { pulling = true; onDragStart() }
                     onDrag(available.y)
                     return Offset(0f, available.y)
@@ -151,7 +155,7 @@ fun QueueSheet(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (pulling || liveProgress() < 1f) {
+                if (pulling || liveProgress() < maxProgress) {
                     pulling = false
                     onRelease(available.y)
                     return available
@@ -203,7 +207,7 @@ fun QueueSheet(
         LazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize().nestedScroll(pullDown),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            contentPadding = PaddingValues(bottom = 24.dp + with(density) { hiddenBottomPx.toDp() }),
         ) {
             val counts = HashMap<String, Int>()
             val keys = order.map { t -> val n = counts.merge(t.id, 1, Int::plus) ?: 1; "${t.id}#$n" }

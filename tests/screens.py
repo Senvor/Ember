@@ -202,6 +202,29 @@ def one(out, size, th):
             subprocess.run(["import", "-window", "root", "-crop", f"{w}x{h}+{x}+{y}", p], check=True)
         print("saved", p, flush=True)
 
+    def rows_aligned(v):
+        """Icon buttons that sit side by side in one parent must share a vertical centre."""
+        from widgets import IconButton
+        groups = {}
+
+        def walk(w):
+            for c in w.winfo_children():
+                if isinstance(c, IconButton) and c.winfo_ismapped():
+                    groups.setdefault(str(c.master), []).append(c)
+                walk(c)
+        walk(r)
+        for parent, bs in groups.items():
+            if len(bs) < 2:
+                continue
+            boxes = sorted((b.winfo_rootx(), b.winfo_rootx() + b.winfo_width(),
+                            b.winfo_rooty() + b.winfo_height() / 2.0) for b in bs)
+            if any(boxes[i + 1][0] < boxes[i][1] for i in range(len(boxes) - 1)):
+                continue  # stacked, not a row
+            cy = [c for _, _, c in boxes]
+            if max(cy) - min(cy) > 1.0:
+                errors.append(f"{v}: icon row {parent} not centred ({min(cy):.1f}..{max(cy):.1f})")
+                print(f"EMBER ERROR: {v}: icon row {parent} centres {cy}", file=sys.stderr, flush=True)
+
     def actions():
         """Press the things a screenshot can't: every menu builds, toggles animate,
         dialogs open and close, themes switch back and forth."""
@@ -288,6 +311,7 @@ def one(out, size, th):
                 elif v == "help":
                     grab(app._help, v)
                 elif v != "actions":
+                    rows_aligned(v)
                     grab(r, v)
             except Exception:
                 traceback.print_exc()

@@ -1,0 +1,89 @@
+name: CI
+
+# One run, everything in parallel: desktop smoke test + screenshots on Windows,
+# Linux and macOS, and the Android release build. Must be green before a tag.
+# Screenshots are artifacts (screens-<os>). Re-run only failed jobs.
+on:
+  push:
+    branches: [android-dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            sizes: "1600x1000"
+          - os: ubuntu-latest
+            sizes: "1000x620 1600x1000"
+          - os: macos-latest
+            sizes: "1600x1000"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        shell: bash
+        run: pip install -r requirements.txt
+      - name: Linux display
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends xvfb xauth
+      - name: Windows resolution 1920x1080
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop } catch { "Set-DisplayResolution unavailable" }
+          python tests/set_resolution.py 1920 1080
+      - name: Smoke test
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a python tests/smoke_test.py; else python tests/smoke_test.py; fi
+      - name: Screenshots
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a -s "-screen 0 1920x1080x24" python tests/screens.py screens ${{ matrix.sizes }}
+          else
+            python tests/screens.py screens ${{ matrix.sizes }}
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-${{ runner.os }}
+          path: screens
+          if-no-files-found: warn
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: gradle/actions/setup-gradle@v4   # caches Gradle and its dependencies
+      - name: Build (release, unsigned)
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --build-cache assembleRelease assembleDebugAndroidTest

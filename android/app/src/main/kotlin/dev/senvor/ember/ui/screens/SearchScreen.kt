@@ -203,11 +203,9 @@ fun SearchScreen(
                                     overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        // Icon-only round actions; FlowRow still wraps them on a 320dp phone.
-                        FlowRow(
-                            Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        // One centred line of icon actions (236dp: fits a 320dp phone).
+                        dev.senvor.ember.ui.ActionRow(
+                            Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp).testTag("pl_actions"),
                         ) {
                             dev.senvor.ember.ui.PlayAction(
                                 onClick = { vm.playAll(open.tracks) }, enabled = open.tracks.isNotEmpty(),
@@ -218,6 +216,7 @@ fun SearchScreen(
                                 onClick = { mixed++; vm.playAll(open.tracks, start = open.tracks.indices.random(), shuffle = true) },
                                 description = "Shuffle", enabled = open.tracks.isNotEmpty(),
                                 icon = Icons.Rounded.Shuffle, iconModifier = Modifier.wiggleOnChange(mixed),
+                                modifier = Modifier.testTag("pl_shuffle"),
                             )
                             var kept by remember { mutableIntStateOf(0) }
                             dev.senvor.ember.ui.RoundAction(

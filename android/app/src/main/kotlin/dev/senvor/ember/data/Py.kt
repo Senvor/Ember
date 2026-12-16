@@ -84,6 +84,10 @@ object Py {
     suspend fun topArtists(n: Int = 8): List<TopArtist> =
         TopArtist.listFrom(call("top_artists", n)?.toString())
 
+    /** Your most played songs by each of these artists, in the order given (Play all). */
+    suspend fun artistsSongs(ids: List<String>, per: Int = 5): List<Track> =
+        tracks("artists_songs", org.json.JSONArray(ids).toString(), per)
+
     /** Creator's Picks: (title, subtitle, tracks), read live from picks.json in the repo. */
     suspend fun picks(): Triple<String, String, List<Track>> {
         val o = JSONObject(call("picks").toString())
