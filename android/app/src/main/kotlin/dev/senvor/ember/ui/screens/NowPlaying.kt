@@ -800,7 +800,7 @@ private fun FullPlayer(
                 var shared by remember { mutableIntStateOf(0) }
                 var radio by remember { mutableIntStateOf(0) }
                 IconButton(onClick = { shared++; share(t) }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Share, "Share", tint = OnGlass, modifier = Modifier.popOnChange(shared)) }
-                IconButton(onClick = { radio++; vm.startRadio(t) }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Radio, "Start radio", tint = OnGlass, modifier = Modifier.wiggleOnChange(radio)) }
+                IconButton(onClick = { radio++; vm.startRadio(t) }, modifier = Modifier.size(48.dp).testTag("startRadio")) { Icon(Icons.Rounded.Radio, "Start radio", tint = OnGlass, modifier = Modifier.wiggleOnChange(radio)) }
                 IconButton(onClick = { onLyrics(!showLyrics) }, modifier = Modifier.size(48.dp).testTag("lyricsToggle")) {
                     Icon(Icons.Rounded.Lyrics, if (showLyrics) "Hide lyrics" else "Lyrics",
                         tint = if (showLyrics) Accent else OnGlass, modifier = Modifier.popOnChange(showLyrics, 1.2f))
