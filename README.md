@@ -39,6 +39,7 @@ Ember is a small music player made in Python. The YouTube Music website is way t
 - **New Finds** - artists similar to your taste that you haven't listened to yet
 - **Learns your taste** - a song counts as liked once you play past 30 seconds, and skips in the first 15 seconds count against it. Old plays slowly fade, so the mixes follow what you're into now. Everything stays on your PC in `history.json`
 - **Auto play** - when the queue runs out, it pulls related songs from YouTube Music
+- **Radio** - start a radio from any song and it keeps playing that song while Ember fills Up next with similar ones. Your current song never restarts, shuffle switches off so the radio plays in order, and if the radio can't load your queue stays exactly as it was
 - **Download and save** - press Download on any song to keep it, or download a whole playlist from its page. Library → Downloaded lists your downloaded playlists and songs, and they play from disk with no internet. The audio is saved as YouTube sends it, so nothing is re-encoded
 - **Library** - arranged like Spotify: Liked Songs and Downloaded pinned on top, then your playlists, with Playlists / Artists / Downloaded chips and one Sort button (Recent or A–Z, remembered). Double-click a playlist to open it, press Play to start it, right-click anything for more (add to queue, download, remove download, delete). Backspace goes back
 - **Playlists** - save the queue as a playlist, or keep one from Search. Each playlist has its own page with **Download playlist**: every song is saved for offline (already-saved songs are skipped), songs added later download too, and **Remove download** frees the space
@@ -66,6 +67,7 @@ The Android app (in `android/`) shares Ember's Python code for search, mixes, ly
 - **Library** - one quiet page like Spotify / YouTube Music: Playlists, Artists and Downloaded chips with a single sort & view button (Recent or A–Z, list or grid, remembered), Liked Songs, Downloaded and Up next pinned on top, then your playlists with mosaic covers. Tap anything to open its page (cover, Play, Shuffle, songs); the ⋮ menu or a long press has the rest. **+** saves the queue as a playlist or imports from Spotify
 - **Downloadable playlists** - **Download** on a playlist's page (or on a playlist from Search) keeps every song on the phone, skips ones already saved, shows progress, and catches up on songs added later. Downloaded playlists get their own list under Library → Downloaded, apart from single songs
 - **Lyrics** in Now Playing, and the **heart** on the player and in song menus (Liked Songs is pinned in Library)
+- **Radio** - start a radio from the song that's playing and it carries on without a gap, while Up next fills with similar songs
 - **Home-screen widget** - cover, title, artist, previous, play/pause and next
 - **Android Auto** - browse Daily Mix, On repeat, Recently played, Liked Songs and your playlists in the car
 - **Smart offline** on Wi-Fi by default, even volume, crossfade, Spotify import and Last.fm, all in Settings
