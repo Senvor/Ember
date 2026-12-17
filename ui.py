@@ -1185,13 +1185,33 @@ class App:
         self.play_index(pos)
 
     def start_radio(self, t):
+        """A radio from a song. From the song already playing, it keeps playing from
+        where it is and only Up next is replaced; from any other song, that song plays
+        first. If the radio can't be fetched, nothing changes."""
+        from_current = bool(self.current and self.current.get("id") == t["id"])
         self.status(f"Starting radio from {t['title']}\u2026")
 
         def done(tracks):
-            tracks = [x for x in tracks if x["id"] != t["id"]]
-            self.queue = [t] + tracks
-            self.play_index(0)
-        self.run_bg(self.ytm.radio, (t["id"],), done=done)
+            seen, more = {t["id"]}, []
+            for x in tracks or []:
+                if x.get("id") and x["id"] not in seen:
+                    seen.add(x["id"])
+                    more.append(x)
+            if not more:
+                return self.status("Couldn't start a radio. Check your connection.")
+            if from_current and self.current and 0 <= self.index < len(self.queue):
+                # The song keeps playing; it may have moved on while the radio loaded.
+                cur = self.current.get("id")
+                self.queue = self.queue[:self.index + 1] + [x for x in more if x["id"] != cur]
+                self._refresh_queue()
+                self.status(f"Radio from {t['title']}: {library.songs(len(more))} up next")
+            else:
+                self.queue = [t] + more
+                self.play_index(0)
+
+        def fail(_e):
+            self.status("Couldn't start a radio. Check your connection.")
+        self.run_bg(self.ytm.radio, (t["id"],), done=done, fail=fail)
 
     def _playlist_menu(self, tracks):
         """The "Add to playlist" submenu: a new one, then every playlist."""

@@ -799,6 +799,61 @@ def queue_three_levels():
           settle(0.3, 0) == 0 and settle(0.8, 0) == 1 and settle(1.8, 0) == 2)
 
 
+
+# ---------- Start radio never restarts the song that's playing ----------
+@section
+def radio_keeps_current():
+    try:
+        import tkinter  # noqa: F401
+        import ui
+    except Exception as e:
+        print(f"skip radio_keeps_current (no Tk: {e})")
+        return
+    App = next(c for c in vars(ui).values() if isinstance(c, type) and hasattr(c, "start_radio"))
+    t = lambda i: {"id": i, "title": i.upper(), "artist": "X", "duration": "3:00"}
+
+    class Fake:
+        def __init__(self, radio):
+            self.queue = [t("h"), t("cur"), t("old1"), t("old2")]
+            self.index, self.current = 1, self.queue[1]
+            self.played, self.refreshed, self.msgs = [], 0, []
+            self.ytm = types.SimpleNamespace(radio=radio)
+
+        def status(self, m): self.msgs.append(m)
+        def _refresh_queue(self): self.refreshed += 1
+        def play_index(self, i, **k): self.played.append(i); self.index = i; self.current = self.queue[i]
+
+        def run_bg(self, fn, args=(), done=None, fail=None):
+            try:
+                r = fn(*args)
+            except Exception as e:
+                return fail and fail(e)
+            done and done(r)
+
+    f = Fake(lambda vid: [t(vid), t("r1"), t("r2"), t("r1")])
+    App.start_radio(f, f.current)
+    check("desktop radio from the playing song: no restart", f.played == [] and f.current["id"] == "cur", str(f.played))
+    check("desktop radio from the playing song: Up next replaced",
+          [x["id"] for x in f.queue] == ["h", "cur", "r1", "r2"] and f.index == 1 and f.refreshed == 1,
+          str([x["id"] for x in f.queue]))
+    f = Fake(lambda vid: (_ for _ in ()).throw(RuntimeError("offline")))
+    App.start_radio(f, f.current)
+    check("desktop radio failure leaves the queue alone",
+          f.played == [] and [x["id"] for x in f.queue] == ["h", "cur", "old1", "old2"])
+    f = Fake(lambda vid: [])
+    App.start_radio(f, f.current)
+    check("desktop empty radio leaves the queue alone", f.played == [] and len(f.queue) == 4)
+    f = Fake(lambda vid: [t(vid), t("r1")])
+    App.start_radio(f, t("other"))
+    check("desktop radio from another song plays that song first",
+          f.played == [0] and [x["id"] for x in f.queue] == ["other", "r1"], str(f.played))
+    vm = open(os.path.join(ROOT, "android", "app", "src", "main", "kotlin", "dev", "senvor", "ember", "ui",
+                           "EmberViewModel.kt"), encoding="utf-8").read()
+    body = vm[vm.index("fun startRadio("):vm.index("fun toggle()")]
+    check("android radio from the playing song only replaces Up next",
+          "replaceUpNext(c, more)" in body and "removeMediaItems(i + 1, c.mediaItemCount)" in body
+          and "seekTo" not in body and "setMediaItems" not in body)
+
 print()
 print(f"{len(PASSES)} passed, {len(FAILS)} failed")
 if FAILS:

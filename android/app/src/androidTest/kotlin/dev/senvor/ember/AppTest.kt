@@ -765,6 +765,7 @@ class AppTest {
             if (np) log("now playing open: true") else err("now playing did not open")
             Thread.sleep(2000)
             shot("16-now-playing-contrast")
+            radioKeepsCurrentSong()
             runCatching {
                 rule.onNodeWithTag("like").performClick()
                 Thread.sleep(800)
@@ -830,4 +831,100 @@ class AppTest {
             log("settings crossfade slider: ${rule.onAllNodesWithTag("crossfade").fetchSemanticsNodes().isNotEmpty()}")
         }.onFailure { err("settings: FAILED $it") }
     }
+    /**
+     * Start radio on the song that's playing: the song must stay where it is (same item,
+     * no restart, no seek), and only Up next changes. CI often can't stream, so this
+     * watches the player's own events rather than relying on audio. Network trouble
+     * fetching the radio is a warning.
+     */
+    private fun radioKeepsCurrentSong() {
+        val ctx = inst.targetContext
+        val token = androidx.media3.session.SessionToken(ctx,
+            android.content.ComponentName(ctx, dev.senvor.ember.playback.PlaybackService::class.java))
+        var fut: com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.MediaController>? = null
+        inst.runOnMainSync { fut = androidx.media3.session.MediaController.Builder(ctx, token).buildAsync() }
+        val mc = runCatching { fut!!.get(30, java.util.concurrent.TimeUnit.SECONDS) }
+            .getOrElse { warn("radio test: no controller $it"); return }
+        fun <T> onMain(block: () -> T): T {
+            var r: Result<T>? = null
+            inst.runOnMainSync { r = runCatching(block) }
+            return r!!.getOrThrow()
+        }
+        fun upNext() = onMain { (mc.currentMediaItemIndex + 1 until mc.mediaItemCount).map { mc.getMediaItemAt(it).mediaId } }
+        val replaced = java.util.concurrent.atomic.AtomicInteger(0)  // the current item swapped for a new list
+        val seeks = java.util.concurrent.atomic.AtomicInteger(0)
+        val jumps = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val moves = java.util.concurrent.CopyOnWriteArrayList<Pair<String, Long>>()
+        val errors = java.util.concurrent.atomic.AtomicInteger(0)  // the service skips songs that won't load
+        val listener = object : androidx.media3.common.Player.Listener {
+            override fun onMediaItemTransition(item: androidx.media3.common.MediaItem?, reason: Int) {
+                if (reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) replaced.incrementAndGet()
+            }
+            override fun onPositionDiscontinuity(
+                old: androidx.media3.common.Player.PositionInfo,
+                new: androidx.media3.common.Player.PositionInfo, reason: Int,
+            ) {
+                // Judged after the click against where the song really was (see below):
+                // the controller's "old" side can be stale.
+                if (reason == androidx.media3.common.Player.DISCONTINUITY_REASON_SEEK ||
+                    reason == androidx.media3.common.Player.DISCONTINUITY_REASON_REMOVE)
+                    moves.add((new.mediaItem?.mediaId ?: "") to new.positionMs)
+                jumps.add("r$reason ${old.mediaItem?.mediaId}@${old.positionMs}->${new.mediaItem?.mediaId}@${new.positionMs}")
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) { errors.incrementAndGet() }
+        }
+        try {
+            if (onMain { mc.mediaItemCount } == 0) { warn("radio test: nothing in the queue, skipped"); return }
+            // Give a stream a moment to start, if this machine can stream at all.
+            // then wait for the player to settle: playing, or stopped on a song that won't load.
+            fun settled() = onMain {
+                (mc.isPlaying && mc.currentPosition > 3_000) ||
+                    (mc.playbackState == androidx.media3.common.Player.STATE_IDLE && mc.playerError != null)
+            }
+            val ready = System.currentTimeMillis() + 20_000
+            var calm = 0
+            while (System.currentTimeMillis() < ready && calm < 8) { calm = if (settled()) calm + 1 else 0; Thread.sleep(250) }
+            val playing = onMain { mc.isPlaying }
+            val id0 = onMain { mc.currentMediaItem?.mediaId }
+            val idx0 = onMain { mc.currentMediaItemIndex }
+            val pos0 = onMain { mc.currentPosition }
+            val before = upNext()
+            inst.runOnMainSync { mc.addListener(listener) }
+            rule.onNodeWithTag("startRadio").performClick()
+            var minPos = Long.MAX_VALUE
+            var changed = false
+            val end = System.currentTimeMillis() + 40_000
+            while (System.currentTimeMillis() < end) {
+                minPos = minOf(minPos, onMain { mc.currentPosition })
+                val now = upNext()
+                if (now.isNotEmpty() && now != before) { changed = true; break }
+                Thread.sleep(150)
+            }
+            Thread.sleep(1_500)
+            minPos = minOf(minPos, onMain { mc.currentPosition })
+            val id1 = onMain { mc.currentMediaItem?.mediaId }
+            val idx1 = onMain { mc.currentMediaItemIndex }
+            val after = upNext()
+            // A real jump: to another song, or back in this one from where it was.
+            moves.forEach { (id, pos) -> if (id != id0 || pos < pos0 - 1_000) seeks.incrementAndGet() }
+            log("radio test: playing=$playing song $id0@$idx0 -> $id1@$idx1, position $pos0 -> lowest $minPos, " +
+                "up next ${before.size} -> ${after.size}, changed=$changed, replaced=${replaced.get()}, seeks=${seeks.get()}, errors=${errors.get()}, discontinuities=$jumps")
+            if (!changed) { warn("radio test: radio never arrived (network?)"); return }
+            if (replaced.get() > 0) err("radio replaced the current song's media item (restart)")
+            // A song that won't stream here gets skipped by the service: then a move isn't radio's doing.
+            val flag: (String) -> Unit = if (errors.get() == 0) ::err else { m -> warn("$m (stream errors during the check)") }
+            if (id1 != id0) flag("radio moved playback to another song ($id0 -> $id1)")
+            if (idx1 != idx0) flag("radio rebuilt the queue around the current song (index $idx0 -> $idx1)")
+            if (seeks.get() > 0) flag("radio seeked the current song")
+            if (playing && minPos < pos0 - 2_000) err("radio restarted the current song (position $pos0 -> $minPos)")
+            if (id0 in after) err("radio put the current song back into Up next")
+            else log("radio keeps current song: true")
+            shot("16b-radio-up-next")
+        } catch (e: Throwable) {
+            warn("radio test: $e")
+        } finally {
+            inst.runOnMainSync { mc.removeListener(listener); mc.release() }
+        }
+    }
+
 }

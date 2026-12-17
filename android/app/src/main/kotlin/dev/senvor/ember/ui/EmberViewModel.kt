@@ -579,18 +579,38 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
         _toasts.tryEmit("Added to queue")
     }
 
+    /**
+     * A radio from [track]. When it's the song already playing, it keeps playing from
+     * where it is and only Up next is replaced with the radio. A radio from any other
+     * song plays that song first. If the radio can't be fetched, nothing changes.
+     */
     fun startRadio(track: Track) {
+        val p = _player.value
+        val fromCurrent = p.queue.getOrNull(p.index)?.id == track.id
         _toasts.tryEmit("Starting a radio from ${track.title}")
         viewModelScope.launch {
-            val r = runCatching { Py.radio(track.id) }
-            val more = r.getOrDefault(emptyList())
-            if (more.none { it.id != track.id }) {
+            val more = runCatching { Py.radio(track.id) }.getOrDefault(emptyList())
+                .filter { it.id != track.id }.distinctBy { it.id }
+            if (more.isEmpty()) {
                 _toasts.tryEmit("Couldn't start a radio. Check your connection.")
                 return@launch
             }
-            val list = listOf(track) + more.filter { it.id != track.id }.distinctBy { it.id }
-            playAll(list)
+            withPlayer { c ->
+                val playingIt = c.mediaItemCount > 0 && c.currentMediaItem?.mediaId == track.id
+                // fromCurrent: the song may have moved on while the radio loaded; never jump back.
+                if (playingIt || (fromCurrent && c.mediaItemCount > 0)) replaceUpNext(c, more)
+                else playAll(listOf(track) + more)
+            }
         }
+    }
+
+    /** Swap everything after the current song for [tracks] without touching the current song. */
+    private fun replaceUpNext(c: MediaController, tracks: List<Track>) {
+        val cur = c.currentMediaItem?.mediaId
+        c.shuffleModeEnabled = false // a radio plays in its own order
+        val i = c.currentMediaItemIndex
+        if (i + 1 < c.mediaItemCount) c.removeMediaItems(i + 1, c.mediaItemCount)
+        c.addMediaItems(tracks.filter { it.id != cur }.map { it.toMediaItem() })
     }
 
     fun toggle() = withPlayer { c ->
