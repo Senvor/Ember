@@ -72,12 +72,32 @@ pub struct Ytm {
     song_cache: Mutex<HashMap<String, Track>>,
 }
 
+/// Where an explicitly placed rustypipe-botguard is: $EMBER_BOTGUARD or `bin/` next to the app.
+fn botguard_path() -> Option<std::path::PathBuf> {
+    if let Some(p) = std::env::var_os("EMBER_BOTGUARD") {
+        return Some(p.into());
+    }
+    let exe = if cfg!(windows) { "rustypipe-botguard.exe" } else { "rustypipe-botguard" };
+    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    [dir.join("bin").join(exe), dir.join(exe)].into_iter().find(|p| p.is_file())
+}
+
 impl Ytm {
     pub fn new() -> Result<Self> {
         let cache = crate::storage::path("rustypipe");
         let _ = std::fs::create_dir_all(&cache);
-        let rp = RustyPipe::builder()
-            .storage_dir(cache)
+        let mut b = RustyPipe::builder().storage_dir(cache.clone());
+        // PO tokens: rustypipe-botguard from $EMBER_BOTGUARD or `bin/` next to the
+        // app; otherwise rustypipe looks on PATH by itself.
+        if let Some(bg) = botguard_path() {
+            b = b.botguard_bin(bg.into_os_string()).botguard_snapshot_file(cache.join("botguard-snapshot.bin"));
+        }
+        if let Ok(vd) = std::env::var("EMBER_VISITOR_DATA") {
+            if !vd.is_empty() {
+                b = b.visitor_data(vd);
+            }
+        }
+        let rp = b
             .no_reporter()
             .n_http_retries(1)
             .timeout(Duration::from_secs(20))

@@ -1,8 +1,11 @@
 //! Turning a video id into a playable audio URL.
 //!
-//! First rustypipe's player (InnerTube, with its own signature deobfuscation);
-//! if that fails or gives no AAC stream, the yt-dlp sidecar (`yt-dlp` next to
-//! the app in `bin/`, or on PATH). AAC in MP4 (itag 140) is preferred because
+//! First rustypipe's player (InnerTube, with its own signature deobfuscation),
+//! trying several player clients and using a PO token from `rustypipe-botguard`
+//! when that helper is available; if that fails or gives no AAC stream, the
+//! yt-dlp sidecar (`yt-dlp` next to the app in `bin/`, or on PATH), first with
+//! its default clients and then with fallback clients. A yt-dlp PO-token
+//! provider plugin (bgutil) is picked up by yt-dlp itself when installed. AAC in MP4 (itag 140) is preferred because
 //! symphonia decodes it natively on every OS. URLs live ~6 h; they are cached
 //! for 5 h.
 
@@ -13,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail};
 use parking_lot::Mutex;
-use rustypipe::client::RustyPipe;
+use rustypipe::client::{ClientType, RustyPipe};
 use rustypipe::model::AudioCodec;
 
 use crate::source::Result;
@@ -153,7 +156,33 @@ impl Resolver {
     }
 
     pub fn via_rustypipe(&self, id: &str) -> Result<StreamInfo> {
-        let p = runtime().block_on(self.rp.query().player(id))?;
+        // rustypipe's own client order stops at the first "confirm you're not a bot"
+        // (it wants a login), so walk the clients ourselves. Web clients only make
+        // sense with a PO token (rustypipe-botguard present).
+        let with_bg = runtime().block_on(self.rp.version_botguard()).is_some();
+        let clients: &[ClientType] = if with_bg {
+            &[ClientType::DesktopMusic, ClientType::Desktop, ClientType::Tv, ClientType::Ios, ClientType::Android]
+        } else {
+            &[ClientType::Ios, ClientType::Tv, ClientType::Android]
+        };
+        let mut errors = Vec::new();
+        for c in clients {
+            match self.via_rustypipe_client(id, *c) {
+                Ok(s) => {
+                    log::info!("stream for {id}: rustypipe {c:?} client");
+                    return Ok(s);
+                }
+                Err(e) => {
+                    log::info!("rustypipe {c:?} client failed for {id}: {e:#}");
+                    errors.push(format!("{c:?}: {e:#}"));
+                }
+            }
+        }
+        bail!("{}", errors.join(" | "))
+    }
+
+    pub fn via_rustypipe_client(&self, id: &str, client: ClientType) -> Result<StreamInfo> {
+        let p = runtime().block_on(self.rp.query().player_from_client(id, client))?;
         let best = p
             .audio_streams
             .iter()
@@ -173,20 +202,39 @@ impl Resolver {
 
     pub fn via_ytdlp(&self, id: &str) -> Result<StreamInfo> {
         let bin = ytdlp_path().context("yt-dlp isn't installed")?;
-        let js = js_runtime_args();
-        match run_ytdlp(&bin, id, &js) {
+        let mut js = js_runtime_args();
+        let mut errors = Vec::new();
+        // yt-dlp's default clients first, then clients YouTube is often kinder to.
+        for clients in [None, Some(YTDLP_FALLBACK_CLIENTS)] {
+            let mut r = run_ytdlp(&bin, id, &js, clients);
             // An older yt-dlp doesn't know --js-runtimes: try once without it.
-            Err(e) if !js.is_empty() && format!("{e}").contains("no such option") => run_ytdlp(&bin, id, &[]),
-            other => other,
+            if !js.is_empty() && matches!(&r, Err(e) if format!("{e}").contains("no such option")) {
+                js.clear();
+                r = run_ytdlp(&bin, id, &js, clients);
+            }
+            match r {
+                Ok(s) => {
+                    log::info!("stream for {id}: yt-dlp ({})", clients.unwrap_or("default clients"));
+                    return Ok(s);
+                }
+                Err(e) => errors.push(format!("[{}] {e:#}", clients.unwrap_or("default clients"))),
+            }
         }
+        bail!("{}", errors.join(" | "))
     }
 }
 
-fn run_ytdlp(bin: &std::path::Path, id: &str, js: &[String]) -> Result<StreamInfo> {
+/// Player clients for yt-dlp's second attempt.
+pub const YTDLP_FALLBACK_CLIENTS: &str = "web_safari,mweb,tv,android_vr";
+
+fn run_ytdlp(bin: &std::path::Path, id: &str, js: &[String], clients: Option<&str>) -> Result<StreamInfo> {
     let mut cmd = Command::new(bin);
     cmd.args(["-f", "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]", "-J", "--no-playlist", "--no-warnings"])
-        .args(js)
-        .arg(format!("https://music.youtube.com/watch?v={id}"));
+        .args(js);
+    if let Some(c) = clients {
+        cmd.arg("--extractor-args").arg(format!("youtube:player_client={c}"));
+    }
+    cmd.arg(format!("https://music.youtube.com/watch?v={id}"));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -253,17 +301,68 @@ mod tests {
         assert_eq!(gain_for(None), 0.0);
     }
 
+    /// Fetch the first 64 KiB of a stream URL: proves YouTube actually serves it
+    /// (a URL without a valid PO token answers 403).
+    fn probe(s: &StreamInfo) -> std::result::Result<usize, String> {
+        let c = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(20))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let mut rq = c.get(&s.url).header("Range", "bytes=0-65535");
+        for (k, v) in &s.headers {
+            rq = rq.header(k.as_str(), v.as_str());
+        }
+        let r = rq.send().map_err(|e| e.to_string())?;
+        let st = r.status();
+        let b = r.bytes().map_err(|e| e.to_string())?;
+        if st.is_success() && !b.is_empty() { Ok(b.len()) } else { Err(format!("HTTP {st}, {} bytes", b.len())) }
+    }
+
+    fn report(label: &str, r: &Result<StreamInfo>) -> bool {
+        match r {
+            Ok(s) => match probe(s) {
+                Ok(n) => {
+                    eprintln!("LIVE_RESOLVE {label}: PASS (url ok, fetched {n} bytes, {})", &s.url[..60.min(s.url.len())]);
+                    true
+                }
+                Err(e) => {
+                    eprintln!("LIVE_RESOLVE {label}: FAIL (got a url but fetching it failed: {e})");
+                    false
+                }
+            },
+            Err(e) => {
+                eprintln!("LIVE_RESOLVE {label}: FAIL ({e:#})");
+                false
+            }
+        }
+    }
+
     /// Live: needs internet and a network YouTube doesn't block. `cargo test -- --ignored`.
+    /// Prints one PASS/FAIL line per path and a final verdict line.
     #[test]
     #[ignore]
     fn live_resolve() {
+        let id = "jOLT6ukrQSg";
         let y = crate::ytm::Ytm::new().unwrap();
-        let r = Resolver::new(y.rustypipe().clone());
-        match r.via_rustypipe("jOLT6ukrQSg") {
-            Ok(s) => eprintln!("rustypipe OK: {} bytes, {}", s.size.unwrap_or(0), &s.url[..60.min(s.url.len())]),
-            Err(e) => eprintln!("rustypipe failed: {e:#}"),
+        let rp = y.rustypipe().clone();
+        let bg = runtime().block_on(rp.version_botguard());
+        eprintln!("LIVE_RESOLVE botguard: {}", bg.as_deref().unwrap_or("not found (no PO tokens for rustypipe)"));
+        let r = Resolver::new(rp);
+        let mut any = false;
+        let clients = [ClientType::DesktopMusic, ClientType::Desktop, ClientType::Tv, ClientType::Ios, ClientType::Android];
+        for c in clients {
+            any |= report(&format!("rustypipe/{c:?}"), &r.via_rustypipe_client(id, c));
         }
-        let s = r.resolve("jOLT6ukrQSg").expect("no stream from rustypipe or yt-dlp");
-        assert!(s.url.starts_with("https://"));
+        if let Some(bin) = ytdlp_path() {
+            let js = js_runtime_args();
+            any |= report("yt-dlp/default", &run_ytdlp(&bin, id, &js, None));
+            any |= report(&format!("yt-dlp/{YTDLP_FALLBACK_CLIENTS}"), &run_ytdlp(&bin, id, &js, Some(YTDLP_FALLBACK_CLIENTS)));
+        } else {
+            eprintln!("LIVE_RESOLVE yt-dlp: FAIL (not installed)");
+        }
+        let full = r.resolve(id);
+        let ok = report("resolve()", &full);
+        eprintln!("LIVE_RESOLVE RESULT: {}", if ok { "PASS" } else if any { "PARTIAL (a path worked, resolve() did not)" } else { "FAIL" });
+        assert!(ok, "live_resolve FAIL: no playable stream");
     }
 }

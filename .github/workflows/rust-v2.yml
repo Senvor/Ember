@@ -53,11 +53,36 @@ jobs:
       - name: Build desktop (release)
         run: cargo build --release -p ember-desktop
 
+      # YouTube answers "Sign in to confirm you're not a bot" to datacenter IPs
+      # without a PO token. rustypipe gets one from rustypipe-botguard (on PATH);
+      # yt-dlp from the bgutil provider server + its plugin.
+      - name: PO token providers (rustypipe-botguard, bgutil for yt-dlp)
+        continue-on-error: true
+        working-directory: .
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          python3 -m pip install --user -U "yt-dlp[default]" bgutil-ytdlp-pot-provider
+          curl -fsSL https://codeberg.org/ThetaDev/rustypipe-botguard/releases/download/v0.1.2/rustypipe-botguard-v0.1.2-x86_64-unknown-linux-gnu.tar.xz \
+            | tar -xJ -C "$RUNNER_TEMP"
+          find "$RUNNER_TEMP" -maxdepth 3 -type f -name rustypipe-botguard -exec install -m755 {} "$HOME/.local/bin/" \;
+          "$HOME/.local/bin/rustypipe-botguard" --version || echo "rustypipe-botguard: not runnable"
+          docker run --name bgutil -d -p 4416:4416 --init brianjin/bgutil-ytdlp-pot-provider
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:4416/ping && break; sleep 2; done; echo
+          docker logs bgutil 2>&1 | tail -5
+          # Does yt-dlp see the plugin and get a token? (diagnostic only)
+          "$HOME/.local/bin/yt-dlp" -v --simulate -f "bestaudio[ext=m4a]" "https://music.youtube.com/watch?v=jOLT6ukrQSg" 2>&1 \
+            | grep -iE "plugin|pot|po token|bgutil|ERROR|WARNING" | head -40 || true
+
       - name: Live YouTube Music checks (search, radio, artist, charts, stream)
         continue-on-error: true
         run: |
-          python3 -m pip install --user -U "yt-dlp[default]"
-          cargo test -p ember-core -- --ignored --nocapture
+          set -o pipefail
+          rc=0
+          cargo test -p ember-core -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/live.log" || rc=$?
+          echo "---- live_resolve summary ----"
+          grep "LIVE_RESOLVE" "$RUNNER_TEMP/live.log" | tee -a "$GITHUB_STEP_SUMMARY" || echo "LIVE_RESOLVE RESULT: FAIL (no output)"
+          exit $rc
 
       - name: Smoke run under Xvfb (plays a real track)
         env:
@@ -82,16 +107,23 @@ jobs:
           sleep 3; import -window root ../shots/nowplaying-1280x800.png || true
           wait $APP || true
           cat ../shots/smoke.log
-          python3 - "$RUNNER_TEMP/out.raw" <<'PY' | tee ../shots/audio-check.txt
-          import os, struct, sys
+          echo "---- how the stream was resolved ----"
+          grep -E "stream for|stream failed|couldn't get|\[status\]" ../shots/smoke.log || true
+          python3 - "$RUNNER_TEMP/out.raw" <<'PY' | tee ../shots/audio-check.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          import math, os, struct, sys
           p = sys.argv[1]
           if not os.path.exists(p):
-              print("no audio file written"); sys.exit(0)
+              print("SMOKE PLAYBACK: FAIL (no audio file written)"); sys.exit(0)
           b = open(p, "rb").read()
           n = len(b) // 2
           vals = struct.unpack("<%dh" % n, b[: n * 2]) if n else ()
           loud = sum(1 for v in vals if abs(v) > 300)
-          print(f"audio bytes={len(b)} samples={n} non_silent={loud}")
+          rms = math.sqrt(sum(v * v for v in vals) / n) if n else 0.0
+          peak = max((abs(v) for v in vals), default=0)
+          dbfs = 20 * math.log10(rms / 32768) if rms > 0 else float("-inf")
+          print(f"audio bytes={len(b)} samples={n} seconds={n / 2 / 44100:.1f} non_silent={loud} rms={rms:.1f} ({dbfs:.1f} dBFS) peak={peak}")
+          ok = rms > 100 and loud > 44100 * 2
+          print("SMOKE PLAYBACK: " + ("PASS (real audio captured)" if ok else "FAIL (capture is silent)"))
           PY
 
       - name: Upload screenshots and log
