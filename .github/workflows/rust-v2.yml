@@ -71,9 +71,16 @@ jobs:
           for i in $(seq 1 30); do curl -fs http://127.0.0.1:4416/ping && break; sleep 2; done; echo
           docker logs bgutil 2>&1 | tail -5
           # Does yt-dlp see the plugin and get a token? (diagnostic only)
-          echo "---- yt-dlp -v (diagnostic) ----"
-          "$HOME/.local/bin/yt-dlp" -v --simulate -f "bestaudio[ext=m4a]" "https://music.youtube.com/watch?v=jOLT6ukrQSg" > "$RUNNER_TEMP/ytdlp-v.log" 2>&1 || true
-          grep -viE "^\[debug\] (Encodings|Python|exe versions|Optional libraries|Proxy map|Request Handlers|Loaded [0-9]+ extractors|Command-line config)" "$RUNNER_TEMP/ytdlp-v.log" | tail -40
+          # Per-client playability and whether a PO token was fetched (diagnostic only).
+          for c in default web_music,web_safari,mweb,tv,web_embedded,android_vr; do
+            echo "---- yt-dlp -v, player_client=$c ----"
+            ea=(); [ "$c" = default ] || ea=(--extractor-args "youtube:player_client=$c")
+            "$HOME/.local/bin/yt-dlp" -v --simulate --js-runtimes node -f "bestaudio[ext=m4a]/bestaudio" "${ea[@]}" \
+              "https://www.youtube.com/watch?v=jOLT6ukrQSg" > "$RUNNER_TEMP/ytdlp-v.log" 2>&1 && echo "yt-dlp diag ($c): OK" || echo "yt-dlp diag ($c): FAILED"
+            grep -iE "playability|pot|po token|player response|jsc|ERROR|WARNING|format" "$RUNNER_TEMP/ytdlp-v.log" \
+              | grep -viE "Cache Spec|Cache Providers|script-(node|deno)" | cut -c1-300 | tail -25
+          done
+          docker logs bgutil 2>&1 | tail -15
 
       - name: Live YouTube Music checks (search, radio, artist, charts, stream)
         continue-on-error: true

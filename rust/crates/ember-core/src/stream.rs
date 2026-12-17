@@ -225,7 +225,7 @@ impl Resolver {
 }
 
 /// Player clients for yt-dlp's second attempt.
-pub const YTDLP_FALLBACK_CLIENTS: &str = "web_safari,mweb,tv,android_vr";
+pub const YTDLP_FALLBACK_CLIENTS: &str = "web_music,web_safari,mweb,tv,web_embedded,android_vr";
 
 fn run_ytdlp(bin: &std::path::Path, id: &str, js: &[String], clients: Option<&str>) -> Result<StreamInfo> {
     let mut cmd = Command::new(bin);
