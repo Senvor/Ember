@@ -67,12 +67,13 @@ jobs:
             | tar -xJ -C "$RUNNER_TEMP"
           find "$RUNNER_TEMP" -maxdepth 3 -type f -name rustypipe-botguard -exec install -m755 {} "$HOME/.local/bin/" \;
           "$HOME/.local/bin/rustypipe-botguard" --version || echo "rustypipe-botguard: not runnable"
-          docker run --name bgutil -d -p 4416:4416 --init brianjin/bgutil-ytdlp-pot-provider
+          docker run --name bgutil -d -p 4416:4416 --init brainicism/bgutil-ytdlp-pot-provider:latest
           for i in $(seq 1 30); do curl -fs http://127.0.0.1:4416/ping && break; sleep 2; done; echo
           docker logs bgutil 2>&1 | tail -5
           # Does yt-dlp see the plugin and get a token? (diagnostic only)
-          "$HOME/.local/bin/yt-dlp" -v --simulate -f "bestaudio[ext=m4a]" "https://music.youtube.com/watch?v=jOLT6ukrQSg" 2>&1 \
-            | grep -iE "plugin|pot|po token|bgutil|ERROR|WARNING" | head -40 || true
+          echo "---- yt-dlp -v (diagnostic) ----"
+          "$HOME/.local/bin/yt-dlp" -v --simulate -f "bestaudio[ext=m4a]" "https://music.youtube.com/watch?v=jOLT6ukrQSg" > "$RUNNER_TEMP/ytdlp-v.log" 2>&1 || true
+          grep -viE "^\[debug\] (Encodings|Python|exe versions|Optional libraries|Proxy map|Request Handlers|Loaded [0-9]+ extractors|Command-line config)" "$RUNNER_TEMP/ytdlp-v.log" | tail -40
 
       - name: Live YouTube Music checks (search, radio, artist, charts, stream)
         continue-on-error: true
