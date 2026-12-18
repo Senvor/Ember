@@ -104,3 +104,61 @@ def mono(size):
 def display(size):
     """Font tuple for the logo and headings."""
     return (DISPLAY, _sz(size), "bold") if DISPLAY else semi(size)
+
+
+# ---- emoji and symbols the installed fonts can't draw ----
+# Tk asks fontconfig for a fallback font per character on Linux; with no emoji font
+# installed (common on minimal distros) a name like "Desi vibes \u2728" shows an empty
+# box. safe() keeps every character some installed font covers and drops the rest
+# (with the joiners and variation selectors that belong to them). Windows and macOS
+# always ship an emoji font, so text passes through unchanged there.
+_covered = {}
+_JOINERS = {0x200D, 0xFE0E, 0xFE0F, 0x20E3}
+
+
+def _symbol(cp):
+    return (0x2190 <= cp <= 0x2BFF or 0x1F000 <= cp <= 0x1FAFF or 0x1F1E6 <= cp <= 0x1F1FF
+            or 0x3030 == cp or 0x303D == cp or 0x3297 <= cp <= 0x3299)
+
+
+def covered(ch):
+    """True if some installed font has this character (fontconfig; Linux only)."""
+    cp = ord(ch)
+    if cp in _covered:
+        return _covered[cp]
+    ok = True
+    if sys.platform.startswith("linux") and shutil.which("fc-list"):
+        try:
+            out = subprocess.run(["fc-list", f":charset={cp:x}", "family"], capture_output=True,
+                                 text=True, timeout=3).stdout
+            ok = bool(out.strip())
+        except Exception:
+            ok = True
+    _covered[cp] = ok
+    return ok
+
+
+def safe(text):
+    """`text` without the symbols no installed font can draw (see above)."""
+    if not text or not sys.platform.startswith("linux"):
+        return text
+    if not any(_symbol(ord(c)) for c in text):
+        return text
+    out, drop = [], False
+    for c in text:
+        cp = ord(c)
+        if cp in _JOINERS or 0x1F3FB <= cp <= 0x1F3FF:   # joiners, skin tones
+            if not drop:
+                out.append(c)
+            continue
+        if _symbol(cp):
+            drop = not covered(c)
+            if drop:
+                continue
+        else:
+            drop = False
+        out.append(c)
+    import re
+    res = re.sub(r"[ \t]{2,}", " ", "".join(out))
+    res = re.sub(r"[ \t]+(\n|$)", r"\1", res)
+    return res if res.strip() else text

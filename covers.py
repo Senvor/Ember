@@ -4,7 +4,9 @@ Covers are fetched on a small pool of worker threads (never on the Tk thread),
 cropped square, rounded and cached at the sizes the window asks for. The
 Tk-side PhotoImage is made on the Tk thread when the result is delivered.
 """
+import hashlib
 import io
+import os
 import threading
 import urllib.request
 from collections import OrderedDict
@@ -90,8 +92,17 @@ class Covers:
     """get(url, size, deliver) -> PhotoImage now if cached, else None and
     deliver(photo) later on the Tk thread (through `post`, the app's event queue)."""
 
-    def __init__(self, post, workers=4):
+    DISK_CAP = 1500                    # covers kept on disk (~15 KB each)
+
+    def __init__(self, post, workers=4, disk=None):
         self.post = post
+        # Covers already seen load from disk on the next start instead of the network.
+        self.disk = disk
+        if disk:
+            try:
+                os.makedirs(disk, exist_ok=True)
+            except OSError:
+                self.disk = None
         self.pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="covers")
         self.src = OrderedDict()       # url -> PIL image (square, ~240 px)
         self.photos = OrderedDict()    # (key, size, shape) -> PhotoImage
@@ -105,11 +116,43 @@ class Covers:
         while len(d) > cap:
             d.popitem(last=False)
 
+    def _path(self, url):
+        return os.path.join(self.disk, hashlib.sha1(url.encode("utf-8", "replace")).hexdigest() + ".jpg")
+
     def _fetch(self, url):
+        path = self._path(url) if self.disk and not url.startswith("file:") else None
+        if path and os.path.exists(path):
+            try:
+                img = Image.open(path)
+                img.load()
+                return img.convert("RGB")
+            except Exception:
+                pass
         data = urllib.request.urlopen(url, timeout=10).read()
         img = square(Image.open(io.BytesIO(data)).convert("RGB"))
-        img.thumbnail((256, 256))
+        img.thumbnail((256, 256), Image.LANCZOS)
+        if path:
+            try:
+                tmp = path + ".part"
+                img.save(tmp, "JPEG", quality=88)
+                os.replace(tmp, path)
+            except OSError:
+                pass
         return img
+
+    def prune(self):
+        """Keep the disk cache to the newest DISK_CAP covers (run in the background)."""
+        if not self.disk:
+            return
+        try:
+            files = [os.path.join(self.disk, f) for f in os.listdir(self.disk) if f.endswith(".jpg")]
+            if len(files) <= self.DISK_CAP:
+                return
+            files.sort(key=lambda f: os.path.getmtime(f))
+            for f in files[:len(files) - self.DISK_CAP]:
+                os.remove(f)
+        except OSError:
+            pass
 
     def source(self, url, then):
         """then(PIL image or None) on the Tk thread."""

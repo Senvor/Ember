@@ -108,7 +108,13 @@ def suggest(query):
 
 
 def related(video_id, limit=15):
-    return _out(_ytm.related(video_id, limit=int(limit)))
+    """Auto play's next songs: YouTube's, filtered by your taste (skips, other
+    uploads of the same song, non-music, at most 2 per artist), like the desktop."""
+    got = _ytm.related(video_id, limit=int(limit) + 10)
+    try:
+        return _out(_taste.fill(video_id, got, limit=int(limit)))
+    except Exception:
+        return _out(got[:int(limit)])
 
 
 def radio(video_id, limit=25):
@@ -144,6 +150,14 @@ def played(track_json):
 
 def skipped(track_json):
     _taste.skipped(json.loads(track_json))
+
+
+def completed(track_json):
+    _taste.completed(json.loads(track_json))
+
+
+def added(track_json):
+    _taste.added(json.loads(track_json))
 
 
 def top_songs(n=20):

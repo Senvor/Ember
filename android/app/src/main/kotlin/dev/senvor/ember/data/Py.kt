@@ -114,6 +114,8 @@ object Py {
 
     suspend fun played(t: Track) { runCatching { call("played", t.toJson().toString()) } }
     suspend fun skipped(t: Track) { runCatching { call("skipped", t.toJson().toString()) } }
+    suspend fun completed(t: Track) { runCatching { call("completed", t.toJson().toString()) } }
+    suspend fun added(t: Track) { runCatching { call("added", t.toJson().toString()) } }
     // ---------- v1.3.8: lyrics, likes, loudness, Spotify import, Last.fm ----------
     suspend fun lyrics(t: Track): Lyrics = Lyrics.from(call("lyrics", t.toJson().toString())?.toString())
 

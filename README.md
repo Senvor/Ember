@@ -84,7 +84,8 @@ The Android app (in `android/`) shares Ember's Python code for search, mixes, ly
 | **Ctrl + R** | Repeat: off, all, one |
 | **Ctrl + F** | Jump to search |
 | **Ctrl + N** | Open / close the full-window Now Playing |
-| **Esc** | Close the full-window Now Playing |
+| **F11** | Fullscreen on / off (Ctrl + Cmd + F on a Mac) |
+| **Esc** | Close the full-window Now Playing, then leave fullscreen |
 | **F1** | Help |
 | **Media keys** | Play / pause, next, previous |
 | **Enter / double click** | Play the selected song |

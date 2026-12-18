@@ -277,6 +277,94 @@ def taste_logic():
     check("history is safe across threads", not errors, repr(errors[:1]))
 
 
+# ---------- recommendations: your taste, not random ----------
+@section
+def recommendations():
+    import random as _r
+    import taste as tm
+    from taste import Taste
+
+    def tr(i, artist="Arijit Singh", aid="UCarijit", title=None, dur="3:40"):
+        return {"id": f"r{i}", "title": title or f"Song {i}", "artist": artist, "artist_id": aid,
+                "duration": dur, "thumb": ""}
+    t = Taste(make_ytm())
+    t.h.update(songs={}, artists={}, mixes={}, recent=[], liked=[])
+    check("recs: alternate uploads share one key",
+          tm.song_key({"title": "Kesariya (Official Video) | Brahmastra", "artist": "Arijit Singh, Pritam"})
+          == tm.song_key({"title": "Kesariya", "artist": "Arijit Singh"}))
+    check("recs: variants are told apart",
+          tm.variants("Kesariya (Sped Up)") == {"sped"} and tm.variants("Numb (Live in Texas)") == {"live"}
+          and not tm.variants("Numb"))
+    check("recs: non-music is caught",
+          tm.non_music({"title": "Arijit Singh 1 Hour Nonstop", "duration": "59:00"})
+          and tm.non_music({"title": "Episode 12 | Music Podcast", "duration": "40:00"})
+          and not tm.non_music({"title": "Kesariya", "duration": "4:28"}))
+    check("recs: cold start uses the old mix (not warm yet)", not t.warm())
+    for i in range(6):                       # you play Arijit a lot, The Weeknd once
+        t.played(tr(i))
+        t.h["songs"][f"r{i}"]["last"] -= 5 * 86400   # a while ago (not "just heard")
+    t.played(tr(50, "The Weeknd", "UCweeknd"))
+    check("recs: warm after a few plays", t.warm())
+    # skips: one song twice, one artist again and again
+    t.skipped(tr(60, "Skippy", "UCskip"))
+    for i in range(61, 64):
+        t.skipped(tr(i, "Skippy", "UCskip"))
+    pool = ([tr(i) for i in range(100, 112)]
+            + [tr(200 + i, "The Weeknd", "UCweeknd") for i in range(4)]
+            + [tr(300 + i, "Skippy", "UCskip") for i in range(5)]
+            + [tr(400 + i, f"New {i}", f"UCnew{i}") for i in range(10)]
+            + [tr(100, title="Song 100 (Sped Up)"), dict(tr(100), id="dupe100", title="Song 100 (Official Audio)"),
+               tr(500, title="Arijit Singh Jukebox 1 Hour", dur="61:00"), tr(3),
+               tr(50, "The Weeknd", "UCweeknd")])
+    pool += [tr(400 + i, f"New {i}", f"UCnew{i}") for i in range(3)]   # seen by several seeds
+    out = t.rank(pool, 12, cap=3, rnd=_r.Random(1))
+    ids = [x["id"] for x in out]
+    arts = [x["artist_id"] for x in out]
+    check("recs: no repeats", len(set(ids)) == len(ids), str(ids))
+    check("recs: one upload per song (no sped up / official-audio copy)",
+          "dupe100" not in ids or "r100" not in ids, str(ids))
+    check("recs: alternate uploads you don't play are dropped",
+          not any("Sped" in x["title"] for x in out))
+    check("recs: non-music dropped", "r500" not in ids)
+    check("recs: an artist you keep skipping is never suggested", "UCskip" not in arts, str(arts))
+    check("recs: a song just played isn't suggested again", "r50" not in ids, str(ids))
+    check("recs: per-artist cap", max(arts.count(a) for a in set(arts)) <= 3, str(arts))
+    check("recs: your favourite artist comes first", arts[0] == "UCarijit", str(arts))
+    check("recs: some exploration near your taste", any(a.startswith("UCnew") for a in arts), str(arts))
+    check("recs: no artist twice in a row where avoidable",
+          all(arts[i] != arts[i + 1] for i in range(len(arts) - 1)) or len(set(arts)) < 3, str(arts))
+    # recently played
+    t.played(tr(110))
+    out2 = t.rank([tr(110), tr(111)], 5, rnd=_r.Random(2))
+    check("recs: a song played in the last two days is skipped", [x["id"] for x in out2] == ["r111"],
+          str([x["id"] for x in out2]))
+    # skip penalty: a skipped song drops out, a song played to the end climbs
+    t.skipped(tr(111))
+    check("recs: skip penalty (song skipped in the first 30 s)",
+          not t.rank([tr(111)], 5, rnd=_r.Random(3)) and tm.SKIP_SECONDS == 30)
+    # Auto play fill
+    fill = t.fill("r0", [tr(0), tr(1), dict(tr(1), id="x1", title="Song 1 (Official Video)"),
+                         tr(300, "Skippy", "UCskip"), tr(700, "B", "UCb"), tr(701, "B", "UCb"),
+                         tr(702, "B", "UCb"), tr(703, "C", "UCc")], limit=10, have=[tr(1)])
+    check("recs: Auto play skips what's queued, its copies, skipped artists; 2 per artist",
+          [x["id"] for x in fill] == ["r700", "r701", "r703"], str([x["id"] for x in fill]))
+    # liked artists and playlist adds count
+    t2 = Taste(make_ytm())
+    t2.h.update(songs={}, artists={}, mixes={}, recent=[], liked=[])
+    for i in range(5):
+        t2.played(tr(800 + i, "Other", "UCother"))
+        t2.h["songs"][f"r{800 + i}"]["last"] -= 5 * 86400
+    t2.added(tr(900, "Loved", "UCloved"))
+    t2.h["songs"]["r900"]["last"] -= 5 * 86400
+    out3 = t2.rank([tr(901, "Loved", "UCloved"), tr(902, "Stranger", "UCs")], 2, explore=0, rnd=_r.Random(4))
+    check("recs: playlist adds lift the artist", out3 and out3[0]["artist_id"] == "UCloved",
+          str([x["artist_id"] for x in out3]))
+    # the real mixes still build
+    t.h["mixes"] = {}
+    mix = t.daily_mix(20)
+    check("recs: daily mix builds from taste, no repeats", mix and len({m["id"] for m in mix}) == len(mix))
+
+
 # ---------- small modules ----------
 @section
 def small_modules():
@@ -820,6 +908,7 @@ def radio_keeps_current():
             self.ytm = types.SimpleNamespace(radio=radio)
 
         def status(self, m): self.msgs.append(m)
+        def _new_list_order(self, frm): self._orig = None
         def _refresh_queue(self): self.refreshed += 1
         def play_index(self, i, **k): self.played.append(i); self.index = i; self.current = self.queue[i]
 
@@ -853,6 +942,135 @@ def radio_keeps_current():
     check("android radio from the playing song only replaces Up next",
           "replaceUpNext(c, more)" in body and "removeMediaItems(i + 1, c.mediaItemCount)" in body
           and "seekTo" not in body and "setMediaItems" not in body)
+
+# ---------- fullscreen (F11) and the full player ----------
+@section
+def fullscreen_rules():
+    src = open(os.path.join(ROOT, "ui.py"), encoding="utf-8").read()
+    check("desktop: F11 toggles fullscreen", 'r.bind("<F11>", lambda e: self.toggle_fullscreen())' in src
+          and "def toggle_fullscreen(" in src)
+    esc = src[src.index("    def _escape("):src.index("    def toggle_fullscreen(")]
+    check("desktop: Esc closes the player, then leaves fullscreen, then the side panel",
+          esc.index("close_np_full") < esc.index("toggle_fullscreen(False)") < esc.index("close_side"))
+    check("desktop: a fullscreen size is never saved as the window size",
+          "not self.fullscreen and self.root.state() == \"normal\"" in src)
+    import widgets
+    check("desktop: icon buttons are at least 48 px to tap", "S = px(max(size, 48))" in
+          open(os.path.join(ROOT, "widgets.py"), encoding="utf-8").read() and widgets.IconButton)
+
+
+# ---------- Lyrics / Up next inside the full player; emoji; sharp covers ----------
+@section
+def player_views():
+    src = open(os.path.join(ROOT, "ui.py"), encoding="utf-8").read()
+    ts = src[src.index("    def toggle_side("):src.index("    def _side_buttons(")]
+    check("desktop: Lyrics / Up next with the full player up show inside it",
+          ts.index("if self.npf_open:") < ts.index("npf_set_mode(view)") < ts.index("close_side"))
+    os_ = src[src.index("    def open_side("):src.index("    def close_side(")]
+    check("desktop: under 900 px Lyrics / Up next open the player on that view",
+          "npf_set_mode(view)" in os_ and os_.index("npf_set_mode") < os_.index("open_np_full"))
+    esc = src[src.index("    def _escape("):src.index("    def toggle_fullscreen(")]
+    check("desktop: Esc leaves Lyrics / Up next before closing the player",
+          esc.index("npf_set_mode(None)") < esc.index("close_np_full"))
+    check("desktop: lyrics follow in the side panel and the full player",
+          "def _lyr_texts(" in src and "self._lyrics_wanted()" in src)
+    import fonts
+    real = fonts.covered
+    try:
+        fonts.covered = lambda ch: ord(ch) < 0x2700
+        plat, fonts.sys.platform = fonts.sys.platform, "linux"
+        check("fonts.safe drops emoji no font has", fonts.safe("Desi vibes \u2728") == "Desi vibes",
+              repr(fonts.safe("Desi vibes \u2728")))
+        check("fonts.safe keeps symbols a font has, and line breaks",
+              fonts.safe("\u266a la\nla \u2728 x") == "\u266a la\nla x", repr(fonts.safe("\u266a la\nla \u2728 x")))
+        check("fonts.safe never empties a name", fonts.safe("\u2728\u2728") == "\u2728\u2728")
+        fonts.covered = lambda ch: True
+        check("fonts.safe leaves drawable text alone", fonts.safe("Desi vibes \u2728") == "Desi vibes \u2728")
+    finally:
+        fonts.covered, fonts.sys.platform = real, plat
+    import ui
+    u = ui.big_art_urls({"id": "abc", "thumb": "https://i.ytimg.com/vi/abc/default.jpg"})
+    check("big cover: video thumbs try maxres, then sd, then hq",
+          [x.rsplit("/", 1)[1] for x in u[:3]] == ["maxresdefault.jpg", "sddefault.jpg", "hqdefault.jpg"], str(u))
+    u = ui.big_art_urls({"id": "abc", "thumb": "https://lh3.googleusercontent.com/x=w60-h60-l90-rj"})
+    check("big cover: album art asks for 1200 px first", "=w1200-h1200" in u[0], str(u))
+    la = src[src.index("    def _load_art("):src.index("    # ---------- playlists")]
+    check("big cover: cropped square and resampled with LANCZOS",
+          "coverlib.square(img)" in la and "Image.LANCZOS" in la)
+
+
+# ---------- cover cache: disk on the second start, bounded in memory ----------
+@section
+def cover_cache():
+    import tempfile
+    from PIL import Image
+    import covers as coverlib
+    d = tempfile.mkdtemp(prefix="ember-cov-")
+    src = os.path.join(d, "c.png")
+    Image.new("RGB", (640, 480), (200, 80, 40)).save(src)
+    url = "http://covers.invalid/c.png"   # never reachable: a hit must come from disk
+    import urllib.request
+    real = urllib.request.urlopen
+    calls = []
+
+    def fake(u, timeout=None):
+        calls.append(u)
+        return open(src, "rb")
+    urllib.request.urlopen = fake
+    try:
+        c1 = coverlib.Covers(lambda fn, a: fn(*a), workers=1, disk=os.path.join(d, "cache"))
+        img1 = c1._fetch(url)
+        c2 = coverlib.Covers(lambda fn, a: fn(*a), workers=1, disk=os.path.join(d, "cache"))
+        img2 = c2._fetch(url)
+    finally:
+        urllib.request.urlopen = real
+    check("covers: second start reads the cover from disk, not the network",
+          len(calls) == 1 and img2.size == img1.size, f"calls={len(calls)}")
+    check("covers: cached square and at most 256 px", img1.size[0] == img1.size[1] <= 256, str(img1.size))
+    cdir = os.path.join(d, "cache")
+    for i in range(12):
+        Image.new("RGB", (8, 8)).save(os.path.join(cdir, f"x{i}.jpg"))
+    c2.DISK_CAP = 5
+    c2.prune()
+    check("covers: disk cache pruned to its cap", len(os.listdir(cdir)) == 5, str(len(os.listdir(cdir))))
+    ui_src = open(os.path.join(ROOT, "ui.py"), encoding="utf-8").read()
+    la = ui_src[ui_src.index("    def _load_art("):ui_src.index("    # ---------- playlists")]
+    check("big covers: only the last few kept in memory (LRU)",
+          "(self.art_big, big, 6)" in la and "popitem(last=False)" in la)
+
+
+# ---------- minimised: no drawing, the music carries on ----------
+@section
+def background_ticks():
+    src = open(os.path.join(ROOT, "ui.py"), encoding="utf-8").read()
+    tk_ = src[src.index("    def _tick(self):"):src.index("    def _hidden(self):")]
+    hid = tk_[tk_.index("if hidden:"):tk_.index("return", tk_.index("if hidden:"))]
+    check("minimised: the tick only keeps the audio going (gapless, plays, scrobbles)",
+          "_tick_audio" in hid and "eq.step" not in hid and "_lyrics_follow" not in hid)
+    au = tk_[tk_.index("    def _tick_audio("):]
+    check("minimised: gapless / crossfade still lined up", "_transition_check" in au)
+    check("minimised: ticks and the event pump slow down",
+          "1000 if hidden" in tk_ and "250 if self._hidden() else 50" in src)
+
+
+# ---------- playback under stress (rapid skips, shuffle, repeat, loading states) ----------
+@section
+def playback_stress():
+    try:
+        import tkinter  # noqa: F401
+    except Exception as e:
+        print(f"skip playback_stress (no Tk: {e})")
+        return
+    import subprocess
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "playback_test.py")],
+                       capture_output=True, text=True, timeout=240, cwd=ROOT)
+    out = r.stdout + r.stderr
+    for line in out.splitlines():
+        if line.startswith("FAIL") or "Traceback" in line:
+            print("     " + line)
+    check("playback stress test (tests/playback_test.py)", r.returncode == 0,
+          out.strip().splitlines()[-1] if out.strip() else "no output")
+
 
 print()
 print(f"{len(PASSES)} passed, {len(FAILS)} failed")

@@ -11,7 +11,9 @@ import io
 import os
 import queue
 import threading
+from collections import OrderedDict
 import tkinter as tk
+import tkinter.font as tkfont
 import urllib.request
 import webbrowser
 from tkinter import ttk
@@ -44,6 +46,7 @@ import winplace
 import discord_rpc
 from player import Player
 from taste import Taste
+import taste as taste_mod
 from version import VERSION
 from ytm import YTM, art_url
 
@@ -69,6 +72,33 @@ MAC = sys.platform == "darwin"
 def fmt(sec):
     sec = int(sec or 0)
     return f"{sec // 60}:{sec % 60:02d}"
+
+
+def parse_dur(text):
+    """'3:20' or '1:02:03' -> seconds (0 if unknown)."""
+    try:
+        sec = 0
+        for part in str(text or "").split(":"):
+            sec = sec * 60 + int(part)
+        return sec
+    except ValueError:
+        return 0
+
+
+def big_art_urls(t):
+    """Cover URLs for the big player, sharpest first: 1200 px album art, or a video's
+    maxres / sd / hq thumbnail; the small thumb last."""
+    thumb = (t or {}).get("thumb") or ""
+    vid = (t or {}).get("id") or ""
+    out = []
+    if "googleusercontent.com" in thumb or "ggpht.com" in thumb:
+        out += [art_url(t, 1200), art_url(t, 544)]
+    elif vid and ("ytimg.com" in thumb or not thumb):
+        out += [f"https://i.ytimg.com/vi/{vid}/{n}.jpg" for n in ("maxresdefault", "sddefault", "hqdefault")]
+    else:
+        out.append(art_url(t))
+    out.append(thumb)
+    return [u for u in dict.fromkeys(out) if u]
 
 
 def cover_of(t, size=240):
@@ -129,6 +159,47 @@ class TrackList:
             self.narrow = narrow
             show = [c for c in self.cols if not (narrow and c in ("artist", "sub") and len(self.cols) > 2)]
             self.tree.configure(displaycolumns=show or self.cols)
+        if getattr(self, "_clip_job", None):
+            self.tree.after_cancel(self._clip_job)
+        self._clip_job = self.tree.after(80, self._clip)
+
+    CLIP = ("artist", "sub")
+
+    def _clip(self):
+        """Long titles and artists end in \u2026 at their column's edge instead of
+        being cut mid-letter (Treeview has no ellipsis of its own)."""
+        self._clip_job = None
+        t = self.tree
+        try:
+            font = ttk.Style().lookup(str(t.cget("style")) or "Treeview", "font") or fonts.ui(10)
+            widths = {"#0": t.column("#0", "width") - self.cover - px(14)}
+            for c in self.cols:
+                if c in self.CLIP:
+                    widths[c] = t.column(c, "width") - px(12)
+            f = tkfont.Font(font=font)
+
+            def cut(text, w):
+                if f.measure(text) <= w:
+                    return text
+                lo, hi = 0, len(text)      # longest prefix that fits with the \u2026
+                while lo < hi:
+                    mid = (lo + hi + 1) // 2
+                    if f.measure(text[:mid].rstrip() + "\u2026") <= w:
+                        lo = mid
+                    else:
+                        hi = mid - 1
+                return text[:lo].rstrip() + "\u2026"
+            for i, it in enumerate(self.items):
+                iid = str(i)
+                if not t.exists(iid):
+                    continue
+                t.item(iid, text="  " + cut(it.get("text", ""), max(px(40), widths["#0"])))
+                if len(widths) > 1:
+                    vals = [cut(str(it.get(c, "")), max(px(30), widths[c])) if c in widths
+                            else it.get(c, "") for c in self.cols]
+                    t.item(iid, values=tuple(vals))
+        except tk.TclError:
+            pass
 
     def _image(self, iid, img, gen):
         if not img:
@@ -156,6 +227,10 @@ class TrackList:
         self.gen += 1
         gen = self.gen
         t.delete(*t.get_children())
+        for it in items:     # no empty boxes for emoji the installed fonts lack
+            for k in ("text",) + tuple(self.cols):
+                if isinstance(it.get(k), str):
+                    it[k] = fonts.safe(it[k])
         self.items, self.imgs, self._hov = items, {}, None
         for i, it in enumerate(items):
             iid = str(i)
@@ -172,6 +247,7 @@ class TrackList:
                 pass
         if keep:
             t.yview_moveto(y)
+        self._clip()
 
     def selected(self):
         sel = self.tree.selection()
@@ -250,7 +326,9 @@ class App:
         self.taste = Taste(self.ytm)
         self.counted = False  # has the current song been counted as a play
         self.events = queue.Queue()
-        self.covers = coverlib.Covers(lambda fn, args: self.events.put((fn, args)))
+        self.covers = coverlib.Covers(lambda fn, args: self.events.put((fn, args)),
+                                      disk=os.path.join(storage.DATA, "cache", "covers"))
+        threading.Thread(target=self.covers.prune, daemon=True).start()
         self.player = Player(on_end=lambda: self.events.put((self._track_ended, ())),
                              on_error=lambda c: self.events.put((self._play_failed, (c,))),
                              on_advance=lambda: self.events.put((self._advanced, ())))
@@ -260,6 +338,13 @@ class App:
         self._lyr_line = -1
         self._lyr_for = None
         self._queued = None        # queue index lined up in mpv for gapless play
+        self._play_gen = 0         # newest play request; only it may start audio
+        self._play_job = None      # a debounced start during a burst of skips
+        self._play_at = 0.0
+        self._loading = None       # the request still looking up its stream
+        self._pending_seek = None  # a seek made while the song was still loading
+        self._want_paused = False  # paused while loading: start paused
+        self._ended = False        # stopped for good (queue finished, offline, refused)
         self._fade_started = False
         self._listen = 0.0         # seconds of the current song actually heard
         self._last_tick = time.monotonic()
@@ -268,12 +353,13 @@ class App:
         self._lfm_on = False
         self.np_view = "queue"
         self.side_open = False
+        self.fullscreen = False
 
         self.results = []
         self.queue = list(self.settings.get("queue", []))
         self.index = -1
         self.current = None
-        self.art_cache = {}
+        self.art_cache = OrderedDict()   # url -> card PhotoImage (LRU)
         self.seeking = False
         self.saved = storage.load_saved()   # downloaded songs, play offline
         self.online = True                   # kept up to date by netwatch
@@ -281,13 +367,14 @@ class App:
         self.pl_jobs = {}
 
         self.shuffle = self.settings.get("shuffle", False)
+        self._orig = list(self.queue) if self.shuffle else None   # original order while shuffled
         self.repeat = self.settings.get("repeat", "off")  # off / all / one
         self.theme = theme.theme_of(self.settings)
         self._bd_small = glass.default_backdrop()
         self._bd_size = None
         self._bd_job = None
-        self.art_small = {}
-        self.art_big = {}           # url -> PIL cover (~544 px) for the full-window player
+        self.art_small = OrderedDict()
+        self.art_big = OrderedDict()           # url -> PIL cover (~544 px) for the full-window player
         self._tint = []             # (widget, colour role) repainted on every theme change
         self.pal = theme.palette("dark")
         self._panel = PANEL
@@ -405,7 +492,8 @@ class App:
                 except Exception:
                     crashlog.log.exception("Error handling a background result")
         finally:
-            self.root.after(50, self._pump)
+            # results land within 50 ms on screen; minimised, 4x a second is plenty
+            self.root.after(250 if self._hidden() else 50, self._pump)
 
     def _error(self, e):
         msg = str(e).splitlines()[0][:120] if str(e) else e.__class__.__name__
@@ -629,7 +717,10 @@ class App:
             else:
                 self.vol.grid()
             # the mini title gets what's left of its column, in one line
-            self._mini_w = max(px(80), self.mini.winfo_width() - ART - px(70))
+            # (cover, its gap, the equaliser and the heart are measured, so the heart is
+            # never pushed under the controls column)
+            self._mini_w = max(px(80), self.mini.winfo_width() - ART - px(10) - self.eq.winfo_reqwidth()
+                               - px(6) - self.heart.winfo_reqwidth() - px(6) - px(4))
             self._set_np_title()
             self._home_fit()
             self._grid_fit()
@@ -666,6 +757,7 @@ class App:
                                  inactiveselectbackground=p["PANEL"])
             self.lyr_text.tag_configure("cur", foreground=p["ACCENT"])
             self.lyr_text.tag_configure("note", foreground=p["DIM"])
+            self.lyr_text.tag_configure("src", foreground=p["DIM"])
         if hasattr(self, "sugg"):
             self.sugg.config(bg=p["CARD"], fg=p["FG"], selectbackground=p["ACCENT"],
                              highlightbackground=p["LINE_SOFT"])
@@ -676,7 +768,8 @@ class App:
 
     def _lists(self):
         return [x for x in (getattr(self, "res_list", None), getattr(self, "lib_list", None),
-                            getattr(self, "coll_list", None), getattr(self, "q_list", None)) if x]
+                            getattr(self, "coll_list", None), getattr(self, "q_list", None),
+                            getattr(self, "npf_q", None)) if x]
 
     # ---------- layout ----------
     def icon_btn(self, parent, icon, command, tip, role="PANEL", **kw):
@@ -713,7 +806,7 @@ class App:
             b = ttk.Button(top, text=txt, style="Nav.TButton", command=lambda k=key: self.show_tab(k))
             b.pack(side="left", padx=px((0, 4)))
             self.tabs[key] = b
-        self.gear_btn = self.icon_btn(top, "gear", self._gear_menu, "Settings and more")
+        self.gear_btn = self.icon_btn(top, "gear", self.show_settings, "Settings")
         self.gear_btn.pack(side="right")
         self.update_btn = ttk.Button(top, text="", style="Accent.TButton", command=self.do_update)
 
@@ -795,28 +888,12 @@ class App:
             elif isinstance(a[1], list):
                 sub = self._menu()
                 self._fill(sub, a[1])
-                m.add_cascade(label=a[0], menu=sub)
+                m.add_cascade(label=fonts.safe(a[0]), menu=sub)
             elif a[1] is None:
-                m.add_command(label=a[0], state="disabled")
+                m.add_command(label=fonts.safe(a[0]), state="disabled")
             else:
-                m.add_command(label=a[0], command=a[1])
+                m.add_command(label=fonts.safe(a[0]), command=a[1])
         return m
-
-    def _gear_menu(self):
-        m = self._menu()
-        m.add_command(label="Settings\u2026", command=self.show_settings)
-        tm = self._menu()
-        var = self._theme_var = tk.StringVar(value=self.theme)
-        for key, name in theme.THEMES:
-            tm.add_radiobutton(label=name, variable=var, value=key,
-                               command=lambda k=key: self.set_theme(k))
-        m.add_cascade(label="Theme", menu=tm)
-        m.add_command(label="Import from Spotify\u2026", command=self.import_spotify)
-        m.add_separator()
-        m.add_command(label="Keyboard shortcuts", command=self.show_help)
-        m.add_command(label="Report a problem", command=lambda: webbrowser.open(ISSUES))
-        m.add_command(label=f"About Ember {VERSION}", command=self.show_help)
-        self._popup(m, self.gear_btn)
 
     def _dialog(self, title):
         p = self.pal
@@ -907,16 +984,19 @@ class App:
         r.bind("<Control-Down>", lambda e: self._nudge_volume(-5))
         r.bind("<Control-l>", lambda e: self.toggle_side("lyrics"))
         r.bind("<Control-q>", lambda e: self.toggle_side("queue"))
-        r.bind("<Control-Key-1>", lambda e: self.show_tab("home"))
-        r.bind("<Control-Key-2>", lambda e: self.show_tab("search"))
-        r.bind("<Control-Key-3>", lambda e: self.show_tab("library"))
+        # Going to a page while the full player covers the window brings the page up.
+        r.bind("<Control-Key-1>", lambda e: (self._npf_away(), self.show_tab("home")))
+        r.bind("<Control-Key-2>", lambda e: (self._npf_away(), self.show_tab("search")))
+        r.bind("<Control-Key-3>", lambda e: (self._npf_away(), self.show_tab("library")))
         r.bind("<F1>", lambda e: self.show_help())
-        r.bind("<Escape>", lambda e: self.close_np_full() if self.npf_open else self.close_side())
+        r.bind("<F11>", lambda e: self.toggle_fullscreen())
+        r.bind("<Escape>", self._escape)
         r.bind("<Control-n>", lambda e: self.toggle_np_full())
         r.bind("<BackSpace>", not_typing(self.go_back))
         r.bind("<Alt-Left>", lambda e: self.go_back())
         if MAC:
             r.bind("<Command-f>", lambda e: self._focus_search())
+            r.bind("<Control-Command-f>", lambda e: self.toggle_fullscreen())
         for key, fn in (("<XF86AudioPlay>", self.toggle), ("<XF86AudioNext>", self.next),
                         ("<XF86AudioPrev>", self.prev)):
             try:
@@ -925,7 +1005,47 @@ class App:
                 pass  # this system has no such key
         r.bind("<Control-f>", lambda e: self._focus_search())
 
+    def _escape(self, e=None):
+        """Esc steps back one layer: Lyrics / Up next in the player, the full player,
+        then fullscreen, then the side panel."""
+        if self.npf_open and self.npf_mode:
+            self.npf_set_mode(None)       # first back to the cover
+        elif self.npf_open:
+            self.close_np_full()
+        elif self.fullscreen:
+            self.toggle_fullscreen(False)
+        else:
+            self.close_side()
+
+    def toggle_fullscreen(self, on=None):
+        """F11: the whole window fills the screen (no title bar); F11 or Esc leaves."""
+        on = (not self.fullscreen) if on is None else bool(on)
+        if on == self.fullscreen:
+            return
+        try:
+            self.root.attributes("-fullscreen", on)
+        except tk.TclError:
+            return
+        self.fullscreen = on
+        self._bd_size = None
+        self.root.after(120, self._fit)
+        if self.npf_open:
+            self.root.after(150, lambda: self.npf_open and not self._npf_job and self._npf_place(0))
+
+    def _npf_away(self):
+        """Close the full player at once (no slide), so a page or panel asked for shows."""
+        if self.npf_open:
+            if self._npf_job:
+                self.root.after_cancel(self._npf_job)
+                self._npf_job = None
+            self.npf.place_forget()
+            self.npf_open = False
+            self.npf_off = self._npf_closed_off()
+            self.expand_btn.set_icon("up")
+            self._side_buttons()
+
     def _focus_search(self):
+        self._npf_away()
         self.show_tab("search")
         self.search_entry.focus_set()
         self.search_entry.select_range(0, "end")
@@ -1160,27 +1280,49 @@ class App:
             return self.status("You're offline and none of these are downloaded")
         if pick not in ok:
             return self.status("You're offline and this song isn't downloaded")
-        self.queue = ok
+        self.queue = list(ok)
         start = ok.index(pick)
-        if shuffle:
-            random.shuffle(self.queue)
+        if shuffle and not self.shuffle:
+            self.shuffle = True     # the Shuffle buttons turn shuffle on, and it shows
+            self._mode_buttons()
+        if self.shuffle:
+            if shuffle:             # "Shuffle" a list: start anywhere in it
+                start = random.randrange(len(self.queue))
+            self.index = start
+            self._shuffle_from_current(orig=ok)
             start = 0
+        else:
+            self._orig = None
         self.play_index(start)
 
     def enqueue(self, tracks):
         self.queue.extend(tracks)
+        if getattr(self, "_orig", None) is not None:
+            self._orig.extend(tracks)
         self._refresh_queue()
         self.status(f"Added {library.songs(len(tracks))} to Up next" if len(tracks) != 1
                     else f"Added to Up next: {tracks[0]['title']}")
 
+    def _orig_after_current(self, t):
+        """While shuffled, a song put after the current one goes after it in the
+        original order too, so turning shuffle off keeps it next."""
+        orig = getattr(self, "_orig", None)
+        if orig is None:
+            return
+        cur = self.current
+        k = next((n for n, x in enumerate(orig) if x is cur), len(orig) - 1)
+        orig.insert(k + 1, t)
+
     def play_next(self, t):
         pos = self.index + 1
+        self._orig_after_current(t)
         self.queue.insert(pos, t)
         self._refresh_queue()
         self.status(f"Plays next: {t['title']}")
 
     def play_now(self, t):
         pos = self.index + 1
+        self._orig_after_current(t)
         self.queue.insert(pos, t)
         self.play_index(pos)
 
@@ -1203,15 +1345,25 @@ class App:
                 # The song keeps playing; it may have moved on while the radio loaded.
                 cur = self.current.get("id")
                 self.queue = self.queue[:self.index + 1] + [x for x in more if x["id"] != cur]
+                self._new_list_order(self.index + 1)
                 self._refresh_queue()
                 self.status(f"Radio from {t['title']}: {library.songs(len(more))} up next")
             else:
                 self.queue = [t] + more
+                self._new_list_order(1)
                 self.play_index(0)
 
         def fail(_e):
             self.status("Couldn't start a radio. Check your connection.")
         self.run_bg(self.ytm.radio, (t["id"],), done=done, fail=fail)
+
+    def _new_list_order(self, frm):
+        """A radio plays in its own order (like the phone app): shuffle goes off."""
+        self._orig = None
+        if getattr(self, "shuffle", False):
+            self.shuffle = False
+            if hasattr(self, "_mode_buttons"):
+                self._mode_buttons()
 
     def _playlist_menu(self, tracks):
         """The "Add to playlist" submenu: a new one, then every playlist."""
@@ -1320,13 +1472,13 @@ class App:
         acts = ttk.Frame(card, style="Card.TFrame")
         acts.grid(row=3, column=1, sticky="sw", pady=px((10, 0)))
         self.daily_play = self.icon_btn(acts, "play", lambda: self._play_shelf("daily"),
-                                        "Play Daily Mix", role="CARD", size=44, glyph=18, filled=True)
+                                        "Play Daily Mix", role="CARD", size=56, glyph=20, filled=True)
         self.daily_play.pack(side="left")
         self.daily_shuf = self.icon_btn(acts, "shuffle", lambda: self._play_shelf("daily", shuffle=True),
-                                        "Shuffle Daily Mix", role="CARD", size=40, glyph=20)
+                                        "Shuffle Daily Mix", role="CARD", size=48, glyph=20)
         self.daily_shuf.pack(side="left", padx=px((8, 0)))
         self.daily_more = self.icon_btn(acts, "more", lambda: self._shelf_menu("daily", self.daily_more),
-                                        "More", role="CARD", size=40, glyph=18)
+                                        "More", role="CARD", size=48, glyph=18)
         self.daily_more.pack(side="left", padx=px((4, 0)))
         for w in (card, self.daily_art, t):
             w.bind("<ButtonRelease-1>", lambda e: self.open_shelf("daily"))
@@ -1352,7 +1504,7 @@ class App:
                 more.grid(row=1, column=1, sticky="e")
             # Play all: icon only, on the title's line, at the right edge (v1.3.12)
             pa = self.icon_btn(hd, "play", lambda k=key: self._play_shelf(k), "Play all",
-                               size=36, glyph=16, filled=True)
+                               size=48, glyph=18, filled=True, dot=36)
             pa.grid(row=1, column=2, sticky="e", padx=px((8, 0)))
             body = ttk.Frame(f, style="Panel.TFrame")
             body.grid(row=1, column=0, sticky="ew", pady=px((8, 0)))
@@ -1606,16 +1758,29 @@ class App:
         hc.grid(row=0, column=0, sticky="ew")
         hc.bind("<Configure>", lambda e: self._coll_header())
         self._coll_color = None
-        hc.tag_bind("back", "<ButtonRelease-1>", lambda e: self.go_back())
-        hc.tag_bind("back", "<Enter>", lambda e: (hc.itemconfigure("backbg", fill=theme.mix(self._coll_top, "#000000", 0.35)),
-                                                  hc.config(cursor="hand2")))
-        hc.tag_bind("back", "<Leave>", lambda e: (hc.itemconfigure("backbg", fill=""),
-                                                  hc.config(cursor="")))
+        # Back is a 48 px circle: hit-tested by distance, since an unfilled canvas
+        # oval only reacts on its outline (the chevron's 2 px strokes were the target).
+        self._coll_back = (0, 0, 0)
+        self._coll_back_hov = False
+
+        def on_back(e):
+            cx, cy, r = self._coll_back
+            return (e.x - cx) ** 2 + (e.y - cy) ** 2 <= r * r
+
+        def hover(on):
+            if on == self._coll_back_hov:
+                return
+            self._coll_back_hov = on
+            hc.itemconfigure("backbg", fill=theme.mix(self._coll_top, "#000000", 0.35) if on else "")
+            hc.config(cursor="hand2" if on else "")
+        hc.bind("<Motion>", lambda e: hover(on_back(e)), add="+")
+        hc.bind("<Leave>", lambda e: hover(False), add="+")
+        hc.bind("<ButtonRelease-1>", lambda e: on_back(e) and self.go_back(), add="+")
         widgets.Tooltip(hc, "Back", tag="back")
         row = self.coll_actions = ttk.Frame(f, style="Panel.TFrame", padding=px((18, 6, 18, 8)))
         row.grid(row=1, column=0, sticky="ew")
         self.coll_play = self.icon_btn(row, "play", lambda: self.coll and self.play_list(self.coll["tracks"], 0),
-                                       "Play", size=52, glyph=20, filled=True)
+                                       "Play", size=56, glyph=20, filled=True)
         self.coll_play.pack(side="left")
         self.coll_shuf = self.icon_btn(row, "shuffle",
                                        lambda: self.coll and self.play_list(self.coll["tracks"], 0, shuffle=True),
@@ -1695,8 +1860,8 @@ class App:
             self._coll_grad = ImageTk.PhotoImage(col.resize((W, H)))
         hc.delete("all")
         hc.create_image(0, 0, image=self._coll_grad, anchor="nw")
-        size = H - px(48)
-        x0, y0 = px(18), px(40)
+        size = H - px(60)
+        x0, y0 = px(18), px(52)
         tracks = c["tracks"]
         art = None
         if c.get("tile"):
@@ -1719,10 +1884,13 @@ class App:
                        text=ellipsize(c["title"], fonts.display(tsize), tw))
         hc.create_text(tx, y0 + size - px(26) - px(tsize * 1.9), anchor="sw", fill=LYRIC,
                        font=fonts.mono(8), text=c.get("eyebrow", ""))
-        r, cx, cy = px(16), px(28), px(22)
-        hc.create_oval(cx - r, cy - r, cx + r, cy + r, outline="", fill="", tags=("back", "backbg"))
+        r, cx, cy = px(24), px(30), px(26)
+        self._coll_back = (cx, cy, r)
+        hov = theme.mix(top, "#000000", 0.35) if self._coll_back_hov else ""
+        hc.create_oval(cx - px(18), cy - px(18), cx + px(18), cy + px(18), outline="", fill=hov,
+                       tags=("back", "backbg"))
         import icons
-        icons.draw(hc, "back", cx, cy, px(16), "#ffffff", tag="back")
+        icons.draw(hc, "back", cx, cy, px(20), "#ffffff", tag="back")
 
     def _coll_render(self, keep=False):
         c = self.coll
@@ -2143,7 +2311,7 @@ class App:
             b.pack(side="left", padx=px((0, 6)))
             self.view_btns[key] = b
         self.view_btns["queue"].config(style="TabOn.TButton")
-        self.side_close = self.icon_btn(head, "close", self.close_side, "Close", size=30, glyph=12)
+        self.side_close = self.icon_btn(head, "close", self.close_side, "Close", size=30, glyph=15)
         self.side_close.pack(side="right")
         self.q_more = self.icon_btn(head, "more", self._queue_menu, "Up next options", size=30, glyph=16)
         self.q_more.pack(side="right")
@@ -2173,6 +2341,9 @@ class App:
         self.lyr_text.tag_configure("cur", foreground=ACCENT, font=fonts.semi(12))
         self.lyr_text.tag_configure("past", foreground=LYRIC_PAST)
         self.lyr_text.tag_configure("note", foreground=DIM, font=fonts.ui(9))
+        self._lyr_keep_line(self.lyr_text)
+        self.lyr_text.tag_configure("base")
+        self.lyr_text.tag_configure("src", foreground=DIM, font=fonts.ui(9))
         self.lyr_text.pack(fill="both", expand=True)
         self.lyr_text.bind("<Button-1>", self._lyric_click)
         self.lyr_text.config(state="disabled")
@@ -2180,7 +2351,10 @@ class App:
 
     def open_side(self, view=None):
         if self.root.winfo_width() < px(900):
-            self.status("Make the window wider to show Up next and Lyrics beside the page")
+            # No room for the side panel: show the view inside the full player.
+            if view and self.current:
+                if self.npf_mode != view:
+                    self.npf_set_mode(view)
             return self.open_np_full()
         if not self.side_open:
             self.side_open = True
@@ -2204,14 +2378,24 @@ class App:
         self.root.after(80, self._fit)
 
     def toggle_side(self, view):
+        if self.npf_open:
+            # The full player is up: Lyrics / Up next show inside it (the side panel
+            # would be hidden under it).
+            return self.npf_set_mode(view)
         if self.side_open and self.np_view == view:
             self.close_side()
         else:
             self.open_side(view)
 
     def _side_buttons(self):
-        self.queue_btn.set_on(self.side_open and self.np_view == "queue")
-        self.lyrics_btn.set_on(self.side_open and self.np_view == "lyrics")
+        """The bar's Lyrics / Up next light up for whichever is showing: in the side
+        panel, or inside the full player while it is up."""
+        mode = getattr(self, "npf_mode", None) if self.npf_open else None
+        for key, b in (("queue", self.queue_btn), ("lyrics", self.lyrics_btn)):
+            b.set_on(mode == key if self.npf_open else (self.side_open and self.np_view == key))
+        if getattr(self, "npf", None) is not None:
+            self.npf_lyr_btn.set_on(mode == "lyrics")
+            self.npf_q_btn.set_on(mode == "queue")
 
     def _queue_menu(self):
         acts = [("Save as playlist\u2026", self.save_playlist), ("Shuffle Up next", self._shuffle_rest),
@@ -2276,7 +2460,7 @@ class App:
         self.shuffle_btn.pack(side="left", padx=px((0, 6)))
         self.icon_btn(ctl, "prev", self.prev, "Previous", size=34, glyph=15).pack(side="left")
         self.play_btn = self.icon_btn(ctl, "play", self.toggle, lambda: "Pause" if self._playing() else "Play",
-                                      size=40, glyph=16, filled=True)
+                                      size=56, glyph=16, filled=True, dot=40)
         self.play_btn.pack(side="left", padx=px(8))
         self.icon_btn(ctl, "next", self.next, "Next", size=34, glyph=15).pack(side="left")
         self.repeat_btn = self.icon_btn(ctl, "repeat_one" if self.repeat == "one" else "repeat",
@@ -2313,7 +2497,7 @@ class App:
         self.vol_lbl = self.vol
         self.expand_btn = self.icon_btn(right, "up", self.toggle_np_full,
                                         lambda: "Close the player" if self.npf_open else "Open the player",
-                                        size=32, glyph=14)
+                                        size=32, glyph=16)
         self.expand_btn.grid(row=0, column=4, padx=px((2, 0)))
         # thin neon line along the top of the player bar
         self.neon = tk.Frame(bar, height=1, bg=ACCENT)
@@ -2430,6 +2614,8 @@ class App:
             it["tags"] = ["playing"] if i == self.index else []
             it["dur"] = it["dur"]
         self.q_list.set(items, keep=True)
+        if getattr(self, "npf", None) is not None:
+            self.npf_q.set([dict(it) for it in items], keep=True)
         if self.page == "library" and not self._lib_grid() and any(r["kind"] == "queue" for r in self.lib_rows[:4]):
             self._lib_render(keep_selection=True)
         elif self.page == "collection" and self.coll and self.coll["key"] == "queue":
@@ -2517,7 +2703,7 @@ class App:
         self._show_heart()
         self._load_art(t)
         self.lyr, self._lyr_line, self._lyr_for = None, -1, None
-        if self.np_view == "lyrics":
+        if self._lyrics_wanted():
             self._fetch_lyrics()
         self._presence()
         if self._lfm_on:
@@ -2544,7 +2730,13 @@ class App:
         else:
             self.player.play(url, headers, gain)
 
+    SKIP_DEBOUNCE_MS = 180   # a burst of skips starts only the song you land on
+
     def play_index(self, i, retry=False, fade=False):
+        """Make queue song i the current one. The UI updates at once; the audio of
+        the old song stops at once; only the newest request may start audio (each
+        has a generation number, stale stream lookups and starts are dropped), and
+        a burst of skips waits ~180 ms so only the last one is looked up."""
         if not 0 <= i < len(self.queue):
             return
         if not self.online and not self._is_saved(self.queue[i]):
@@ -2555,31 +2747,62 @@ class App:
                 self._offline_stop()
                 return
             i = j
+        self._play_gen += 1
+        gen = self._play_gen
+        if self._play_job:
+            self.root.after_cancel(self._play_job)
+            self._play_job = None
+        now = time.monotonic()
+        burst = now - self._play_at < self.SKIP_DEBOUNCE_MS / 1000.0 and not retry and not fade
+        self._play_at = now
         self.index = i
         t = self.queue[i]
         self._note_skip()
+        if not fade:
+            # never two songs at once: the old one stops now, not when the new one loads
+            self._drop_gapless()
+            self.player.stop()
+            self._fade_started = False
+        self._loading = gen
+        self._pending_seek = None
+        self._want_paused = False     # picking a song means play it
+        self._ended = False
         self._start_track(t)
         self.status(f"Loading {t['title']}\u2026")
+        if burst:
+            self._play_job = self.root.after(self.SKIP_DEBOUNCE_MS, lambda: self._begin_play(gen, i, retry, fade))
+        else:
+            self._begin_play(gen, i, retry, fade)
+
+    def _begin_play(self, gen, i, retry, fade):
+        self._play_job = None
+        if gen != self._play_gen or not 0 <= i < len(self.queue):
+            return
+        t = self.queue[i]
         tid = t["id"]
         xf = int(self.settings.get("crossfade", 0) or 0) if fade else 0
         gain = self._gain_now(tid)
         local = self.saved.get(tid)
         if local and os.path.isfile(local["file"]):  # downloaded: no internet needed
             self._retried = True
-            self._load(local["file"], None, xf, gain)
+            self._start_audio(gen, local["file"], None, xf, gain)
             self.status(f"Playing {t['title']}  (saved)")
             self.root.after(5000, lambda: self._prefetch_next(tid))
             return
 
         def done(hit):
-            if self.current and self.current["id"] == tid:
-                url, headers = hit
-                self._retried = retry
-                self._load(url, headers, xf, gain)
-                self.status(f"Playing {t['title']}")
-                self.root.after(5000, lambda: self._prefetch_next(tid))
+            if gen != self._play_gen:
+                return              # a newer request took over: never start this one
+            url, headers = hit
+            self._retried = retry
+            self._start_audio(gen, url, headers, xf, gain)
+            self.status(f"Playing {t['title']}")
+            self.root.after(5000, lambda: self._prefetch_next(tid))
 
         def fail(e):
+            if gen != self._play_gen:
+                return              # stale: must not skip or retry the song now playing
+            self._loading = None
             if not retry and "403" in str(e):  # expired URL, get a fresh one
                 self.ytm._stream_cache.pop(tid, None)
                 self.play_index(i, retry=True)
@@ -2587,8 +2810,24 @@ class App:
                 self.status(f"Unavailable, skipping: {t['title']}")
                 self.next()
             else:
+                self._set_play("\u25b6")
                 self._error(e)
         self.run_bg(self.ytm.stream_url, (tid, retry), done=done, fail=fail)
+
+    def _start_audio(self, gen, url, headers, xf, gain):
+        """The one place a song's audio starts; the newest request only."""
+        if gen != self._play_gen:
+            return
+        self._loading = None
+        self._load(url, headers, xf, gain)
+        # what the user did while it loaded still counts
+        if self._pending_seek is not None:
+            self.player.seek(self._pending_seek)
+            self._pending_seek = None
+        if self._want_paused:
+            self.player.deck.pause = True
+        self._set_play("\u25b6" if self.player.paused else "\u2016")
+        self._presence()
 
     def _advanced(self):
         """mpv went straight into the song we lined up (gapless)."""
@@ -2597,6 +2836,8 @@ class App:
         if i is None or not 0 <= i < len(self.queue):
             return self.next()
         self.counted = True  # the last song finished: never a skip
+        if self.current:
+            self.taste.completed(self.current)
         self.index = i
         t = self.queue[i]
         self._start_track(t)
@@ -2707,23 +2948,24 @@ class App:
 
     def _play_failed(self, code):
         """mpv couldn't open the stream (usually YouTube refused the URL)."""
-        if not self.current:
+        if not self.current or self._loading or self._play_job:
             return
         if not getattr(self, "_retried", False):
             self.ytm._stream_cache.pop(self.current["id"], None)
             self.status("Stream refused, trying again\u2026")
             self.play_index(self.index, retry=True)
         else:
+            self._ended = True
             self._set_play("\u25b6")
             self.status("YouTube refused the audio stream. Get the newest Ember "
                         "from Releases")
 
     def _note_skip(self):
-        """Leaving a song in its first 15 seconds counts as a skip."""
+        """Leaving a song in its first 30 seconds counts as a skip."""
         t = self.current
         if t and not self.counted:
             try:
-                if self.player.position() < 15:
+                if self.player.position() < taste_mod.SKIP_SECONDS:
                     self.taste.skipped(t)
             except Exception:
                 pass
@@ -2734,6 +2976,14 @@ class App:
             if self.queue:
                 self.play_index(max(self.index, 0))
             return
+        if self._loading or self._play_job:
+            # still looking up the stream: remember it, the song starts that way
+            self._want_paused = not self._want_paused
+            self._set_play("\u25b6" if self._want_paused else "\u2016")
+            return
+        if self._ended:
+            # the queue finished (or playback stopped): Play starts this song again
+            return self.play_index(self.index)
         self.player.toggle()
         self._set_play("\u25b6" if self.player.paused else "\u2016")
         self._presence()
@@ -2765,6 +3015,7 @@ class App:
         """Offline with no saved song left to play: stop and say why."""
         if self.current and not self.player.paused and not self._is_saved(self.current):
             self.player.toggle()
+        self._ended = True
         self._set_play("\u25b6")
         self.status("You're offline and no saved songs are left in the queue")
 
@@ -2836,16 +3087,32 @@ class App:
         step()
 
     def _autoplay(self, tracks):
-        known = {t["id"] for t in self.queue}
-        new = [t for t in tracks if t["id"] not in known]
+        # YouTube's next songs, minus what you skip, other uploads of songs already
+        # queued, non-music and over-represented artists (taste.fill)
+        seed = (self.current or {}).get("id", "")
+        try:
+            new = self.taste.fill(seed, tracks, limit=10, have=self.queue)
+        except Exception:
+            known = {t["id"] for t in self.queue}
+            new = [t for t in tracks if t["id"] not in known]
         if not new:
             self.status("Queue finished")
+            self._ended = True
             self._set_play("\u25b6")
             return
         self.queue.extend(new)
         self.play_index(self.index + 1)
 
+    def _stale_event(self):
+        """An end / error from mpv that belongs to a song we already left: a new
+        request is loading, or one started a moment ago."""
+        return bool(self._loading or self._play_job) or time.monotonic() - self._play_at < 0.8
+
     def _track_ended(self):
+        if self._stale_event():
+            return
+        if self.current:
+            self.taste.completed(self.current)
         if self.repeat == "one" and self.current:
             self.play_index(self.index)
         else:
@@ -2867,16 +3134,51 @@ class App:
         self._set_volume(v)
 
     def toggle_shuffle(self):
-        """Shuffle mixes up the songs after the current one, so you can see
-        what's coming in Up next."""
+        """Shuffle on: the current song stays first and every other song in Up next
+        follows in one random order, made once (next / previous walk it, nothing
+        repeats until all have played). Shuffle off: back to the original order,
+        carrying on from the current song. Edits made meanwhile are kept."""
         self.shuffle = not self.shuffle
-        if self.shuffle and self.index + 2 < len(self.queue):
-            rest = self.queue[self.index + 1:]
-            random.shuffle(rest)
-            self.queue[self.index + 1:] = rest
-            self._refresh_queue()
+        if self.shuffle:
+            self._shuffle_from_current()
+        else:
+            self._unshuffle()
         self._mode_buttons()
         self.status("Shuffle on" if self.shuffle else "Shuffle off")
+
+    def _shuffle_from_current(self, orig=None):
+        q = list(self.queue) if orig is None else list(orig)
+        self._orig = q
+        cur = self.queue[self.index] if 0 <= self.index < len(self.queue) else None
+        rest = [t for t in self.queue if t is not cur]
+        random.shuffle(rest)
+        self.queue = ([cur] if cur is not None else []) + rest
+        self.index = 0 if cur is not None else -1
+        self._refresh_queue()
+
+    def _unshuffle(self):
+        orig, self._orig = getattr(self, "_orig", None), None
+        if not orig:
+            return
+        # the original order, minus songs removed while shuffled, plus songs added
+        # (in the order they were added); multiset by identity, so a song that is
+        # in the queue twice stays twice
+        left = {}
+        for t in self.queue:
+            left[id(t)] = left.get(id(t), 0) + 1
+        out = []
+        for t in orig:
+            if left.get(id(t), 0):
+                left[id(t)] -= 1
+                out.append(t)
+        for t in self.queue:
+            if left.get(id(t), 0):
+                left[id(t)] -= 1
+                out.append(t)
+        cur = self.queue[self.index] if 0 <= self.index < len(self.queue) else None
+        self.queue = out
+        self.index = next((k for k, t in enumerate(out) if t is cur), max(0, min(self.index, len(out) - 1)))
+        self._refresh_queue()
 
     def cycle_repeat(self):
         self.repeat = {"off": "all", "all": "one", "one": "off"}[self.repeat]
@@ -2896,20 +3198,19 @@ class App:
             self.status(f"Couldn't open it: {str(e)[:60]}")
 
     def show_help(self):
-        """Keyboard shortcuts and what Ember is: from the \u2699 menu or F1."""
+        """Keyboard shortcuts (F1, or Settings > About). Everything else about Ember
+        lives once, in Settings > About."""
         if getattr(self, "_help", None) and self._help.winfo_exists():
             self._help.lift()
             return
-        win, body = self._dialog("Ember \u00b7 shortcuts and about")
+        win, body = self._dialog("Keyboard shortcuts")
         self._help = win
         p = self.pal
-        ttk.Label(body, text="Ember", style="Logo.TLabel").pack(anchor="w")
-        ttk.Label(body, text=f"Version {VERSION}  \u00b7  free and open source (GPL-3.0)",
-                  style="Dim.TLabel").pack(anchor="w", pady=px((2, 12)))
         keys = (("Space", "play / pause"), ("Ctrl + \u2192 / \u2190", "next / previous"),
                 ("Ctrl + \u2191 / \u2193", "volume"), ("Ctrl + S", "shuffle"),
                 ("Ctrl + R", "repeat"), ("Ctrl + F", "search"), ("Ctrl + 1 / 2 / 3", "Home / Search / Library"),
                 ("Ctrl + Q", "Up next"), ("Ctrl + L", "lyrics"), ("Ctrl + N", "full player"),
+                ("F11" if not MAC else "F11 / Ctrl + Cmd + F", "fullscreen"), ("Esc", "close / leave fullscreen"),
                 ("Backspace", "back"), ("Double-click", "play / open"),
                 ("Right-click" if not MAC else "Right-click / Ctrl-click", "more options"),
                 ("Media keys", "play / pause, next, previous"))
@@ -2920,19 +3221,6 @@ class App:
                      ).grid(row=i, column=0, sticky="w", padx=px((0, 14)))
             tk.Label(grid, text=what, bg=p["PANEL"], fg=p["FG"], font=fonts.ui(10)
                      ).grid(row=i, column=1, sticky="w")
-        ttk.Label(body, text="Your settings, playlists and history stay on this computer.",
-                  style="Dim.TLabel").pack(anchor="w", pady=px((12, 10)))
-        row = ttk.Frame(body, style="Panel.TFrame")
-        row.pack(anchor="w")
-        ttk.Button(row, text="Report a problem", style="Accent.TButton",
-                   command=lambda: webbrowser.open(ISSUES)).pack(side="left")
-        ttk.Button(row, text="Open log", command=lambda: self._open_path(
-            crashlog.LOG if os.path.exists(crashlog.LOG) else storage.DATA)
-        ).pack(side="left", padx=px(6))
-        ttk.Button(row, text="Data folder", command=lambda: self._open_path(storage.DATA)
-                   ).pack(side="left")
-        ttk.Label(body, text="Not affiliated with YouTube or Google.",
-                  style="Dim.TLabel").pack(anchor="w", pady=px((12, 0)))
         win.bind("<Escape>", lambda e: win.destroy())
         self._center(win, third=True)
 
@@ -2943,6 +3231,13 @@ class App:
             self.play_index(self.index - 1)
 
     def _seek_release(self, e=None):
+        if self._loading or self._play_job:
+            # seeking before the song has loaded: it starts from there
+            dur = parse_dur((self.current or {}).get("duration"))
+            if dur:
+                self._pending_seek = self.seek_var.get() / 100 * dur
+            self.seeking = False
+            return
         dur = self.player.duration()
         if dur:
             self.player.seek(self.seek_var.get() / 100 * dur)
@@ -2955,10 +3250,21 @@ class App:
         # Two updates a second keeps CPU near zero (four while lyrics are open).
         now = time.monotonic()
         step, self._last_tick = now - self._last_tick, now
+        hidden = self._hidden()
         try:
             pos, dur = self.player.position(), self.player.duration()
             playing = bool(self.current) and bool(pos) and not self.player.paused
+            if hidden:
+                # Minimised: no drawing at all, only what keeps the music going
+                # (gapless / crossfade into the next song, counting plays, scrobbles).
+                self._tick_audio(pos, dur, playing, step)
+                return
             self.eq.step(playing)
+            # the play/pause icon follows the player (media keys, mpv pausing on its own)
+            if self.current and not (self._loading or self._play_job):
+                want = "play" if (self._ended or self.player.paused) else "pause"
+                if self.play_btn.icon != want:
+                    self._set_play("\u25b6" if want == "play" else "\u2016")
             p, d = fmt(pos), fmt(dur)
             if p != self.pos_lbl.cget("text"):  # skip redraws when nothing changed
                 self.pos_lbl.config(text=p)
@@ -2970,24 +3276,35 @@ class App:
                 txt = f"{p}  /  {d}"
                 if txt != self.npf_time.cget("text"):
                     self.npf_time.config(text=txt)
-            # 30 seconds in (or most of a short song) counts as a play.
-            if self.current and not self.counted and pos and (
-                    pos > 30 or (dur and pos > dur * 0.6)):
-                self.counted = True
-                self.taste.played(self.current)
-            if playing:
-                self._listen += min(step, 2.0)
-                if self._lfm_on and not self._scrobbled and \
-                        lastfm.should_scrobble(self._listen, dur):
-                    self._scrobbled = True
-                    self.run_bg(lastfm.scrobble, (self.current, self._started_at, dur),
-                                fail=lambda e: None)
-            self._transition_check(pos, dur)
-            if self.lyr and self.np_view == "lyrics":
+            self._tick_audio(pos, dur, playing, step)
+            if self.lyr and self._lyrics_wanted():
                 self._lyrics_follow(pos)
         except Exception:
             pass
-        self.root.after(250 if self.np_view == "lyrics" else 500, self._tick)
+        finally:
+            self.root.after(1000 if hidden else 250 if self._lyrics_wanted() else 500, self._tick)
+
+    def _tick_audio(self, pos, dur, playing, step):
+        # 30 seconds in (or most of a short song) counts as a play.
+        if self.current and not self.counted and pos and (
+                pos > 30 or (dur and pos > dur * 0.6)):
+            self.counted = True
+            self.taste.played(self.current)
+        if playing:
+            self._listen += min(step, 2.0)
+            if self._lfm_on and not self._scrobbled and \
+                    lastfm.should_scrobble(self._listen, dur):
+                self._scrobbled = True
+                self.run_bg(lastfm.scrobble, (self.current, self._started_at, dur),
+                            fail=lambda e: None)
+        self._transition_check(pos, dur)
+
+    def _hidden(self):
+        """The window is minimised (or otherwise not on screen)."""
+        try:
+            return self.root.state() in ("iconic", "withdrawn") or not self.root.winfo_viewable()
+        except tk.TclError:
+            return False
 
     def _set_np_title(self):
         """One line each in the miniplayer, cut with \u2026 to the room it has."""
@@ -3016,48 +3333,91 @@ class App:
         self._npf_photo = None
         self._npf_size = 0
         self._npf_bg = PANEL
-        head = tk.Frame(f, bd=0)
+        head = tk.Frame(f, bd=0, height=px(48))
         head.pack(fill="x", padx=px(16), pady=px((12, 0)))
         self.npf_head = head
-        self.npf_close = IconButton(head, "down", self.close_np_full, tip="Close (Esc)", size=36,
-                                    glyph=16, bg=PANEL, fg=LYRIC)
+        self.npf_close = IconButton(head, "down", self.close_np_full, tip="Close (Esc)", size=48,
+                                    glyph=26, bg=PANEL, fg=LYRIC)
         self.npf_close.pack(side="left")
+        # centred on the window, not on what's left beside the close button
         self.npf_label = tk.Label(head, text="NOW PLAYING", font=fonts.mono(9))
-        self.npf_label.pack(side="left", expand=True)
-        self.npf_more = IconButton(head, "more", lambda: self.current and self._song_menu_at(self.npf_more),
-                                   tip="More", size=36, glyph=16, bg=PANEL, fg=LYRIC)
-        self.npf_more.pack(side="right")
-        self.npf_cover = tk.Label(f, bd=0, cursor="fleur")
-        self.npf_cover.pack(pady=px((10, 12)), expand=True)
-        self.npf_title = tk.Label(f, text="", font=fonts.semi(18), wraplength=px(560),
-                                  justify="center")
-        self.npf_title.pack(padx=px(24))
-        self.npf_artist = tk.Label(f, text="", font=fonts.ui(12), wraplength=px(560),
-                                   justify="center")
-        self.npf_artist.pack(padx=px(24), pady=px((2, 8)))
-        self.npf_time = tk.Label(f, text="0:00  /  0:00", font=fonts.mono(10))
+        self.npf_label.place(relx=0.5, rely=0.5, anchor="center")
+        # Cover, titles and controls are one block, centred as a whole in the space
+        # under the header (no dead band between the cover and the title).
+        body = self.npf_body = tk.Frame(f, bd=0)
+        body.pack(fill="both", expand=True)
+        stage = self.npf_stage = tk.Frame(body, bd=0)
+        stage.place(relx=0.5, rely=0.5, anchor="center")
+        # The art row: the cover alone, or (Lyrics / Up next on) the cover with the
+        # view beside it on a wide window, or the view in the cover's place on a narrow one.
+        art = self.npf_art_row = tk.Frame(stage, bd=0)
+        art.pack(pady=px((0, 24)))
+        self.npf_cover = tk.Label(art, bd=0, cursor="fleur")
+        self.npf_cover.pack(side="left")
+        self.npf_mode = None      # None, "lyrics" or "queue": the view shown inside the player
+        self.npf_panel = tk.Frame(art, bd=0, width=px(300), height=px(300))
+        self.npf_panel.pack_propagate(False)
+        self.npf_lyr = tk.Text(self.npf_panel, bd=0, highlightthickness=0, wrap="word", cursor="hand2",
+                               font=fonts.ui(15), padx=px(12), pady=px(8), spacing1=px(6),
+                               spacing3=px(6), height=1, width=1)
+        self.npf_lyr.tag_configure("base", justify="center")
+        self.npf_lyr.tag_configure("cur", foreground=ACCENT, font=fonts.semi(17))
+        self.npf_lyr.tag_configure("past", foreground=LYRIC_PAST)
+        self.npf_lyr.tag_configure("note", foreground=LYRIC, font=fonts.ui(13))   # loading / none
+        self.npf_lyr.tag_configure("src", foreground=LYRIC_PAST, font=fonts.mono(9))
+        self.npf_lyr.bind("<Button-1>", self._lyric_click)
+        self.npf_lyr.config(state="disabled")
+        self._lyr_keep_line(self.npf_lyr)
+        self.npf_q = TrackList(self, self.npf_panel, cols=("artist", "dur"), cover=40)
+        self.npf_q.tree.configure(style="Npf.Ember.Treeview")
+        self.npf_q.frame.configure(style="Npf.TFrame")
+        # no scrollbar on the cover-coloured player (the wheel scrolls; a cut row shows there is more)
+        self.npf_q.sb.grid_forget()
+        self.npf_q._sb_set = lambda a, b: None
+        self.npf_q.tree.configure(yscrollcommand="")
+        self.npf_q.tree.column("#0", width=px(220), minwidth=px(100))
+        self.npf_q.tree.column("artist", width=px(120))
+        self.npf_q.on_activate = lambda i: self.play_index(i)
+        self.npf_q.on_menu = self._queue_row_menu
+        self.npf_title = tk.Label(stage, text="", font=fonts.semi(18), justify="center")
+        self.npf_title.pack()
+        self.npf_artist = tk.Label(stage, text="", font=fonts.ui(12), justify="center")
+        self.npf_artist.pack(pady=px((4, 8)))
+        self.npf_time = tk.Label(stage, text="0:00  /  0:00", font=fonts.mono(10))
         self.npf_time.pack()
-        ctl = tk.Frame(f, bd=0)
-        ctl.pack(pady=px((8, 18)))
+        # Like | shuffle prev PLAY next repeat | more: mirror-symmetric around Play.
+        ctl = tk.Frame(stage, bd=0)
+        ctl.pack(pady=px((12, 0)))
         self.npf_ctl = ctl
         mk = lambda *a, **k: IconButton(ctl, *a, bg=PANEL, fg=LYRIC, **k)  # noqa: E731
-        self.npf_shuffle = mk("shuffle", self.toggle_shuffle, tip="Shuffle", size=44, glyph=20, on=self.shuffle)
-        self.npf_shuffle.pack(side="left", padx=px((0, 10)))
+        self.npf_like = mk("heart", self.toggle_like, tip="Like", size=48, glyph=22)
+        self.npf_shuffle = mk("shuffle", self.toggle_shuffle, tip="Shuffle", size=48, glyph=20, on=self.shuffle)
         self.npf_prev = mk("prev", self.prev, tip="Previous", size=48, glyph=20)
-        self.npf_prev.pack(side="left")
         self.npf_play = mk("play", self.toggle, tip="Play / pause", size=64, glyph=24, filled=True)
-        self.npf_play.pack(side="left", padx=px(12))
         self.npf_next = mk("next", self.next, tip="Next", size=48, glyph=20)
-        self.npf_next.pack(side="left")
         self.npf_repeat = mk("repeat_one" if self.repeat == "one" else "repeat", self.cycle_repeat,
-                             tip="Repeat", size=44, glyph=20, on=self.repeat != "off")
-        self.npf_repeat.pack(side="left", padx=px((10, 0)))
-        self.npf_like = mk("heart", self.toggle_like, tip="Like", size=44, glyph=22)
-        self.npf_like.pack(side="left", padx=px((18, 0)))
+                             tip="Repeat", size=48, glyph=20, on=self.repeat != "off")
+        self.npf_more = mk("more", lambda: self.current and self._song_menu_at(self.npf_more),
+                           tip="More", size=48, glyph=20)
+        row = (self.npf_like, self.npf_shuffle, self.npf_prev, self.npf_play, self.npf_next,
+               self.npf_repeat, self.npf_more)
+        gaps = (0, 20, 8, 12, 12, 8, 20)   # px before each button, mirrored around Play
+        for i, (b, g) in enumerate(zip(row, gaps)):
+            b.grid(row=0, column=i, padx=(px(g), 0))
+        # Lyrics | Up next: a second, smaller row centred under Play, so the main row
+        # stays mirror-symmetric around it. They show the view inside the player.
+        views = self.npf_views = tk.Frame(stage, bd=0)
+        views.pack(pady=px((8, 0)))
+        self.npf_lyr_btn = IconButton(views, "lyrics", lambda: self.npf_set_mode("lyrics"),
+                                      tip="Lyrics (Ctrl+L)", size=48, glyph=18, bg=PANEL, fg=LYRIC)
+        self.npf_q_btn = IconButton(views, "queue", lambda: self.npf_set_mode("queue"),
+                                    tip="Up next (Ctrl+Q)", size=48, glyph=18, bg=PANEL, fg=LYRIC)
+        self.npf_lyr_btn.grid(row=0, column=0, padx=(0, px(8)))
+        self.npf_q_btn.grid(row=0, column=1, padx=(px(8), 0))
         self.npf_btns = (self.npf_close, self.npf_more, self.npf_shuffle, self.npf_prev, self.npf_play,
-                         self.npf_next, self.npf_repeat, self.npf_like)
+                         self.npf_next, self.npf_repeat, self.npf_like, self.npf_lyr_btn, self.npf_q_btn)
         # Drag the header or the cover down to close; it follows the mouse.
-        for w in (head, self.npf_label, self.npf_cover, f):
+        for w in (head, self.npf_label, self.npf_cover, f, body, stage, art):
             w.bind("<ButtonPress-1>", self._npf_press, add="+")
             w.bind("<B1-Motion>", self._npf_motion, add="+")
             w.bind("<ButtonRelease-1>", self._npf_release, add="+")
@@ -3084,8 +3444,17 @@ class App:
                 rgb = tuple(int(c2[i:i + 2], 16) for i in (1, 3, 5))
                 bg = glass._hex(glass._darken_until(rgb, (214, 214, 214), 4.5))
         self._npf_bg = bg
-        for w in (self.npf, self.npf_head, self.npf_ctl, self.npf_cover):
+        for w in (self.npf, self.npf_head, self.npf_body, self.npf_stage, self.npf_ctl, self.npf_cover,
+                  self.npf_art_row, self.npf_panel, self.npf_views):
             w.config(bg=bg)
+        self.npf_lyr.config(bg=bg, fg=LYRIC, selectbackground=bg, inactiveselectbackground=bg)
+        self.npf_lyr.tag_configure("cur", foreground=self.pal["ACCENT"])
+        s = ttk.Style()
+        s.configure("Npf.Ember.Treeview", background=bg, fieldbackground=bg)
+        s.map("Npf.Ember.Treeview", background=[("selected", theme.mix(bg, "#ffffff", 0.12))],
+              foreground=[("selected", FG)])
+        s.configure("Npf.TFrame", background=bg)
+        self.npf_q.tree.tag_configure("hover", background=theme.mix(bg, "#ffffff", 0.07))
         self.npf_label.config(bg=bg, fg=ACCENT if self.glass_on or not self.current else LYRIC)
         self.npf_title.config(bg=bg, fg=FG)
         self.npf_artist.config(bg=bg, fg=LYRIC)   # lighter than DIM: readable on tinted glass
@@ -3094,31 +3463,107 @@ class App:
             b.recolor(bg)
 
     def _npf_texts(self):
+        """One line each, cut with \u2026 to the width the block can take, so a long
+        title never pushes the controls off the bottom."""
         t = self.current
-        self.npf_title.config(text=t["title"] if t else "Nothing playing")
-        self.npf_artist.config(text=t["artist"] if t else "")
+        w = max(px(240), min(self.root.winfo_width() - px(96), px(900)))
+        self.npf_title.config(text=ellipsize(t["title"], fonts.semi(18), w) if t else "Nothing playing")
+        self.npf_artist.config(text=ellipsize(t["artist"], fonts.ui(12), w) if t else "")
+
+    NPF_GAP = 48    # between the cover and the Lyrics / Up next view beside it
+
+    def _npf_wide(self):
+        """Lyrics / Up next go beside the cover on a wide window, in its place on a narrow one."""
+        return self.root.winfo_width() >= px(900)
 
     def _npf_art(self):
-        """Fit the big cover to the window; only rebuilt when its size changes."""
+        """Fit the big cover (and the Lyrics / Up next view) to the room the header,
+        titles and controls leave; only rebuilt when a size, the view or the song changes."""
         if getattr(self, "npf", None) is None:
             return
         h = self.root.winfo_height() - self._npf_bar_h()
         w = self.root.winfo_width()
-        size = int(max(px(120), min(w * 0.55, h - px(260), 560)))
+        # everything in the block except the art row, measured (scales with the display)
+        rest = (self.npf_head.winfo_reqheight() + px(12) + px(24) + self.npf_title.winfo_reqheight()
+                + self.npf_artist.winfo_reqheight() + px(12) + self.npf_time.winfo_reqheight()
+                + px(12) + self.npf_ctl.winfo_reqheight() + px(8) + self.npf_views.winfo_reqheight()
+                + px(40))
+        mode, wide = self.npf_mode, self._npf_wide()
+        room_w = w - px(96)
+        if mode and wide:
+            room_w = (room_w - px(self.NPF_GAP)) // 2
+        size = int(max(px(120), min(room_w, h - rest, px(560))))
         url = (self.current or {}).get("thumb")
         img = self.art_big.get(url) if url else None
-        key = (url, size)
+        key = (url, size, img is None, w, mode, wide)
         if key == getattr(self, "_npf_key", None):
             return
         self._npf_key = key
+        self._npf_texts()
+        # the art row: [cover], [cover gap view] or [view]
+        show_cover = not mode or wide
+        self.npf_cover.pack_forget()
+        self.npf_panel.pack_forget()
+        if show_cover:
+            self.npf_cover.pack(side="left")
+        if mode:
+            pw = size if wide else int(max(px(240), min(w - px(96), px(640))))
+            self.npf_panel.config(width=pw, height=size)
+            # Up next's columns share the box exactly (a Treeview never shrinks to fit):
+            # title, then artist (dropped when the box is small), then the time.
+            q = self.npf_q.tree
+            dur = px(54)
+            show_artist = pw >= px(380)
+            q.configure(displaycolumns=("artist", "dur") if show_artist else ("dur",))
+            title_w = int((pw - dur) * (0.6 if show_artist else 1.0))
+            q.column("#0", width=title_w, minwidth=px(60))
+            q.column("artist", width=max(px(40), pw - dur - title_w - px(2)), minwidth=px(30))
+            q.column("dur", width=dur)
+            self.npf_q.narrow = not show_artist
+            self.npf_panel.pack(side="left", padx=(px(self.NPF_GAP), 0) if wide else 0)
+            self.npf_q.frame.pack_forget()
+            self.npf_lyr.pack_forget()
+            if mode == "queue":
+                self.npf_q.frame.pack(fill="both", expand=True)
+                self.root.after_idle(self._npf_q_show_current)
+            else:
+                # a loading / "no lyrics" line sits in the middle of the box, not at its top
+                self.npf_lyr.tag_configure("note", spacing1=max(0, size // 2 - px(24)))
+                self.npf_lyr.pack(fill="both", expand=True)
+                self.root.after_idle(lambda: self._lyr_line >= 0 and self._lyrics_scroll(self._lyr_line))
+        if not show_cover:
+            return
         if img is None:
             self._npf_photo = tk.PhotoImage(width=size, height=size)
             self.npf_cover.config(image=self._npf_photo, bg="#333333")
             return
         self._npf_photo = ImageTk.PhotoImage(img.resize((size, size), Image.LANCZOS))
         self.npf_cover.config(image=self._npf_photo, bg=self._npf_bg)
-        self.npf_title.config(wraplength=max(px(240), w - px(80)))
-        self.npf_artist.config(wraplength=max(px(240), w - px(80)))
+
+    def npf_set_mode(self, mode):
+        """Lyrics / Up next inside the full player; the same button again goes back
+        to the cover alone."""
+        mode = None if mode == self.npf_mode else mode
+        self.npf_mode = mode
+        if mode == "lyrics" and self.current and self._lyr_for != self.current["id"]:
+            self._fetch_lyrics()
+        elif mode == "lyrics" and not self.current:
+            self._lyr_set([("Play a song to see its lyrics.", "note")])
+        self._npf_key = None
+        self._npf_art()
+        self._side_buttons()
+
+    def _npf_q_show_current(self):
+        t = self.npf_q.tree
+        iid = str(self.index)
+        if t.exists(iid):
+            t.see(iid)
+            # the playing song at the top of the view, Up next under it
+            try:
+                n = max(len(self.queue), 1)
+                t.yview_moveto(max(0.0, self.index / n))
+            except tk.TclError:
+                pass
 
     def _npf_bar_h(self):
         try:
@@ -3164,7 +3609,12 @@ class App:
         self.npf_play.morph = self.play_btn.morph
         self.npf_shuffle.set_on(self.shuffle, animate=False)
         self.npf_repeat.set_on(self.repeat != "off", animate=False)
+        self.npf_time.config(text=f"{self.pos_lbl.cget('text')}  /  {self.dur_lbl.cget('text')}")
         self.expand_btn.set_icon("down")
+        if self.npf_mode == "lyrics" and self.current and self._lyr_for != self.current["id"]:
+            self._fetch_lyrics()
+        self._lyr_line = -2 if self._lyr_line >= 0 else self._lyr_line   # re-mark the sung line
+        self._side_buttons()
 
     def open_np_full(self):
         if not self.current:
@@ -3184,6 +3634,7 @@ class App:
             self.npf.place_forget()
             self.npf_open = False
             self.expand_btn.set_icon("up")
+            self._side_buttons()
         self._npf_animate(self._npf_closed_off(), ms=200, then=gone)
 
     def toggle_np_full(self):
@@ -3293,14 +3744,21 @@ class App:
                     self._lyrics_scroll(self._lyr_line)
         slide()
 
+    def _lyr_texts(self):
+        """The lyrics views: the side panel's and the full player's."""
+        return [t for t in (getattr(self, "lyr_text", None), getattr(self, "npf_lyr", None)) if t is not None]
+
+    def _lyrics_wanted(self):
+        return self.np_view == "lyrics" or (self.npf_open and getattr(self, "npf_mode", None) == "lyrics")
+
     def _lyr_set(self, parts):
-        t = self.lyr_text
-        t.config(state="normal")
-        t.delete("1.0", "end")
-        for text, tag in parts:
-            t.insert("end", text, tag)
-        t.config(state="disabled")
-        t.yview_moveto(0)
+        for t in self._lyr_texts():
+            t.config(state="normal")
+            t.delete("1.0", "end")
+            for text, tag in parts:
+                t.insert("end", fonts.safe(text), (tag, "base") if tag else ("base",))
+            t.config(state="disabled")
+            t.yview_moveto(0)
 
     def _fetch_lyrics(self):
         t = self.current
@@ -3321,42 +3779,101 @@ class App:
             parts = [(p + "\n", tag) for p, tag in parts]
             src = res.get("source", "")
             note = ("synced" if res.get("synced") else "not synced") + (f" \u00b7 {src}" if src else "")
-            self._lyr_set(parts + [("\n" + note, "note")])
+            self._lyr_set(parts + [("\n" + note, "src")])
             self._lyr_line = -1
         self.run_bg(lyrics.get, (dict(t), self.ytm), done=done,
                     fail=lambda e: self._lyr_set([("Couldn't load lyrics.", "note")]))
 
     def _lyrics_follow(self, pos):
-        if not self.lyr.get("synced"):
+        if not self.lyr or not self.lyr.get("synced"):
             return
         i = lyrics.line_at(self.lyr["lines"], pos + 0.25)
         if i == self._lyr_line:
             return
-        t = self.lyr_text
-        t.tag_remove("cur", "1.0", "end")
-        t.tag_remove("past", "1.0", "end")
-        if i > 0:
-            t.tag_add("past", "1.0", f"{i + 1}.0")
+        for t in self._lyr_texts():
+            t.tag_remove("cur", "1.0", "end")
+            t.tag_remove("past", "1.0", "end")
+            if i > 0:
+                t.tag_add("past", "1.0", f"{i + 1}.0")
+            if i >= 0:
+                t.tag_add("cur", f"{i + 1}.0", f"{i + 1}.end")
         if i >= 0:
-            t.tag_add("cur", f"{i + 1}.0", f"{i + 1}.end")
             self._lyrics_scroll(i)
         self._lyr_line = i
 
+    def _lyr_keep_line(self, t):
+        """When a lyrics view appears or changes size (fullscreen, scaling, a new
+        window size), bring the sung line back into view once it settles."""
+        jobs = self.__dict__.setdefault("_lyr_cfg_jobs", {})
+
+        def later(_e=None):
+            if jobs.get(t):
+                self.root.after_cancel(jobs.pop(t))
+
+            def go():
+                jobs.pop(t, None)
+                if self._lyr_line >= 0 and t.winfo_ismapped():
+                    self._lyrics_scroll(self._lyr_line)
+            jobs[t] = self.root.after(80, go)
+        t.bind("<Map>", later, add="+")
+        t.bind("<Configure>", later, add="+")
+
     def _lyrics_scroll(self, i):
-        """Keep the sung line a little above the middle."""
-        n = max(len(self.lyr["lines"]) if self.lyr else 1, 1)
+        """Keep the sung line a little above the middle of each lyrics view
+        (measured in pixels, so wrapped lines and the bigger current line count)."""
+        for t in self._lyr_texts():
+            if not t.winfo_ismapped():
+                continue
+            try:
+                def ypx(a, b):
+                    r = t.count(a, b, "update", "ypixels")
+                    return (r[0] if isinstance(r, tuple) else r) or 0
+                total = ypx("1.0", "end")
+                if total <= 0:
+                    continue
+                y = ypx("1.0", f"{i + 1}.0")
+                view = max(t.winfo_height(), 1)
+                # top of the view on a line's edge, so no half-cut line sits at the top
+                j = i
+                while j > 0 and y - ypx("1.0", f"{j}.0") <= view * 0.4:
+                    j -= 1
+                top = ypx("1.0", f"{j + 1}.0") if j < i else y
+                self._lyr_glide(t, max(0.0, min(1.0, top / total)))
+            except tk.TclError:
+                pass
+
+    def _lyr_glide(self, t, target, ms=320):
+        """Ease a lyrics view to `target` (a yview fraction) instead of jumping."""
+        jobs = self.__dict__.setdefault("_lyr_jobs", {})
+        if jobs.get(t):
+            self.root.after_cancel(jobs.pop(t))
         try:
-            first, last = self.lyr_text.yview()
-            shown = max(last - first, 0.05)
+            start = t.yview()[0]
         except tk.TclError:
-            shown = 0.3
-        self.lyr_text.yview_moveto(max(0.0, (i + 0.5) / (n + 2) - shown * 0.4))
+            return
+        if abs(target - start) < 1e-4:
+            return
+        t0 = time.monotonic()
+
+        def step():
+            k = min(1.0, (time.monotonic() - t0) * 1000 / ms)
+            e = 1 - (1 - k) ** 3
+            try:
+                t.yview_moveto(start + (target - start) * e)
+            except tk.TclError:
+                jobs.pop(t, None)
+                return
+            if k < 1.0:
+                jobs[t] = self.root.after(15, step)
+            else:
+                jobs.pop(t, None)
+        step()
 
     def _lyric_click(self, e):
         """Tap a synced line to jump there."""
         if not self.lyr or not self.lyr.get("synced"):
             return
-        line = int(self.lyr_text.index(f"@{e.x},{e.y}").split(".")[0]) - 1
+        line = int(e.widget.index(f"@{e.x},{e.y}").split(".")[0]) - 1
         if 0 <= line < len(self.lyr["lines"]):
             self.player.seek(self.lyr["lines"][line][0])
             self._fade_started = False
@@ -3531,29 +4048,35 @@ class App:
             self._apply_glass(glass.default_backdrop())
             self._npf_art()
             return
-        if url in self.art_cache:
+        if url in self.art_cache and url in self.art_small and url in self.art_big:
             self.art_label.config(image=self.art_cache[url])
             self._apply_glass(self.art_small[url])
             self._npf_art()
             return
 
-        big_url = art_url(t)
+        tries = big_art_urls(t)
 
         def fetch():
             # The thumb is ~60 px, so the card used to show a tiny, blurry cover.
-            # Get a big one (also used by the full-window player), falling back.
+            # Get the biggest one there is (the full player draws it up to 840 px at
+            # 150%), falling back step by step.
             img = None
-            for u in (big_url, url):
+            for u in tries:
                 try:
                     data = urllib.request.urlopen(u, timeout=10).read()
-                    img = Image.open(io.BytesIO(data)).convert("RGB")
-                    break
+                    im = Image.open(io.BytesIO(data)).convert("RGB")
                 except Exception:
                     continue
+                if img is None or min(im.size) > min(img.size):
+                    img = im
+                if min(img.size) >= 600:
+                    break
             if img is None:
                 raise OSError("cover not available")
+            img = coverlib.square(img)   # video thumbs are 4:3 / 16:9 with bars: keep the square
             big = img.copy()
-            big.thumbnail((544, 544))
+            cap = max(600, px(560))      # the biggest the full player draws it
+            big.thumbnail((cap, cap), Image.LANCZOS)
             card = img.copy()
             card.thumbnail((ART, ART))  # resize once, cache the result
             return card, glass.backdrop(img), big  # blur off the UI thread
@@ -3561,13 +4084,12 @@ class App:
         def show(res):
             img, small, big = res
             photo = ImageTk.PhotoImage(img)
-            if len(self.art_cache) > 50:
-                self.art_cache.clear()
-                self.art_small.clear()
-                self.art_big.clear()
-            self.art_cache[url] = photo
-            self.art_small[url] = small
-            self.art_big[url] = big
+            # LRU: the big covers are up to 840 px each, so only the last few stay.
+            for d, v, cap in ((self.art_cache, photo, 40), (self.art_small, small, 40), (self.art_big, big, 6)):
+                d[url] = v
+                d.move_to_end(url)
+                while len(d) > cap:
+                    d.popitem(last=False)
             if self.current is t:
                 self.art_label.config(image=photo)
                 self._apply_glass(small)
@@ -3620,6 +4142,11 @@ class App:
             return self.status(f"Already in {name}")
         # Adding songs keeps the playlist's place: only the songs change.
         self.playlists[name] = have + new
+        for t in new:                # a playlist add says "I want this again"
+            try:
+                self.taste.added(t)
+            except Exception:
+                pass
         storage.save_playlists(self.playlists)
         if name in self._offline_names():
             self.download_playlist(name, quiet=True)
@@ -3879,12 +4406,11 @@ class App:
                 pass
         cap.trace_add("write", set_cap)
 
-        head("Discord")
+        head("Connections")
         check("Show what I'm listening to on Discord", "discord", self._presence, default=True)
         if not discord_rpc.DISCORD_CLIENT_ID:
             note("Rich Presence needs Ember's Discord app ID, which this build doesn't have yet.")
 
-        head("Last.fm")
         conf, info = lastfm.load(), lastfm.status()
         lf_status = ttk.Label(body, style="Dim.TLabel", wraplength=px(380), justify="left")
 
@@ -3956,8 +4482,10 @@ class App:
         ttk.Button(about, text="Shortcuts", command=self.show_help).pack(side="left")
         ttk.Button(about, text="Report a problem",
                    command=lambda: webbrowser.open(ISSUES)).pack(side="left", padx=px(6))
+        ttk.Button(about, text="Open log", command=lambda: self._open_path(
+            crashlog.LOG if os.path.exists(crashlog.LOG) else storage.DATA)).pack(side="left")
         ttk.Button(about, text="Data folder", command=lambda: self._open_path(storage.DATA)
-                   ).pack(side="left")
+                   ).pack(side="left", padx=px((6, 0)))
         ttk.Button(body, text="Done", style="Accent.TButton", command=win.destroy
                    ).pack(anchor="e", pady=px((14, 0)))
         win.bind("<Escape>", lambda e: win.destroy())
@@ -4042,7 +4570,7 @@ class App:
         if getattr(self, "net", None):
             self.net.stop()
         zoomed = self._is_zoomed()
-        if not zoomed and self.root.state() == "normal":
+        if not zoomed and not self.fullscreen and self.root.state() == "normal":
             # Only a normal window's spot is worth keeping: a maximised one reports
             # -8,-8 (off the top) and a minimised one a tiny size.
             self.settings["geometry"] = self.root.geometry()
