@@ -1,14 +1,16 @@
 <div align="center">
 
-<img src="assets/logo-256.png" alt="Ember logo" width="128" />
-
 # Ember
 
 **A lightweight YouTube Music player for old PCs.**
 
+<img src="assets/logo-256.png" alt="Ember logo" width="128" />
+
 A desktop music player that streams from YouTube Music without needing a browser, so it runs smoothly even on a Celeron dual core with 4 GB of DDR2.
 
-<img src="assets/screenshot.png" alt="Ember playing nuts by Lil Peep, with search results and the queue" width="720" />
+**[Website](https://ember.senvor.dev)**
+
+<a href="https://ember.senvor.dev"><img src="assets/screenshot.png" alt="Ember playing nuts by Lil Peep, with search results and the queue" width="720" /></a>
 
 </div>
 
@@ -17,6 +19,10 @@ A desktop music player that streams from YouTube Music without needing a browser
 ## What is it?
 
 Ember is a small music player made in Python. The YouTube Music website is way too heavy for a low-end PC, so Ember skips the browser completely. It searches YouTube Music, grabs just the audio stream, and plays it with mpv. It uses about 60-120 MB of RAM while playing.
+
+## Why I Built It
+
+The YouTube Music website is way too heavy for a low-end PC. I wanted a player that skips the browser and only grabs the audio, light enough to run smoothly on old hardware like a Celeron dual core with 4 GB of DDR2.
 
 ## Features
 
@@ -187,6 +193,11 @@ Ember has no account, no analytics and no tracking. Your listening history, play
 - **mpv (libmpv)** - plays the audio
 - **Pillow** - album art thumbnails
 - **PyInstaller + GitHub Actions** - builds the Windows release
+- **Kotlin + Jetpack Compose** - the Android app and its UI
+- **AndroidX Media3 / ExoPlayer** - playback on Android
+- **NewPipe Extractor** - audio streams on Android
+- **Chaquopy** - runs Ember's Python code (ytmusicapi, yt-dlp) on Android
+- **Coil** - artwork loading on Android
 
 ## Project Structure
 
@@ -194,6 +205,13 @@ Ember has no account, no analytics and no tracking. Your listening history, play
 Ember/
 ├── main.py              # starts the app
 ├── ui.py                # Tkinter UI: search, queue, now playing, player bar
+├── widgets.py           # custom slider and equalizer drawn on canvases
+├── icons.py             # vector icons drawn on Tk canvases
+├── covers.py            # cover art fetched, cropped and cached in the background
+├── theme.py             # colour tokens shared with the Android app
+├── library.py           # how the Library tab is arranged
+├── taste.py             # learns your taste, builds Daily Mix and New Finds
+├── winplace.py          # keeps the window fully on screen
 ├── player.py            # audio playback with mpv
 ├── ytm.py               # YouTube Music search, related songs, stream URLs
 ├── storage.py           # settings and playlists (JSON)
@@ -210,12 +228,22 @@ Ember/
 ├── netwatch.py          # background internet check and the offline queue rules
 ├── installer/ember.iss  # Inno Setup script for Ember-Setup-x64.exe
 ├── version.py           # app version
-├── tests/smoke_test.py  # headless check: imports every module, tests the logic (no window, no internet)
-├── assets/              # logo and app icon
+├── picks.json           # songs for the Senvor's Picks shelf
+├── tests/
+│   ├── smoke_test.py    # headless check: imports every module, tests the logic (no window, no internet)
+│   ├── playback_test.py # playback stress test with a fake mpv
+│   ├── screens.py       # screenshots of every main view (used by CI)
+│   └── set_resolution.py # sets the screen size on the Windows CI runner
+├── scripts/
+│   ├── get_vulkan.py    # downloads the Vulkan loader for the Windows build
+│   └── make_logo.py     # draws the logo and icon sizes into assets/
+├── android/             # Android app (Kotlin, Jetpack Compose, Chaquopy)
+├── docs/                # website (ember.senvor.dev)
+├── assets/              # logo, icons, fonts and screenshot
 ├── run.bat              # runs Ember without a console window
 ├── update.bat           # updates yt-dlp
 ├── requirements.txt     # Python packages
-└── .github/workflows/   # Windows build
+└── .github/workflows/   # builds and tests
 ```
 
 ## Credits
@@ -239,6 +267,6 @@ Ember isn't affiliated with, endorsed by or connected to YouTube or Google. YouT
 
 ## License
 
-Ember is free software, licensed under the [GNU General Public License v3.0](LICENSE). You're free to use, study, modify and share it. If you share a modified version, it has to stay open source under GPL-3.0 too. Ember moved from MIT to GPL-3.0 in December 2026, because the Android app builds on NewPipe Extractor, which is GPL-3.0.
+This project is licensed under the [GNU GPL v3.0](LICENSE). You're free to use, modify, and share it, as long as modified versions stay open source under GPL-3.0. Ember moved from MIT to GPL-3.0 in December 2026, because the Android app builds on NewPipe Extractor, which is GPL-3.0.
 
 Copyright (C) 2026 Senvor (Adarsh Kushwaha)
