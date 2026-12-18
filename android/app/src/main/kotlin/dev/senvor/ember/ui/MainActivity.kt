@@ -274,7 +274,7 @@ private fun EmberApp(
             modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer {
                 translationY = sheet.progress * navHpx
             }.background(Brush.verticalGradient(
-                0f to Bg.copy(alpha = 0f), 0.22f to Bg.copy(alpha = 0.9f), 0.45f to Bg.copy(alpha = 0.97f), 1f to Bg)),
+                0f to Bg.copy(alpha = 0f), 0.16f to Bg.copy(alpha = 0.92f), 0.3f to Bg, 1f to Bg)),
         ) {
             val items = listOf(
                 Triple("Home", Icons.Rounded.Home, "navHome"),

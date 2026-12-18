@@ -21,7 +21,9 @@ import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCENES = ["home", "search", "search-playlists", "library", "library-grid", "playlist", "liked",
-          "queue", "lyrics", "nowplaying", "settings", "help", "actions"]
+          "queue", "lyrics", "nowplaying", "nowplaying-long", "nowplaying-lyrics", "nowplaying-queue",
+          "nowplaying-fullscreen", "nowplaying-lyrics-fullscreen", "nowplaying-queue-fullscreen", "fullscreen",
+          "settings", "help", "actions"]
 
 
 def main():
@@ -175,7 +177,10 @@ def one(out, size, th):
     app = ui.App()
     r = app.root
     r.geometry(f"{W}x{H}+20+20")
+    import dpi
     tag = f"{sys.platform.replace('win32', 'windows').replace('darwin', 'macos')}-{th}-{W}x{H}"
+    if dpi.SCALE != 1.0:
+        tag += f"-{int(dpi.SCALE * 100)}pct"
     import fonts
     print(f"fonts: ui={fonts.UI!r} display={fonts.DISPLAY!r} mono={fonts.MONO!r} "
           f"screen={r.winfo_screenwidth()}x{r.winfo_screenheight()}", flush=True)
@@ -225,6 +230,89 @@ def one(out, size, th):
                 errors.append(f"{v}: icon row {parent} not centred ({min(cy):.1f}..{max(cy):.1f})")
                 print(f"EMBER ERROR: {v}: icon row {parent} centres {cy}", file=sys.stderr, flush=True)
 
+    def fullscreen(on):
+        """F11. Xvfb has no window manager to honour -fullscreen, so the size the
+        screen would give is set by hand there."""
+        app.toggle_fullscreen(on)
+        assert app.fullscreen is on
+        r.update()
+        if sys.platform.startswith("linux"):
+            r.geometry(f"{r.winfo_screenwidth()}x{r.winfo_screenheight()}+0+0" if on else f"{W}x{H}+20+20")
+
+    def npf_layout(v):
+        """The full player is mirror-symmetric and nothing in it overlaps or spills."""
+        r.update()
+        f = app.npf
+        fx, fw, fy, fh = f.winfo_rootx(), f.winfo_width(), f.winfo_rooty(), f.winfo_height()
+        mid = fx + fw / 2.0
+
+        def cx(w):
+            return w.winfo_rootx() + w.winfo_width() / 2.0
+
+        def box(w):
+            return w.winfo_rootx(), w.winfo_rooty(), w.winfo_rootx() + w.winfo_width(), \
+                w.winfo_rooty() + w.winfo_height()
+        bad = []
+        for name in ("npf_art_row", "npf_title", "npf_artist", "npf_time", "npf_play", "npf_label",
+                     "npf_views"):
+            if abs(cx(getattr(app, name)) - mid) > 2:
+                bad.append(f"{name} off centre by {cx(getattr(app, name)) - mid:.0f}px")
+        if not app.npf_mode and abs(cx(app.npf_cover) - mid) > 2:
+            bad.append("cover off centre")
+        if app.npf_mode:
+            pan = app.npf_panel
+            if not pan.winfo_ismapped():
+                bad.append(f"{app.npf_mode} view not shown in the player")
+            elif app._npf_wide():
+                # cover left, view right: same size, mirrored around the window's centre
+                if not app.npf_cover.winfo_ismapped():
+                    bad.append("cover hidden on a wide window")
+                if abs((cx(app.npf_cover) - mid) + (cx(pan) - mid)) > 2:
+                    bad.append(f"cover/view not mirrored: {cx(app.npf_cover) - mid:.0f} vs {cx(pan) - mid:.0f}")
+                if abs(pan.winfo_height() - app.npf_cover.winfo_height()) > 2:
+                    bad.append("view not as tall as the cover")
+            elif app.npf_cover.winfo_ismapped():
+                bad.append("narrow window shows the cover and the view")
+            if app.npf_mode == "lyrics":
+                tw = app.npf_lyr
+                if "cur" not in tw.tag_names() or not tw.tag_ranges("cur"):
+                    bad.append("no current lyric line highlighted")
+                else:
+                    bb = tw.bbox(tw.tag_ranges("cur")[0])
+                    if bb is None:
+                        bad.append("current lyric line scrolled out of view")
+            vb = (app.npf_lyr_btn, app.npf_q_btn)
+            if abs((cx(vb[0]) - mid) + (cx(vb[1]) - mid)) > 2:
+                bad.append("Lyrics / Up next toggles not mirrored")
+            if not (app.npf_lyr_btn.on if app.npf_mode == "lyrics" else app.npf_q_btn.on):
+                bad.append("view toggle not lit")
+        row = [app.npf_like, app.npf_shuffle, app.npf_prev, app.npf_play, app.npf_next, app.npf_repeat,
+               app.npf_more]
+        for a, b in zip(row[:3], row[::-1][:3]):
+            if abs((cx(a) - mid) + (cx(b) - mid)) > 2:
+                bad.append(f"controls not mirrored: {cx(a) - mid:.0f} vs {cx(b) - mid:.0f}")
+        ys = [box(w) for w in (app.npf_art_row, app.npf_title, app.npf_artist, app.npf_time, app.npf_ctl,
+                               app.npf_views)]
+        for (a, b) in zip(ys, ys[1:]):
+            if b[1] < a[3]:
+                bad.append("full player parts overlap")
+        if ys[0][1] < box(app.npf_head)[3] or ys[-1][3] > fy + fh:
+            bad.append("full player block spills out of its frame")
+        if box(app.npf_title)[0] < fx or box(app.npf_title)[2] > fx + fw:
+            bad.append("title wider than the window")
+        if app.npf_title.winfo_reqheight() > app.npf_title.winfo_height() + 1:
+            bad.append("title clipped")
+        for b in row + [app.npf_close, app.npf_lyr_btn, app.npf_q_btn]:
+            if b.winfo_width() < dpi.px(48):
+                bad.append(f"tap target {b.icon} {b.winfo_width()}px < 48")
+        if box(app.heart)[2] > box(app.mini)[2] + 1:
+            bad.append("player bar heart pushed past the miniplayer column")
+        if app.npf_play.winfo_width() < dpi.px(56):
+            bad.append("Play tap target < 56")
+        for m in bad:
+            errors.append(f"{v}: {m}")
+            print(f"EMBER ERROR: {v}: {m}", file=sys.stderr, flush=True)
+
     def actions():
         """Press the things a screenshot can't: every menu builds, toggles animate,
         dialogs open and close, themes switch back and forth."""
@@ -242,6 +330,63 @@ def one(out, size, th):
         app._toggle_mute()
         for name in ("glass", "dark", th):
             app.set_theme(name)
+        # Lyrics / Up next / a page asked for while the full player is up must show,
+        # not open hidden under it; Esc steps back one layer at a time.
+        app.close_side()
+        app.open_np_full()
+        app._npf_away()
+        assert not app.npf_open
+        app.open_np_full()
+        r.update()
+        app.toggle_side("lyrics")
+        assert app.npf_open and app.npf_mode == "lyrics", "Lyrics from the full player shows inside it"
+        app.toggle_side("lyrics")
+        assert app.npf_open and app.npf_mode is None, "Lyrics again goes back to the cover"
+        app._npf_away()
+        r.update()
+        app.toggle_side("lyrics")
+        import dpi
+        if r.winfo_width() >= dpi.px(900):
+            assert not app.npf_open and app.side_open and app.np_view == "lyrics", "side panel when the player is down"
+        else:   # the screen is too small for the side panel (CI macOS is 1024x768)
+            assert app.npf_open and app.npf_mode == "lyrics", "narrow window: Lyrics opens in the player"
+        # Under 900 px there is no side panel: Lyrics / Up next open the player on that view.
+        app._npf_away()
+        app.close_side()
+        r.geometry(f"860x{H}+20+20")
+        r.update()
+        app.toggle_side("lyrics")
+        r.update()
+        assert app.npf_open and app.npf_mode == "lyrics", "narrow Lyrics opens the player's lyrics"
+        app._npf_key = None
+        app._npf_art()
+        r.update()
+        assert app.npf_panel.winfo_ismapped() and not app.npf_cover.winfo_ismapped(), "narrow: view in the cover's place"
+        app.npf_set_mode(None)
+        app._npf_away()
+        r.geometry(f"{W}x{H}+20+20")
+        r.update()
+        app.open_np_full()
+        app._focus_search()
+        assert not app.npf_open and app.page == "search", "Ctrl+F left the player on top"
+
+        def settle():
+            t0 = time.time()
+            while app._npf_job and time.time() - t0 < 3:
+                r.update()
+                time.sleep(0.01)
+        app.open_np_full()
+        settle()
+        app.toggle_fullscreen(True)
+        app.npf_set_mode("queue")
+        app._escape()
+        assert app.npf_open and app.npf_mode is None, "first Esc goes back to the cover"
+        app._escape()
+        settle()
+        assert not app.npf_open and app.fullscreen, "next Esc closes the player, stays fullscreen"
+        app._escape()
+        assert not app.fullscreen, "second Esc leaves fullscreen"
+        app.close_side()
         app.open_mood("Chill")
         r.after(400, lambda: [w.destroy() for w in r.winfo_children()
                               if isinstance(w, ui.tk.Toplevel)])
@@ -269,6 +414,10 @@ def one(out, size, th):
             app.show_tab("library")
             app.lib_open_key("pl:Late night drive")
         elif v == "liked":
+            import dpi
+            if 2 * app._coll_back[2] < dpi.px(48):
+                errors.append("playlist: Back tap target under 48 px")
+                print("EMBER ERROR: playlist: Back tap target under 48 px", file=sys.stderr, flush=True)
             app.go_back()
             app.lib_open_key("liked")
         elif v == "queue":
@@ -279,7 +428,27 @@ def one(out, size, th):
         elif v == "nowplaying":
             app.close_side()
             app.open_np_full()
+        elif v == "nowplaying-long":
+            app._start_track(T[10])          # the longest title: must end in \u2026, one line
+        elif v == "nowplaying-lyrics":
+            app.toggle_side("lyrics")        # the bar's Lyrics button: inside the player
+            app.player.deck.time_pos, app.player.deck.duration = 41.0, 200.0
+        elif v == "nowplaying-queue":
+            app.toggle_side("queue")
+        elif v == "nowplaying-fullscreen":
+            app.npf_set_mode(None)
+            app._start_track(T[2])
+            fullscreen(True)
+        elif v == "nowplaying-lyrics-fullscreen":
+            app._start_track(T[10])
+            app.npf_set_mode("lyrics")
+        elif v == "nowplaying-queue-fullscreen":
+            app.npf_set_mode("queue")
+        elif v == "fullscreen":
+            app.npf_set_mode(None)
+            app.close_np_full()
         elif v == "settings":
+            fullscreen(False)
             app.close_np_full()
             app.show_settings()
         elif v == "help":
@@ -312,6 +481,8 @@ def one(out, size, th):
                     grab(app._help, v)
                 elif v != "actions":
                     rows_aligned(v)
+                    if v.startswith("nowplaying"):
+                        npf_layout(v)
                     grab(r, v)
             except Exception:
                 traceback.print_exc()

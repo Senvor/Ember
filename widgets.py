@@ -240,8 +240,11 @@ class IconButton(tk.Canvas):
     turns into a check. All animations are 90-300 ms."""
 
     def __init__(self, parent, icon, command=None, tip=None, size=36, glyph=18, bg="#181818",
-                 fg=None, filled=False, on=False, toggle_color=None):
-        S = px(size)
+                 fg=None, filled=False, on=False, toggle_color=None, dot=None):
+        # The tap target is never under 48 px. `dot` draws a filled button's circle
+        # smaller than its target (the player bar's Play: 56 px target, calmer dot).
+        S = px(max(size, 48))
+        self.V = px(dot) if dot else S
         super().__init__(parent, width=S, height=S, bg=bg, bd=0, highlightthickness=0,
                          cursor="hand2", takefocus=0)
         self.icon, self.command, self.S, self.G = icon, command, S, px(glyph)
@@ -348,7 +351,7 @@ class IconButton(tk.Canvas):
         bg = self.cget("bg")
         acc = COLORS["accent"]
         if self.filled:
-            r = min(W, H) / 2 - px(1)
+            r = min(W, H, self.V) / 2 - px(1)
             r *= self.scale
             fill = _mixc(acc, COLORS["accent_hi"], self.hov)
             self.create_oval(cx - r, cy - r, cx + r, cy + r, fill=fill, outline="")
@@ -445,6 +448,8 @@ class ScrollFrame(ttk.Frame):
 
 
 def ellipsize(text, font, width):
+    import fonts
+    text = fonts.safe(text)
     f = tkfont.Font(font=font)
     if f.measure(text) <= width:
         return text
@@ -469,7 +474,7 @@ class CoverTile(tk.Canvas):
         self.H = self.pad + cover + px(8) + lh + px(2) + sh + self.pad
         super().__init__(parent, width=self.W, height=self.H, bg=bg, bd=0,
                          highlightthickness=0, cursor="hand2")
-        self.title, self.sub, self.round = title, sub, round_cover
+        self.title, self.sub, self.round = fonts.safe(title), fonts.safe(sub), round_cover
         self.on_open, self.on_play, self.on_menu = on_open, on_play, on_menu
         self.photo, self.hov = None, 0.0
         self.tw = {}

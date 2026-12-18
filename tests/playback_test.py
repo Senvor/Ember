@@ -1,0 +1,337 @@
+"""Playback stress test of the desktop app with a fake mpv (no audio, no internet).
+
+    python tests/playback_test.py          (Linux: xvfb-run -a python tests/playback_test.py)
+
+Stream lookups take a random 30-400 ms on worker threads, so their answers come
+back out of order, the way they do with YouTube. Checks:
+- 10 nexts in 1 s: the old song stops at once, only the song landed on starts,
+  nothing stale starts afterwards, and it does start (never silence)
+- queue picks in a burst, prev/next mixed, a stale stream error never skips
+- shuffle: current song first, every song once, prev/next walk the order, off
+  restores the original order from the current song, edits survive
+- repeat one / all / off at the end of the queue, pause and seek while loading,
+  the play/pause icon following the player
+Exit code 1 on any failure.
+"""
+import os
+import random
+import sys
+import tempfile
+import threading
+import time
+import types
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+os.chdir(ROOT)
+os.environ["EMBER_DATA"] = tempfile.mkdtemp(prefix="ember-play-")
+sys.argv = [os.path.join(ROOT, "main.py")]
+
+LOG = []          # ("play", url) / ("stop",) / ("pause", bool) / ("seek", s), in order
+LOCK = threading.Lock()
+
+
+def log(*e):
+    with LOCK:
+        LOG.append(e)
+
+
+m = types.ModuleType("mpv")
+
+
+class MPV:
+    def __init__(self, **k):
+        self._pause, self.volume, self.time_pos, self.duration = False, 70, 0.0, 0.0
+        self.url = None
+        self._cb = {}
+
+    def event_callback(self, name):
+        def reg(fn):
+            self._cb[name] = fn
+            return fn
+        return reg
+
+    @property
+    def pause(self):
+        return self._pause
+
+    @pause.setter
+    def pause(self, v):
+        self._pause = bool(v)
+        log("pause", bool(v))
+
+    def command(self, *a): pass
+
+    def play(self, url):
+        self.url, self.time_pos, self.duration = url, 0.0, 200.0
+        log("play", url)
+
+    def stop(self):
+        self.url, self.time_pos, self.duration = None, 0.0, 0.0
+        log("stop")
+
+    def terminate(self): pass
+
+    def seek(self, s, **k):
+        self.time_pos = s
+        log("seek", s)
+
+    def __setitem__(self, k, v): pass
+
+
+m.MPV = MPV
+m.MpvEventEndFile = types.SimpleNamespace(EOF=0, ERROR=4)
+sys.modules["mpv"] = m
+
+import ytm      # noqa: E402
+import updater  # noqa: E402
+import netwatch  # noqa: E402
+import lastfm   # noqa: E402
+import taste    # noqa: E402
+
+
+def track(i):
+    return {"id": f"v{i:02d}", "title": f"Song {i}", "artist": "A", "duration": "3:20", "thumb": ""}
+
+
+T = [track(i) for i in range(20)]
+BAD = set()
+
+
+def slow_stream(self, vid, force=False):
+    time.sleep(random.uniform(0.03, 0.4))
+    if vid in BAD:
+        raise OSError("Video unavailable")
+    return ("url:" + vid, {})
+
+
+ytm.YTM.stream_url = slow_stream
+ytm.YTM.has_stream = lambda self, vid: False
+ytm.YTM.loudness = lambda self, vid: None
+ytm.YTM.related = lambda self, vid, limit=15: []
+ytm.YTM.trending_artists = lambda self, c="GB": []
+ytm.YTM.creator_picks = lambda self: ("", "", [])
+taste.Taste.daily_mix = lambda self, size=30: []
+taste.Taste.new_finds = lambda self, size=25: []
+taste.Taste.trending_india = lambda self, *a, **k: []
+updater.check = lambda: None
+netwatch.NetWatch.start = lambda self: None
+lastfm.flush = lambda: None
+
+import ui  # noqa: E402
+
+app = ui.App()
+r = app.root
+FAILS, PASSES = [], []
+
+
+def check(name, cond, detail=""):
+    (PASSES if cond else FAILS).append(name)
+    print(("ok   " if cond else "FAIL ") + name + (f"  ({detail})" if detail and not cond else ""), flush=True)
+
+
+def pump(sec):
+    """Run the Tk loop for `sec` seconds (background results land through it)."""
+    end = time.time() + sec
+    while time.time() < end:
+        r.update()
+        time.sleep(0.005)
+
+
+def plays_since(k):
+    with LOCK:
+        return [e[1] for e in LOG[k:] if e[0] == "play"]
+
+
+def mark():
+    with LOCK:
+        return len(LOG)
+
+
+def settle():
+    """Until no request is loading (max 3 s)."""
+    t0 = time.time()
+    while (app._loading or app._play_job) and time.time() - t0 < 3:
+        pump(0.02)
+    pump(0.1)
+
+
+def start(q, i=0):
+    app.shuffle = False
+    app._orig = None
+    app.repeat = "off"
+    app.queue = list(q)
+    app.play_index(i)
+    settle()
+
+
+def playing_url():
+    return app.player.deck.url
+
+
+try:
+    pump(0.5)
+    random.seed(7)
+
+    # ---- 10 nexts in 1 s ----
+    start(T[:15])
+    k = mark()
+    for _ in range(10):
+        app.next()
+        pump(0.1)
+    with LOCK:
+        first = LOG[k] if len(LOG) > k else None
+    check("rapid skips: the old song stops at the first press", first == ("stop",), str(first))
+    settle()
+    pump(0.6)
+    want = "url:" + app.current["id"]
+    p = plays_since(k)
+    check("rapid skips: lands on song 10", app.index == 10, str(app.index))
+    check("rapid skips: the song landed on plays", playing_url() == want, f"{playing_url()} != {want}")
+    check("rapid skips: no stale song started after the last press", p[-1:] == [want] and p.count(want) == 1, str(p))
+    check("rapid skips: far fewer lookups started than presses (debounced)", len(p) <= 3, str(p))
+
+    # ---- queue picks in a burst, mixed with prev ----
+    k = mark()
+    for i in (3, 7, 1, 12):
+        app.play_index(i)
+        pump(0.05)
+    app.prev()
+    settle()
+    pump(0.6)
+    want = "url:" + T[11]["id"]
+    check("burst of picks + prev: the last one plays", app.index == 11 and playing_url() == want,
+          f"{app.index} {playing_url()}")
+    check("burst of picks: only the last one ever started", plays_since(k) == [want], str(plays_since(k)))
+
+    # ---- a stale "unavailable" error must not skip the song now playing ----
+    BAD.add(T[2]["id"])
+    start(T[:15], 0)
+    app.play_index(2)            # will fail later...
+    pump(0.01)
+    app._play_at = 0             # ...but we move on before it answers (no debounce)
+    app.play_index(5)
+    settle()
+    pump(0.6)
+    check("a stale stream error doesn't skip", app.index == 5 and playing_url() == "url:" + T[5]["id"],
+          f"{app.index} {playing_url()}")
+    BAD.clear()
+
+    # ---- an end-of-file from the old song right after a skip is ignored ----
+    start(T[:15], 4)
+    app.next()
+    app._track_ended()
+    settle()
+    check("late end-of-file after a skip doesn't skip twice", app.index == 5, str(app.index))
+
+    # ---- shuffle ----
+    start(T[:12], 3)
+    cur = app.current
+    orig = list(app.queue)
+    app.toggle_shuffle()
+    settle()
+    check("shuffle on: the current song stays and comes first", app.queue[0] is cur and app.index == 0)
+    check("shuffle on: same songs, each once", sorted(id(x) for x in app.queue) == sorted(id(x) for x in orig))
+    check("shuffle on: the song keeps playing (no restart)", playing_url() == "url:" + cur["id"])
+    order = list(app.queue)
+    seen = [app.current["id"]]
+    for _ in range(len(order) - 1):
+        app._play_at = 0
+        app.next()
+        settle()
+        seen.append(app.current["id"])
+    check("shuffle: next walks the shuffled order", seen == [x["id"] for x in order])
+    check("shuffle: no repeats until every song has played", len(set(seen)) == len(order))
+    app._play_at = 0
+    app.player.deck.time_pos = 0.0
+    app.prev()
+    settle()
+    check("shuffle: previous follows the shuffled order", app.current is order[-2])
+    check("shuffle: order made once (unchanged by next / previous)", app.queue == order)
+    # edits while shuffled
+    extra = track(90)
+    app.enqueue([extra])
+    nxt = track(91)
+    app.play_next(nxt)
+    gi = next(i for i, x in enumerate(app.queue) if x is not app.current and x is not extra and x is not nxt)
+    gone = app.queue[gi]
+    app.q_tree.selection_set(str(gi))
+    app.remove()                 # the app's own remove (keeps the index right)
+    here = app.current
+    app.toggle_shuffle()
+    settle()
+    want_order = [x for x in orig if x is not gone]
+    want_order.insert(want_order.index(here) + 1, nxt)
+    want_order.append(extra)
+    check("shuffle off: original order back, with the edits made meanwhile",
+          [x["id"] for x in app.queue] == [x["id"] for x in want_order],
+          str([x["id"] for x in app.queue]))
+    check("shuffle off: carries on from the current song", app.queue[app.index] is here)
+    # Shuffle a playlist turns shuffle on and starts inside it
+    app.play_list(T[:8], 0, shuffle=True)
+    settle()
+    check("Shuffle on a list turns shuffle on, current first",
+          app.shuffle and app.index == 0 and len(app.queue) == 8 and app._orig is not None)
+    app.toggle_shuffle()
+    check("shuffle off after Shuffle-a-list: the list's own order", [x["id"] for x in app.queue] ==
+          [x["id"] for x in T[:8]])
+
+    # ---- repeat ----
+    start(T[:3], 2)
+    app.repeat = "one"
+    app._play_at = 0
+    k = mark()
+    app._track_ended()
+    settle()
+    check("repeat one: the same song again", app.index == 2 and plays_since(k) == ["url:" + T[2]["id"]])
+    app.repeat = "all"
+    app._play_at = 0
+    app._track_ended()
+    settle()
+    check("repeat all: wraps to the first song", app.index == 0)
+    app.repeat = "off"
+    app.index = 2
+    app._play_at = 0
+    app._track_ended()          # end of the queue, no related songs: stops
+    pump(0.5)
+    check("end of queue: stops, icon shows Play", app._ended and app.play_btn.icon == "play")
+    k = mark()
+    app.toggle()
+    settle()
+    check("end of queue: Play starts the last song again",
+          plays_since(k) == ["url:" + T[2]["id"]] and app.play_btn.icon == "pause")
+
+    # ---- pause and seek while loading ----
+    start(T[:5], 0)
+    app.play_index(1)
+    app.toggle()                # pause before the stream is found
+    check("pause while loading: icon shows Play at once", app.play_btn.icon == "play")
+    app.seek_var.set(50)
+    app._seek_release()
+    settle()
+    pump(0.3)
+    check("pause while loading: the song starts paused", app.player.paused)
+    check("seek while loading: starts from there", abs((app.player.position() or 0) - 100) < 1,
+          str(app.player.position()))
+    app.toggle()
+    check("resume after load: plays, icon Pause", not app.player.paused and app.play_btn.icon == "pause")
+    # icon follows the player when something else pauses it (media key, mpv)
+    app.player.deck.pause = True
+    pump(0.7)
+    check("icon follows the player", app.play_btn.icon == "play")
+    app.player.deck.pause = False
+    pump(0.7)
+    check("icon follows the player back", app.play_btn.icon == "pause")
+except Exception:
+    import traceback
+    traceback.print_exc()
+    FAILS.append("raised")
+finally:
+    try:
+        app.quit()
+    except Exception:
+        pass
+
+print()
+print(f"{len(PASSES)} passed, {len(FAILS)} failed")
+sys.exit(1 if FAILS else 0)

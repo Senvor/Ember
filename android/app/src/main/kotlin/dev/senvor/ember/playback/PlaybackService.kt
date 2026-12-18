@@ -244,10 +244,15 @@ class PlaybackService : MediaLibraryService() {
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             val prev = current
-            if (prev != null && !reported && playedMs < 15_000 &&
+            // Left in the first 30 s: a skip (same rule as the desktop's taste.SKIP_SECONDS).
+            if (prev != null && !reported && playedMs < 30_000 &&
                 reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
             ) {
                 scope.launch { Py.skipped(prev) }
+            }
+            // Played to the end: counts a little more than a play.
+            if (prev != null && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                scope.launch { Py.completed(prev) }
             }
             current = item?.track()
             playedMs = 0; reported = false; scrobbled = false

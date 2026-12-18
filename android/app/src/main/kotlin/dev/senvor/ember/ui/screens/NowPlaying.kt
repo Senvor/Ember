@@ -429,6 +429,8 @@ fun PlayerSheet(
             Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer { alpha = 1f - ramp(state.progress, 0f, 0.6f) }
+                    // opaque base first: rows scrolling under the mini player must not show through
+                    .background(Card)
                     .background(Brush.horizontalGradient(listOf(raw.copy(alpha = 0.35f), Card)))
                     .background(Color(0xFF1E1E1E).copy(alpha = 0.55f))
             )
