@@ -125,10 +125,15 @@ class Covers:
             try:
                 img = Image.open(path)
                 img.load()
+                try:
+                    os.utime(path)  # a hit counts as use, so prune() drops the least used
+                except OSError:
+                    pass
                 return img.convert("RGB")
             except Exception:
                 pass
-        data = urllib.request.urlopen(url, timeout=10).read()
+        with urllib.request.urlopen(url, timeout=10) as r:
+            data = r.read()
         img = square(Image.open(io.BytesIO(data)).convert("RGB"))
         img.thumbnail((256, 256), Image.LANCZOS)
         if path:
@@ -141,7 +146,7 @@ class Covers:
         return img
 
     def prune(self):
-        """Keep the disk cache to the newest DISK_CAP covers (run in the background)."""
+        """Keep the disk cache to the DISK_CAP most recently used covers (run in the background)."""
         if not self.disk:
             return
         try:

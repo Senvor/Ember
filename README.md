@@ -38,6 +38,7 @@ The YouTube Music website is way too heavy for a low-end PC. I wanted a player t
 - **New look** - a layered near-black palette (Spotify / YouTube Music style) with white text, light-grey secondary text, Ember orange for actions, and pill tabs that turn white when selected; every text colour meets WCAG AA contrast
 - **Smart offline** - optionally keeps today's Daily Mix and your On repeat songs downloaded, within a size cap you choose, and cleans up old ones (Settings)
 - **Last.fm scrobbling** - optional, with your own Last.fm API key. Scrobbles after half a song or 4 minutes, and keeps scrobbles made offline until they can be sent
+  - Your Last.fm API secret and session key are kept in your OS keychain (Windows Credential Manager, macOS Keychain, or Secret Service on Linux) through the `keyring` package. If no keychain is available (Android, or a Linux desktop without one), they fall back to `lastfm.json` in Ember's data folder, so keep that folder private. Your password is never stored.
 - **Discord Rich Presence** - shows "Listening to Ember" with the song and artist while Discord is open (toggle in Settings)
 - **Shuffle and repeat** - shuffle mixes up what's next in the queue, and repeat goes through the queue again or loops one song
 - **Media keys** - the play/pause, next and previous keys on your keyboard work even when Ember is in the background (Windows)
@@ -56,7 +57,7 @@ The YouTube Music website is way too heavy for a low-end PC. I wanted a player t
 - **Dark theme** - with a fire orange accent
 - **Clean fonts** - Space Grotesk for the interface and JetBrains Mono for times, bundled and loaded just for Ember, so nothing gets installed on your PC
 - **Faster starts** - the next song's link is fetched while the current one plays, so skipping is quick
-- **Updates itself** - Ember checks for a new release on launch and shows an Update button. One click downloads the new installer, updates quietly and restarts
+- **Updates itself** - Ember checks for a new release on launch and shows an Update button. One click downloads the new installer, checks it against the release's SHA-256 checksum (`SHA256SUMS.txt`), updates quietly and restarts. A release without a checksum opens the Releases page instead
 - **Never freezes** - all network work runs in the background
 - **Sharp on any screen** - text stays crisp at 125%, 150% and higher display scaling
 - **Help built in** - press **Help** (or F1) for shortcuts, a Report a problem button and your log file

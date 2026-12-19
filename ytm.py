@@ -8,11 +8,62 @@ import sys
 import shutil
 import time
 import threading
+from collections import OrderedDict
 
 from ytmusicapi import YTMusic
 import yt_dlp
 
 _STREAM_TTL = 5 * 60 * 60  # googlevideo URLs live ~6h; refresh a bit earlier
+_SEARCH_CAP = 300    # search / playlist-search answers kept in memory
+_SUGGEST_CAP = 500   # typing suggestions kept in memory
+_STREAM_CAP = 200    # stream links kept in memory (expired ones are dropped too)
+_LOUD_CAP = 3000     # loudness values kept on disk
+
+
+class LRU(OrderedDict):
+    """A dict that keeps only its `cap` most recently used entries.
+
+    Safe to share between threads: every read and write takes its lock, so a
+    worker adding an entry can't break another one reading or trimming."""
+
+    def __init__(self, cap):
+        super().__init__()
+        self.cap = cap
+        self.lock = threading.RLock()
+
+    def __getitem__(self, key):
+        with self.lock:
+            value = super().__getitem__(key)
+            self.move_to_end(key)
+            return value
+
+    def get(self, key, default=None):
+        with self.lock:
+            if key not in self:
+                return default
+            return self[key]
+
+    def __setitem__(self, key, value):
+        with self.lock:
+            super().__setitem__(key, value)
+            self.move_to_end(key)
+            while len(self) > self.cap:
+                self.popitem(last=False)
+
+    def pop(self, key, *default):
+        with self.lock:
+            return super().pop(key, *default)
+
+    def clear(self):
+        with self.lock:
+            super().clear()
+
+    def drop_expired(self, now=None):
+        """For caches whose values are (value, expires_at): drop the dead ones."""
+        now = time.time() if now is None else now
+        with self.lock:
+            for k in [k for k, v in super().items() if v[1] <= now]:
+                super().pop(k, None)
 
 
 def _js_runtimes():
@@ -66,8 +117,11 @@ class YTM:
         self._api = None
         self._api_lock = threading.Lock()
         self._lock = threading.Lock()
-        self._search_cache = {}
-        self._stream_cache = {}  # videoId -> (url, expires_at)
+        self._search_cache = LRU(_SEARCH_CAP)
+        self._suggest_cache = LRU(_SUGGEST_CAP)
+        self._stream_cache = LRU(_STREAM_CAP)  # videoId -> ((url, headers), expires_at)
+        self._loud = None  # videoId -> dB, loaded from disk on first use
+        self._loud_lock = threading.Lock()
         self._ydl_lock = threading.Lock()
         self._ydl = yt_dlp.YoutubeDL(_with_js({
             "format": "bestaudio[ext=m4a]/bestaudio[acodec=opus]/bestaudio",
@@ -106,8 +160,9 @@ class YTM:
 
     def search(self, query, limit=25):
         key = query.strip().lower()
-        if key in self._search_cache:
-            return self._search_cache[key]
+        hit = self._search_cache.get(key)
+        if hit is not None:
+            return hit
         with self._lock:
             res = self.api.search(query, filter="songs", limit=limit)
         tracks = [self._track(r) for r in res if r.get("videoId")]
@@ -168,8 +223,9 @@ class YTM:
         """Playlists that match the query: the most popular public playlists people
         have made first, then YouTube Music's own, then more listener playlists."""
         key = "pl:" + query.strip().lower()
-        if key in self._search_cache:
-            return self._search_cache[key]
+        hit = self._search_cache.get(key)
+        if hit is not None:
+            return hit
 
         errors = []
 
@@ -220,9 +276,12 @@ class YTM:
         key = query.strip().lower()
         if not key:
             return []
-        cache = self.__dict__.setdefault("_suggest_cache", {})
-        if key in cache:
-            return cache[key]
+        cache = self.__dict__.get("_suggest_cache")
+        if cache is None:
+            cache = self.__dict__.setdefault("_suggest_cache", LRU(_SUGGEST_CAP))
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
         try:
             # No lock: suggestions must never wait behind a slow search.
             res = self.api.get_search_suggestions(query)
@@ -329,16 +388,24 @@ class YTM:
         import json as _json
         import storage
         path = os.path.join(storage.DATA, "loudness.json")
-        cache = self.__dict__.get("_loud")
-        if cache is None:
-            try:
-                with open(path, "r", encoding="utf-8") as f:
-                    cache = _json.load(f)
-            except (OSError, ValueError):
-                cache = {}
-            self._loud = cache
-        if video_id in cache:
-            return cache[video_id]
+        lock = self.__dict__.get("_loud_lock")
+        if lock is None:
+            lock = self.__dict__.setdefault("_loud_lock", threading.Lock())
+        with lock:
+            # Several workers can ask at once: only one reads the file, and
+            # nobody sees the dict while another thread is changing it.
+            cache = self.__dict__.get("_loud")
+            if cache is None:
+                try:
+                    with open(path, "r", encoding="utf-8") as f:
+                        cache = _json.load(f)
+                    if not isinstance(cache, dict):
+                        cache = {}
+                except (OSError, ValueError):
+                    cache = {}
+                self._loud = cache
+            if video_id in cache:
+                return cache[video_id]
         stamp = int(time.time() // 86400) - 1  # days since 1970, as ytmusicapi sends
         params = {"playbackContext": {"contentPlaybackContext":
                                       {"signatureTimestamp": stamp}},
@@ -357,12 +424,14 @@ class YTM:
         if db is None:
             return None
         db = round(float(db), 2)
-        cache[video_id] = db
-        if len(cache) > 3000:  # keep the file small
-            for k in list(cache)[:1000]:
-                cache.pop(k, None)
+        with lock:
+            cache[video_id] = db
+            if len(cache) > _LOUD_CAP:  # keep the file small: drop the oldest third
+                for k in list(cache)[:_LOUD_CAP // 3]:
+                    cache.pop(k, None)
+            snapshot = dict(cache)  # saved outside the lock, so a slow disk never blocks
         try:
-            storage._save(path, dict(cache))  # a copy: another thread may add to it
+            storage._save(path, snapshot)
         except (OSError, ValueError, RuntimeError):
             pass
         return db
@@ -377,7 +446,10 @@ class YTM:
 
     def has_stream(self, video_id):
         hit = self._stream_cache.get(video_id)
-        return bool(hit and hit[1] > time.time())
+        if hit and hit[1] <= time.time():
+            self._stream_cache.pop(video_id, None)  # expired: YouTube won't take it
+            return False
+        return bool(hit)
 
     def stream_url(self, video_id, force=False):
         # One at a time: yt-dlp isn't thread safe, and if a prefetch is already
@@ -390,6 +462,7 @@ class YTM:
                 f"https://music.youtube.com/watch?v={video_id}", download=False)
         # mpv must send the same headers yt-dlp used, or YouTube answers 403
             hit = (info["url"], info.get("http_headers") or {})
+            self._stream_cache.drop_expired()
             self._stream_cache[video_id] = (hit, time.time() + _STREAM_TTL)
             return hit
 

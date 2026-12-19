@@ -13,10 +13,15 @@ import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 
 /** Checks GitHub Releases for a newer Ember APK, like updater.py does on desktop. */
 object Updater {
     data class Update(val tag: String, val apkUrl: String, val page: String)
+
+    /** The APK that arrived is shorter (or longer) than GitHub said; it was deleted. */
+    class IncompleteDownload(got: Long, want: Long) :
+        IOException("Download was cut off ($got of $want bytes)")
 
     private const val API = "https://api.github.com/repos/Senvor/Ember/releases/latest"
 
@@ -54,21 +59,28 @@ object Updater {
         val out = File(dir, "Ember-${u.tag}.apk")
         val req = Request.Builder().url(u.apkUrl)
             .header("User-Agent", "Ember-Android/${BuildConfig.VERSION_NAME}").build()
-        Http.client.newCall(req).execute().use { r ->
-            if (!r.isSuccessful) error("Download failed (${r.code})")
-            val body = r.body!!
-            val total = body.contentLength().takeIf { it > 0 } ?: -1L
-            body.byteStream().use { input ->
-                out.outputStream().use { o ->
-                    val buf = ByteArray(64 * 1024)
-                    var done = 0L
-                    while (true) {
-                        val n = input.read(buf); if (n < 0) break
-                        o.write(buf, 0, n); done += n
-                        if (total > 0) progress(done.toFloat() / total)
+        try {
+            Http.client.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) error("Download failed (${r.code})")
+                val body = r.body!!
+                val total = body.contentLength().takeIf { it > 0 } ?: -1L
+                var done = 0L
+                body.byteStream().use { input ->
+                    out.outputStream().use { o ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf); if (n < 0) break
+                            o.write(buf, 0, n); done += n
+                            if (total > 0) progress(done.toFloat() / total)
+                        }
                     }
                 }
+                // Like updater.py on desktop: never hand a cut-off APK to the installer.
+                if (total > 0 && (done != total || out.length() != total)) throw IncompleteDownload(done, total)
             }
+        } catch (e: Throwable) {
+            out.delete()
+            throw e
         }
         out
     }

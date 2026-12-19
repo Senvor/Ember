@@ -197,7 +197,11 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
             _updateStep.value = UpdateStep.Downloading(0f)
             runCatching { Updater.download(ctx, u) { p -> _updateStep.value = UpdateStep.Downloading(p) } }
                 .onSuccess { apk -> _updateStep.value = UpdateStep.Idle; Updater.install(ctx, apk) }
-                .onFailure { _updateStep.value = UpdateStep.Failed("Couldn't download the update. Try again.") }
+                .onFailure { e ->
+                    _updateStep.value = UpdateStep.Failed(
+                        if (e is Updater.IncompleteDownload) "The update didn't download completely. Try again."
+                        else "Couldn't download the update. Try again.")
+                }
         }
     }
 

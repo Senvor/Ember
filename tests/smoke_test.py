@@ -73,6 +73,17 @@ def check(name, cond, detail=""):
     print(("ok   " if cond else "FAIL ") + name + (f"  ({detail})" if detail and not cond else ""))
 
 
+def no_tk(name):
+    """True (and prints a skip) when Tk can't load here, like on a bare CI box."""
+    try:
+        import tkinter  # noqa: F401
+        from PIL import ImageTk  # noqa: F401
+        return False
+    except Exception as e:
+        print(f"skip {name} (no Tk: {e})")
+        return True
+
+
 def section(fn):
     try:
         fn()
@@ -954,6 +965,8 @@ def fullscreen_rules():
           esc.index("close_np_full") < esc.index("toggle_fullscreen(False)") < esc.index("close_side"))
     check("desktop: a fullscreen size is never saved as the window size",
           "not self.fullscreen and self.root.state() == \"normal\"" in src)
+    if no_tk("fullscreen_rules: icon button size"):
+        return
     import widgets
     check("desktop: icon buttons are at least 48 px to tap", "S = px(max(size, 48))" in
           open(os.path.join(ROOT, "widgets.py"), encoding="utf-8").read() and widgets.IconButton)
@@ -988,6 +1001,8 @@ def player_views():
         check("fonts.safe leaves drawable text alone", fonts.safe("Desi vibes \u2728") == "Desi vibes \u2728")
     finally:
         fonts.covered, fonts.sys.platform = real, plat
+    if no_tk("player_views: big cover URLs"):
+        return
     import ui
     u = ui.big_art_urls({"id": "abc", "thumb": "https://i.ytimg.com/vi/abc/default.jpg"})
     check("big cover: video thumbs try maxres, then sd, then hq",
@@ -1002,6 +1017,8 @@ def player_views():
 # ---------- cover cache: disk on the second start, bounded in memory ----------
 @section
 def cover_cache():
+    if no_tk("cover_cache"):
+        return
     import tempfile
     from PIL import Image
     import covers as coverlib
@@ -1051,6 +1068,169 @@ def background_ticks():
     check("minimised: gapless / crossfade still lined up", "_transition_check" in au)
     check("minimised: ticks and the event pump slow down",
           "1000 if hidden" in tk_ and "250 if self._hidden() else 50" in src)
+
+
+# ---------- review fixes (Dec 2026): caches, updater checksum, Last.fm keychain ----------
+@section
+def bounded_caches():
+    import ytm
+    c = ytm.LRU(3)
+    for i in range(5):
+        c[i] = i
+    check("LRU keeps only its cap", list(c) == [2, 3, 4], str(list(c)))
+    c.get(2)
+    c[5] = 5
+    check("LRU drops the least recently used", list(c) == [4, 2, 5], str(list(c)))
+    y = make_ytm()
+    check("ytm caches are bounded", isinstance(y._search_cache, ytm.LRU) and isinstance(y._stream_cache, ytm.LRU)
+          and isinstance(y._suggest_cache, ytm.LRU))
+    for i in range(ytm._SEARCH_CAP + 20):
+        y._search_cache[f"q{i}"] = [i]
+    check("search cache capped", len(y._search_cache) == ytm._SEARCH_CAP, str(len(y._search_cache)))
+    import time as _t
+    y._stream_cache["old"] = (("u", {}), _t.time() - 1)
+    y._stream_cache["new"] = (("u", {}), _t.time() + 100)
+    check("expired stream link is not reused", not y.has_stream("old") and "old" not in y._stream_cache)
+    y._stream_cache["old2"] = (("u", {}), _t.time() - 1)
+    y._stream_cache.drop_expired()
+    check("expired stream links evicted", "old2" not in y._stream_cache and "new" in y._stream_cache)
+    # loudness: many threads at once, past the trim size, never raise
+    z = make_ytm()
+    z._loud = {f"x{i}": 0.0 for i in range(ytm._LOUD_CAP)}
+    errs = []
+
+    def work(n):
+        try:
+            for j in range(40):
+                z.loudness(f"t{n}-{j}")
+        except Exception as e:
+            errs.append(repr(e))
+    ts = [threading.Thread(target=work, args=(n,)) for n in range(8)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    check("loudness cache is thread safe while trimming", not errs and len(z._loud) <= ytm._LOUD_CAP,
+          f"{errs[:1]} size={len(z._loud)}")
+    cs = open(os.path.join(ROOT, "covers.py"), encoding="utf-8").read()
+    check("covers: network response closed, disk hit refreshes mtime",
+          "with urllib.request.urlopen(url, timeout=10) as r" in cs and "os.utime(path)" in cs)
+
+
+@section
+def updater_checksum():
+    import hashlib
+    import io
+    import updater
+    payload = b"MZ fake installer " * 1000
+    good = hashlib.sha256(payload).hexdigest()
+    base = "https://github.com/Senvor/Ember/releases/download/v9.9.9/"
+
+    class Resp(io.BytesIO):
+        def __init__(self, data):
+            super().__init__(data)
+            self.headers = {"Content-Length": str(len(data))}
+
+    def run(sums_text, data=payload):
+        real = updater.urllib.request.urlopen
+
+        def fake(req, timeout=None):
+            url = req.full_url if hasattr(req, "full_url") else req
+            return Resp(sums_text.encode() if url.endswith("SHA256SUMS.txt") else data)
+        updater.urllib.request.urlopen = fake
+        try:
+            return updater.download(base + "Ember-Setup-x64.exe", base + "SHA256SUMS.txt")
+        finally:
+            updater.urllib.request.urlopen = real
+    check("checksum file parsed", updater.parse_sums(f"{good}  Ember-Setup-x64.exe\n{good} *b.zip\njunk")
+          == {"Ember-Setup-x64.exe": good, "b.zip": good})
+    p = run(f"{good}  Ember-Setup-x64.exe\n")
+    folder = os.path.dirname(p)
+    check("update with the right checksum is kept, in its own temp folder",
+          os.path.isfile(p) and os.path.basename(folder).startswith("ember-update-")
+          and folder != tempfile.gettempdir())
+    import shutil
+    shutil.rmtree(folder, ignore_errors=True)
+    before = set(os.listdir(tempfile.gettempdir()))
+    try:
+        run("0" * 64 + "  Ember-Setup-x64.exe\n")
+        check("update with a wrong checksum is refused", False)
+    except IOError:
+        left = [d for d in set(os.listdir(tempfile.gettempdir())) - before if d.startswith("ember-update-")]
+        check("update with a wrong checksum is refused and deleted", not left, str(left))
+    try:
+        updater.download(base + "Ember-Setup-x64.exe", None)
+        check("release without a checksum is never installed", False)
+    except IOError:
+        check("release without a checksum is never installed", True)
+    try:
+        run(f"{good}  something-else.exe\n")
+        check("checksum file that doesn't list the installer is refused", False)
+    except IOError:
+        check("checksum file that doesn't list the installer is refused", True)
+    try:
+        updater.install(os.path.join(tempfile.gettempdir(), "Ember-Setup-update.exe"))
+        check("install only runs a checked download", False)
+    except ValueError:
+        check("install only runs a checked download", True)
+    bs = open(os.path.join(ROOT, ".github", "workflows", "build.yml"), encoding="utf-8").read()
+    check("Build publishes SHA256SUMS.txt", "sha256sum" in bs and "out/SHA256SUMS.txt" in bs)
+    kt = open(os.path.join(ROOT, "android", "app", "src", "main", "kotlin", "dev", "senvor", "ember", "data",
+                           "Updater.kt"), encoding="utf-8").read()
+    check("android: APK size must match Content-Length, else deleted",
+          "throw IncompleteDownload(done, total)" in kt and "out.delete()" in kt)
+
+
+@section
+def lastfm_keychain():
+    import json
+    import lastfm
+
+    class FakeKeyring:
+        def __init__(self):
+            self.d = {}
+
+        def get_password(self, s, k):
+            return self.d.get((s, k))
+
+        def set_password(self, s, k, v):
+            self.d[(s, k)] = v
+
+        def delete_password(self, s, k):
+            self.d.pop((s, k))
+    saved = lastfm._kr, dict(lastfm._kr_cache)
+    try:
+        kr = FakeKeyring()
+        lastfm._kr, lastfm._kr_cache = kr, {}
+        lastfm.save({"on": True, "key": "K", "secret": "S", "user": "u", "session": "SK"})
+        raw = json.load(open(lastfm.CONF, encoding="utf-8"))
+        check("last.fm secret and session go to the keychain, not the file",
+              "secret" not in raw and "session" not in raw and raw.get("keyring")
+              and kr.d[(lastfm.KEYRING_SERVICE, "session")] == "SK", str(raw))
+        lastfm._kr_cache = {}
+        c = lastfm.load()
+        check("last.fm reads them back", c["secret"] == "S" and c["session"] == "SK" and lastfm.enabled())
+        lastfm.logout()
+        lastfm._kr_cache = {}
+        check("last.fm log out clears the session", not lastfm.load().get("session")
+              and (lastfm.KEYRING_SERVICE, "session") not in kr.d)
+        # an older plain-text file moves into the keychain
+        with open(lastfm.CONF, "w", encoding="utf-8") as f:
+            json.dump({"on": True, "key": "K", "secret": "S2", "user": "u", "session": "SK2"}, f)
+        lastfm._kr_cache = {}
+        c = lastfm.load()
+        raw = json.load(open(lastfm.CONF, encoding="utf-8"))
+        check("last.fm migrates an old plain-text file", c["session"] == "SK2" and "session" not in raw)
+        # no keychain (Android): plain file, as before
+        lastfm._kr, lastfm._kr_cache = False, {}
+        lastfm.save({"on": True, "key": "K", "secret": "S", "user": "u", "session": "SK"})
+        raw = json.load(open(lastfm.CONF, encoding="utf-8"))
+        check("last.fm falls back to the file with no keychain",
+              raw.get("session") == "SK" and lastfm.load()["secret"] == "S")
+    finally:
+        lastfm._kr, lastfm._kr_cache = saved[0], saved[1]
+        try:
+            os.remove(lastfm.CONF)
+        except OSError:
+            pass
 
 
 # ---------- playback under stress (rapid skips, shuffle, repeat, loading states) ----------
