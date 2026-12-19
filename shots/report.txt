@@ -1,0 +1,60 @@
+library: 3 playlist rows
+library: 5 artists
+library: playlist shows 4 songs
+align library-playlist: libPlay 56x56dp @cy 232.0, libShuffle 48x48dp @cy 232.0, libDownload 48x48dp @cy 232.0; centre spread 0.00dp
+library: downloaded playlist listed under Downloaded
+lyrics: synced 35 lines from LRCLIB, line 1 at 21130ms = 'Wait right here'
+loudness gain for n2w3Q36dFDs: 0.0 dB
+like toggle: was=false now=true python liked=true
+spotify fetch: 'Today’s Top Hits' 50 songs, first=Stop The Wedding! by Ashe
+spotify match: Stop The Wedding! -> Stop The Wedding! by Ashe (3:20)
+spotify match: Housewife -> Housewife by Tate McRae (3:29)
+spotify match: BbY WOW -> BbY WOW by KAROL G, Judeline, rusowsky (3:46)
+spotify match: VOGUE (feat. Tame Impala & FKA Twigs) -> VOGUE (feat. Tame Impala & FKA Twigs) by Don Toliver (3:08)
+spotify match: Flower In A Hurricane (feat. Tame Impala, SZA, King Gizzard & the Lizard Wizard) [From GTAVI: Original Score] -> Flower In A Hurricane [From GTAVI: Original Score] (feat. King Gizzard & The Lizard Wizard) by Justice, Tame Impala, SZA, Grand Theft Auto VI (3:45)
+spotify match: Nicole Kidman -> Nicole Kidman by ADÉLA (3:02)
+spotify import sample: matched=6 unmatched=0 of 6
+android auto root: Daily Mix, On repeat, Recently played, Liked Songs, Playlists
+android auto liked songs: 1
+new features: search rows=true
+22-sheet: tap miniplayer -> expanded
+22-sheet: bottom bar hidden while expanded: true
+22-sheet: back -> collapsed, home visible
+22-sheet: drag miniplayer up -> expanded
+22-sheet: swipe up in player -> queue open
+22-sheet: swipe down -> queue closed, player still expanded
+22-sheet: short slow pull on Up next -> springs back closed
+22-sheet: slow drag up from Up next -> queue follows and settles open
+22-sheet: slow drag down on queue handle -> queue settles closed, player stays
+22-sheet: Up next -> half queue with compact header
+align compact-controls: compactPrev 48x48dp @cy 198.0, compactPlay 56x56dp @cy 198.0, compactNext 48x48dp @cy 198.0; centre spread 0.00dp
+22-sheet: swipe up -> full-screen queue with now-playing strip
+22-sheet: back from full -> half
+22-sheet: swipe down from half -> full cover
+22-sheet: drag player down -> collapsed, home visible
+22-sheet: chevron -> collapsed
+22-sheet: back with queue open -> queue closed first
+now playing open: true
+radio test: playing=false song n2w3Q36dFDs@1 -> n2w3Q36dFDs@1, position 0 -> lowest 0, up next 9 -> 49, changed=true, replaced=0, seeks=0, errors=0, discontinuities=[r1 QFUbS7PbI3g@0->n2w3Q36dFDs@0]
+radio keeps current song: true
+like button: liked now=false
+queue sheet opens: true, rows=8
+queue sheet closes: true
+lyrics view: lines shown=true
+player stays open across recreation: true
+liked rows: 0
+spotify import dialog: true
+settings crossfade slider: true
+home: seeded history with 3 songs
+python last played: Satranga
+python because you played: 49 songs
+python top artists: 3 Arijit Singh, Shashwat Sachdev, Tanishk Bagchi
+python recently played: 3 songs
+python trending in india: 16 songs, first=Aayega Maza Ab Barsaat Ka (From "Andaaz")
+home section 'Mood chips': loaded
+home section 'Because you played': loaded
+home section 'Your top artists': loaded
+home section 'Recently played': loaded
+home section 'Trending in India': loaded
+mood chip Chill opened a playlist: true (3 songs)
+artist sheet: 5 songs

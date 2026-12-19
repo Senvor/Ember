@@ -1,0 +1,626 @@
+--------- beginning of main
+12-19 10:41:49.309  4586  4621 I System.out: EMBER-TEST: home: seeded history with 3 songs
+12-19 10:41:49.309  4586  4621 I EMBER-TEST: home: seeded history with 3 songs
+12-19 10:41:49.311  4586  4621 I System.out: EMBER-TEST: python last played: Satranga
+12-19 10:41:49.311  4586  4621 I EMBER-TEST: python last played: Satranga
+12-19 10:41:49.872   832   832 D StatusBarIconController: ignoring old pipeline callback because the new wifi icon is enabled
+12-19 10:41:49.879  4586  4621 I System.out: EMBER-TEST: python because you played: 49 songs
+12-19 10:41:49.879  4586  4621 I EMBER-TEST: python because you played: 49 songs
+12-19 10:41:49.881  4586  4621 I System.out: EMBER-TEST: python top artists: 3 Arijit Singh, Shashwat Sachdev, Tanishk Bagchi
+12-19 10:41:49.881  4586  4621 I EMBER-TEST: python top artists: 3 Arijit Singh, Shashwat Sachdev, Tanishk Bagchi
+12-19 10:41:49.882  4586  4621 I System.out: EMBER-TEST: python recently played: 3 songs
+12-19 10:41:49.882  4586  4621 I EMBER-TEST: python recently played: 3 songs
+12-19 10:41:49.885  4586  4621 I System.out: EMBER-TEST: python trending in india: 16 songs, first=Aayega Maza Ab Barsaat Ka (From "Andaaz")
+12-19 10:41:49.885  4586  4621 I EMBER-TEST: python trending in india: 16 songs, first=Aayega Maza Ab Barsaat Ka (From "Andaaz")
+12-19 10:41:50.259  4586  4714 D EGL_emulation: app_time_stats: avg=821.49ms min=42.20ms max=1756.87ms count=3
+12-19 10:41:50.850  4586  4594 I vor.ember.debug: Background concurrent copying GC freed 533822(22MB) AllocSpace objects, 33(1720KB) LOS objects, 49% free, 24MB/48MB, paused 313us,24us total 885.427ms
+12-19 10:41:50.965   335   366 I netd    : tetherGetStats() -> {[]} <0.49ms>
+12-19 10:41:50.970   335   366 I netd    : bandwidthSetGlobalAlert(2097152) <0.11ms>
+12-19 10:41:50.972   335   366 I netd    : bandwidthRemoveInterfaceQuota(eth0) <0.40ms>
+12-19 10:41:50.972   335   366 I netd    : bandwidthSetInterfaceQuota(eth0, 9223372036854775807) <0.42ms>
+--------- beginning of system
+12-19 10:41:51.606   519  3118 E TaskPersister: File error accessing recents directory (directory doesn't exist?).
+12-19 10:41:52.097  4586  4714 D EGL_emulation: app_time_stats: avg=113.34ms min=5.17ms max=1514.81ms count=16
+12-19 10:41:52.118  4586  4621 I System.out: EMBER-TEST: home section 'Mood chips': loaded
+12-19 10:41:52.118  4586  4621 I EMBER-TEST: home section 'Mood chips': loaded
+12-19 10:41:53.320   519  1412 D WindowManager: captureDisplay
+12-19 10:41:53.358  4586  4621 I System.out: EMBER-TEST: home section 'Because you played': loaded
+12-19 10:41:53.358  4586  4621 I EMBER-TEST: home section 'Because you played': loaded
+12-19 10:41:55.024   832   832 D StatusBarIconController: ignoring old pipeline callbacks, because the new mobile icons are enabled
+12-19 10:41:55.153  4586  4714 D EGL_emulation: app_time_stats: avg=3055.18ms min=3055.18ms max=3055.18ms count=1
+12-19 10:41:56.570  4586  4714 D EGL_emulation: app_time_stats: avg=708.16ms min=234.63ms max=1181.69ms count=2
+12-19 10:41:56.601   519  1412 D WindowManager: captureDisplay
+12-19 10:41:57.058   519  2545 D OomAdjuster: Not killing cached processes
+12-19 10:41:57.059   519  2545 W ProcessStats: Tracking association SourceState{95db905 com.google.android.googlequicksearchbox:search/10132 Service #14419} whose proc state 8 is better than process ProcessState{3ac4bb3 com.google.android.gms/10131 pkg=com.google.android.gms} proc state 14 (106 skipped)
+12-19 10:41:57.600   519   612 D ActivityManager: freezing 4967 dev.senvor.ember.debug.test
+12-19 10:41:57.745  4586  4714 D EGL_emulation: app_time_stats: avg=26.99ms min=5.20ms max=511.86ms count=33
+12-19 10:41:57.757  4586  4621 I System.out: EMBER-TEST: home section 'Your top artists': loaded
+12-19 10:41:57.757  4586  4621 I EMBER-TEST: home section 'Your top artists': loaded
+12-19 10:41:57.773   335   366 I netd    : tetherGetStats() -> {[]} <0.32ms>
+12-19 10:41:57.776   335   366 I netd    : bandwidthSetGlobalAlert(2097152) <0.09ms>
+12-19 10:41:58.006  4586  4594 I vor.ember.debug: NativeAlloc concurrent copying GC freed 339340(26MB) AllocSpace objects, 148(3136KB) LOS objects, 49% free, 14MB/29MB, paused 3.093ms,37us total 248.003ms
+12-19 10:41:59.068  4586  4594 I vor.ember.debug: NativeAlloc concurrent copying GC freed 78324(13MB) AllocSpace objects, 107(2140KB) LOS objects, 49% free, 12MB/24MB, paused 374us,24us total 345.146ms
+12-19 10:41:59.245   335   366 I netd    : tetherGetStats() -> {[]} <0.37ms>
+12-19 10:41:59.249   335   366 I netd    : bandwidthSetGlobalAlert(2097152) <0.11ms>
+12-19 10:41:59.250   335   366 I netd    : bandwidthRemoveInterfaceQuota(eth0) <0.55ms>
+12-19 10:41:59.251   335   366 I netd    : bandwidthSetInterfaceQuota(eth0, 9223372036854775807) <0.49ms>
+12-19 10:41:59.787  4586  4714 D EGL_emulation: app_time_stats: avg=510.45ms min=14.41ms max=1633.88ms count=4
+12-19 10:42:00.066   832   887 D EGL_emulation: app_time_stats: avg=6304.04ms min=16.18ms max=12591.89ms count=2
+12-19 10:42:00.068  1582  2068 I AiAiEcho: Predicting[0]: 
+12-19 10:42:00.068  1582  2068 I AiAiEcho: EchoTargets: 
+12-19 10:42:00.068  1582  2068 I AiAiEcho: Filtered by AiAi flag check: 
+12-19 10:42:00.069  1582  2068 I AiAiEcho: Ranked targets strategy: SORT, count: 0, ranking metadata: 
+12-19 10:42:00.069  1582  2068 I AiAiEcho: #postPredictionTargets: Sending updates to UISurface lockscreen with targets# 0 (types=[])
+12-19 10:42:00.070   832   832 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-19 10:42:01.157   519  2545 D WindowManager: captureDisplay
+12-19 10:42:01.177   335   366 I netd    : tetherGetStats() -> {[]} <0.32ms>
+12-19 10:42:01.181   335   366 I netd    : bandwidthSetGlobalAlert(2097152) <0.08ms>
+12-19 10:42:01.236  4586  4714 D EGL_emulation: app_time_stats: avg=236.39ms min=6.31ms max=1194.88ms count=6
+12-19 10:42:01.555  4586  4621 I System.out: EMBER-TEST: home section 'Recently played': loaded
+12-19 10:42:01.555  4586  4621 I EMBER-TEST: home section 'Recently played': loaded
+12-19 10:42:02.817   335   366 I netd    : tetherGetStats() -> {[]} <0.37ms>
+12-19 10:42:02.820   335   366 I netd    : bandwidthSetGlobalAlert(2097152) <0.08ms>
+12-19 10:42:02.821   335   366 I netd    : bandwidthRemoveInterfaceQuota(eth0) <0.43ms>
+12-19 10:42:02.822   335   366 I netd    : bandwidthSetInterfaceQuota(eth0, 9223372036854775807) <0.42ms>
+12-19 10:42:03.569  4586  4714 D EGL_emulation: app_time_stats: avg=291.51ms min=16.80ms max=1947.81ms count=8
+12-19 10:42:04.916   519  1412 D WindowManager: captureDisplay
+12-19 10:42:04.924  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.924  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.924  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.924  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.924  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.924  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.924  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.924  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.924  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.924  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.924  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.924  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.924  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.924  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.924  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.924  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.924  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.924  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.924  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.924  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.924  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.924  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.924  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.924  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.924  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.924  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.924  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.924  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.924  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.924  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.924  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.924  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.924  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.924  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.924  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.924  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.924  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.924  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.924  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.924  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.924  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.924  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.924  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.924  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.925  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.925  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.925  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.925  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.925  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.925  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.925  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.925  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.925  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.925  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.925  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.925  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.925  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.925  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.925  4565  4577 W System  : A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+12-19 10:42:04.925  4565  4577 W System  : java.lang.Throwable: Explicit termination method 'HardwareBuffer.close' not called
+12-19 10:42:04.925  4565  4577 W System  : 	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java:288)
+12-19 10:42:04.925  4565  4577 W System  : 	at dalvik.system.CloseGuard.open(CloseGuard.java:257)
+12-19 10:42:04.925  4565  4577 W System  : 	at android.hardware.HardwareBuffer.<init>(HardwareBuffer.java:266)
+12-19 10:42:04.942  4586  4621 I System.out: EMBER-TEST: home section 'Trending in India': loaded
+12-19 10:42:04.942  4586  4621 I EMBER-TEST: home section 'Trending in India': loaded
+12-19 10:42:05.024   832   832 D StatusBarIconController: ignoring old pipeline callbacks, because the new mobile icons are enabled
+12-19 10:42:07.647  1651  2390 I WorkerManager: dispose()
+12-19 10:42:07.648  1651  2390 W A       : Queue length for executor EventBus is now 11. Perhaps some tasks are too long, or the pool is too small.
+12-19 10:42:08.144   519  1412 D WindowManager: captureDisplay
+12-19 10:42:08.338  4586  4714 D EGL_emulation: app_time_stats: avg=476.91ms min=15.68ms max=4619.11ms count=10
+12-19 10:42:08.590   335  6691 I resolv  : GetAddrInfoHandler::run: {100 100 100 983140 10192 0}
+12-19 10:42:08.595   335  6693 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-19 10:42:08.595   335  6693 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x7cca9108b5b0
+12-19 10:42:08.595   335  6693 I resolv  : doQuery: rcode=0, ancount=8, return value=161
+12-19 10:42:08.597   335  6692 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-19 10:42:08.597   335  6692 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x7cc91108c7d0
+12-19 10:42:08.597   335  6692 I resolv  : doQuery: rcode=0, ancount=8, return value=257
+12-19 10:42:08.638  4586  4594 I vor.ember.debug: NativeAlloc concurrent copying GC freed 128234(7628KB) AllocSpace objects, 58(1160KB) LOS objects, 49% free, 13MB/27MB, paused 122us,27us total 329.205ms
+12-19 10:42:10.738  4586  4586 W WindowOnBackDispatcher: OnBackInvokedCallback is not enabled for the application.
+12-19 10:42:10.738  4586  4586 W WindowOnBackDispatcher: Set 'android:enableOnBackInvokedCallback="true"' in the application manifest.
+12-19 10:42:10.820  4586  4714 D EGL_emulation: app_time_stats: avg=413.60ms min=19.07ms max=2364.93ms count=6
+12-19 10:42:11.284  4586  4621 I System.out: EMBER-TEST: mood chip Chill opened a playlist: true (3 songs)
+12-19 10:42:11.285  4586  4621 I EMBER-TEST: mood chip Chill opened a playlist: true (3 songs)
+12-19 10:42:12.486   519  1412 D WindowManager: captureDisplay
+12-19 10:42:12.521  4586  4714 D EGL_emulation: app_time_stats: avg=73.92ms min=8.59ms max=1234.68ms count=23
+12-19 10:42:13.626  4586  4714 D EGL_emulation: app_time_stats: avg=276.02ms min=15.19ms max=1021.30ms count=4
+12-19 10:42:13.917  4586  4586 W WindowOnBackDispatcher: OnBackInvokedCallback is not enabled for the application.
+12-19 10:42:13.917  4586  4586 W WindowOnBackDispatcher: Set 'android:enableOnBackInvokedCallback="true"' in the application manifest.
+12-19 10:42:13.926  4586  4586 W WindowOnBackDispatcher: OnBackInvokedCallback is not enabled for the application.
+12-19 10:42:13.926  4586  4586 W WindowOnBackDispatcher: Set 'android:enableOnBackInvokedCallback="true"' in the application manifest.
+12-19 10:42:13.935   519  1412 D CoreBackPreview: Window{cd2d36c u0 dev.senvor.ember.debug/dev.senvor.ember.ui.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@24957b1, mPriority=0, mIsAnimationCallback=false}
+12-19 10:42:13.972   832   887 D EGL_emulation: app_time_stats: avg=13905.61ms min=13905.61ms max=13905.61ms count=1
+12-19 10:42:13.990   519  1412 I ImeTracker: dev.senvor.ember.debug:e7bd1cb: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-19 10:42:13.990   519  1412 I ImeTracker: dev.senvor.ember.debug:e7bd1cb: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-19 10:42:13.991  1527  1527 I GoogleInputMethodService: GoogleInputMethodService.onFinishInput():3227 
+12-19 10:42:13.992  1527  1527 I GoogleInputMethodService: GoogleInputMethodService.updateDeviceLockedStatus():2087 repeatCheckTimes = 0, unlocked = true
+12-19 10:42:13.992  1527  1527 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1877 onStartInput(EditorInfo{inputType=0x0(NULL) imeOptions=0x0 privateImeOptions=null actionName=UNSPECIFIED actionLabel=null actionId=0 initialSelStart=-1 initialSelEnd=-1 initialCapsMode=0x0 hintText=null label=null packageName=dev.senvor.ember.debug fieldId=0 fieldName=null extras=null}, false)
+12-19 10:42:13.992  1527  1527 I GoogleInputMethodService: GoogleInputMethodService.shouldHideHeaderOnInitialState():4008 ShouldHideHeaderOnInitialState = false
+12-19 10:42:13.992  1527  1527 I GoogleInputMethodService: GoogleInputMethodService.updateDeviceLockedStatus():2087 repeatCheckTimes = 2, unlocked = true
+12-19 10:42:13.999  4586  4594 I vor.ember.debug: NativeAlloc concurrent copying GC freed 313068(12MB) AllocSpace objects, 176(3668KB) LOS objects, 49% free, 14MB/28MB, paused 74us,38us total 231.193ms
+12-19 10:42:14.451  4586  4621 I System.out: EMBER-TEST: artist sheet: 5 songs
+12-19 10:42:14.451  4586  4621 I EMBER-TEST: artist sheet: 5 songs
+12-19 10:42:15.023   832   832 D StatusBarIconController: ignoring old pipeline callbacks, because the new mobile icons are enabled
+12-19 10:42:15.655   519  1412 D WindowManager: captureDisplay
+--------- beginning of kernel
+12-19 10:42:16.228     0     0 I logd    : logdr: UID=2000 GID=2000 PID=6696 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns
+12-19 10:42:16.235     0     0 I logd    : logdr: UID=2000 GID=2000 PID=6700 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns
+12-19 10:42:16.009   519  1412 V SplashScreenExceptionList: SplashScreen checking exception for package dev.senvor.ember.debug.test (target sdk:35) -> false
+12-19 10:42:16.011   519  1412 I ActivityTaskManager: START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 cmp=dev.senvor.ember.debug.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} with LAUNCH_MULTIPLE from uid 10192 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-19 10:42:16.011   832   873 D SplashScreenView: Build android.window.SplashScreenView{9f64dc9 V.E...... ......ID 0,0-0,0}
+12-19 10:42:16.011   832   873 D SplashScreenView: Icon: view: null drawable: null size: 0
+12-19 10:42:16.011   832   873 D SplashScreenView: Branding: view: android.view.View{c088cce G.ED..... ......I. 0,0-0,0 #10204ef android:id/splashscreen_branding_view} drawable: null size w: 0 h: 0
+12-19 10:42:16.011   832   851 V WindowManagerShell: Transition requested: android.os.BinderProxy@fdee7ef TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=21 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 cmp=dev.senvor.ember.debug.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity } baseActivity=ComponentInfo{dev.senvor.ember.debug.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} topActivity=ComponentInfo{dev.senvor.ember.debug.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} origActivity=null realActivity=ComponentInfo{dev.senvor.ember.debug.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} numActivities=1 lastActiveTime=299106 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{android.window.IWindowContainerToken$Stub$Proxy@e6dc2fc} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=null topActivityInfo=ActivityInfo{10cfd85 androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isVisible=false isVisibleRequested=false isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-19 10:42:16.012  4586  4586 D LifecycleMonitor: Lifecycle status change: dev.senvor.ember.ui.MainActivity@9c53c26 in: PAUSED
+12-19 10:42:16.012  4586  4586 V ActivityScenario: Update currentActivityStage to PAUSED, currentActivity=dev.senvor.ember.ui.MainActivity@9c53c26
+12-19 10:42:16.019   519  2447 D ActivityManager: quick sync unfreeze 4967 for 1
+12-19 10:42:16.053   519   543 D ActivityManager: sync unfroze 4967 dev.senvor.ember.debug.test for 1
+12-19 10:42:16.053   519   543 D OomAdjuster: Not killing cached processes
+12-19 10:42:16.063   399   399 I BpBinder: onLastStrongRef automatically unlinking death recipients: 
+12-19 10:42:16.068   519  1412 D CoreBackPreview: Window{8689634 u0 Splash Screen dev.senvor.ember.debug.test}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@1a9f12a, mPriority=0, mIsAnimationCallback=false}
+12-19 10:42:16.071   519   605 W ProcessStats: Tracking association SourceState{95db905 com.google.android.googlequicksearchbox:search/10132 ImpBg #14428} whose proc state 6 is better than process ProcessState{3ac4bb3 com.google.android.gms/10131 pkg=com.google.android.gms} proc state 14 (16 skipped)
+12-19 10:42:16.076  1651  1651 I BgTaskExecutorImpl: Starting EXCLUSIVE background task UPLOAD_ASSISTANT_DEVICE_SETTINGS.
+12-19 10:42:16.090   519   540 V WindowManager: Sent Transition #24 createdAt=12-19 10:42:16.007 via request=TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=21 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 cmp=dev.senvor.ember.debug.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity } baseActivity=ComponentInfo{dev.senvor.ember.debug.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} topActivity=ComponentInfo{dev.senvor.ember.debug.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} origActivity=null realActivity=ComponentInfo{dev.senvor.ember.debug.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} numActivities=1 lastActiveTime=299106 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{RemoteToken{2c88291 Task{36e8f21 #21 type=standard A=10193:dev.senvor.ember.debug.test}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=null topActivityInfo=ActivityInfo{44df5f6 androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isVisible=false isVisibleRequested=false isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-19 10:42:16.092  1651  2702 W LocationOracle: getBestLocation(): no location is available
+12-19 10:42:16.092  1651  2246 I NetworkRecognitionRnr: Using pair HTTP connection
+12-19 10:42:16.093   519   540 V WindowManager:     startWCT=WindowContainerTransaction { changes = {} hops = [] errorCallbackToken=null taskFragmentOrganizer=null }
+12-19 10:42:16.093   519   540 V WindowManager:     info={id=24 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{RemoteToken{2c88291 Task{36e8f21 #21 type=standard A=10193:dev.senvor.ember.debug.test}}} m=OPEN f=NONE leash=Surface(name=Task=21)/@0xd52ab1b sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) d=0},{WCT{RemoteToken{40aff0a Task{18b6d6f #20 type=standard A=10192:dev.senvor.ember.debug}}} m=TO_BACK f=NONE leash=Surface(name=Task=20)/@0xe58905f sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) d=0}]}
+12-19 10:42:16.094  1651  2705 I A       : [Upload] Connected
+12-19 10:42:16.094   832   851 V WindowManagerShell: onTransitionReady android.os.BinderProxy@fdee7ef: {id=24 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{android.window.IWindowContainerToken$Stub$Proxy@a17c57e} m=OPEN f=NONE leash=Surface(name=Task=21)/@0xb70f983 sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) d=0},{WCT{android.window.IWindowContainerToken$Stub$Proxy@7bfaadf} m=TO_BACK f=NONE leash=Surface(name=Task=20)/@0x9725700 sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) d=0}]}
+12-19 10:42:16.095   832   851 V WindowManagerShell: Playing animation for (#24)android.os.BinderProxy@fdee7ef@0
+12-19 10:42:16.095   832   851 V WindowManagerShell:  try handler com.android.wm.shell.transition.DefaultMixedHandler@4cc855c
+12-19 10:42:16.095   832   851 V WindowManagerShell:  try handler com.android.wm.shell.keyguard.KeyguardTransitionHandler@cdf0065
+12-19 10:42:16.095   832   851 V WindowManagerShell:  try handler com.android.wm.shell.activityembedding.ActivityEmbeddingController@30213a
+12-19 10:42:16.095   832   851 V WindowManagerShell:  try handler com.android.wm.shell.recents.RecentsTransitionHandler@b7a01eb
+12-19 10:42:16.095   832   851 V ShellRecents: RecentsTransitionHandler.startAnimation: no controller found
+12-19 10:42:16.095   832   851 V WindowManagerShell:  try handler com.android.wm.shell.pip.PipTransition@64a9b48
+12-19 10:42:16.095   832   851 V WindowManagerShell:  try handler com.android.wm.shell.splitscreen.StageCoordinator@ac43de1
+12-19 10:42:16.095   832   851 V WindowManagerShell:  try handler com.android.wm.shell.transition.RemoteTransitionHandler@d6f1706
+12-19 10:42:16.095   832   851 V WindowManagerShell: Transition doesn't have explicit remote, search filters for match for {id=24 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{android.window.IWindowContainerToken$Stub$Proxy@a17c57e} m=OPEN f=NONE leash=Surface(name=Task=21)/@0xb70f983 sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) d=0},{WCT{android.window.IWindowContainerToken$Stub$Proxy@7bfaadf} m=TO_BACK f=NONE leash=Surface(name=Task=20)/@0x9725700 sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) d=0}]}
+12-19 10:42:16.095   832   851 V WindowManagerShell:  Checking filter Pair{{types=[] flags=0x0] notFlags=0x0 checks=[{atype=dream independent=true modes=[OPEN,TO_FRONT] flags=NONE mustBeTask=false order=ANY topActivity=null},{atype=home independent=true modes=[CLOSE,TO_BACK] flags=NONE mustBeTask=false order=ANY topActivity=null}]} RemoteTransition { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@f1abd6e, appThread = android.app.IApplicationThread$Stub$Proxy@52e5c0f, debugName = LauncherToDream }}
+12-19 10:42:16.095   832   851 V WindowManagerShell:  Checking filter Pair{{types=[] flags=0x0] notFlags=0x100 checks=[{atype=home independent=true modes=[OPEN,TO_FRONT] flags=NONE mustBeTask=false order=TOP topActivity=ComponentInfo{com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity}},{atype=standard independent=true modes=[CLOSE,TO_BACK] flags=NONE mustBeTask=false order=ANY topActivity=null}]} RemoteTransition { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@763f49c, appThread = android.app.IApplicationThread$Stub$Proxy@6bedea5, debugName = QuickstepLaunchHome }}
+12-19 10:42:16.095   832   851 V WindowManagerShell:  Delegate animation for #24 to null
+12-19 10:42:16.095   832   851 V WindowManagerShell:  try handler com.android.wm.shell.transition.DefaultTransitionHandler@c62c363
+12-19 10:42:16.095   832   851 V WindowManagerShell: start default transition animation, info = {id=24 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{android.window.IWindowContainerToken$Stub$Proxy@a17c57e} m=OPEN f=NONE leash=Surface(name=Task=21)/@0xb70f983 sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) d=0},{WCT{android.window.IWindowContainerToken$Stub$Proxy@7bfaadf} m=TO_BACK f=NONE leash=Surface(name=Task=20)/@0x9725700 sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) d=0}]}
+12-19 10:42:16.095   832   851 V WindowManagerShell: loadAnimation: anim=android.view.animation.AnimationSet@1e6bb8a animAttr=0x9 type=OPEN isEntrance=false
+12-19 10:42:16.096   832   851 V WindowManagerShell: loadAnimation: anim=android.view.animation.AnimationSet@9a40618 animAttr=0x8 type=OPEN isEntrance=true
+12-19 10:42:16.097   832   851 V WindowManagerShell:  animated by com.android.wm.shell.transition.DefaultTransitionHandler@c62c363
+12-19 10:42:16.102  1651  2390 I A       : Using proto config with mendel
+12-19 10:42:16.102  1651  2390 I A       : Using proto config with mendel
+12-19 10:42:16.103  1651  2390 I A       : Using proto config with mendel
+12-19 10:42:16.103  1651  2390 I A       : Merging legacy hotword config map with new proto.
+12-19 10:42:16.103  1651  2390 I A       : Adding from config to map. Locale: cmn-Hant-TW modelPrefix: x_google Location:4e7cae00daee30ec565c34e3aa67a51f isSpeakerIdSupported: true
+12-19 10:42:16.103  1651  2390 I A       : Adding from config to map. Locale: id-ID modelPrefix: x_google Location:cfffcc1a4c1c084c003c8eb27f73d770 isSpeakerIdSupported: true
+12-19 10:42:16.103  1651  2390 I A       : Adding from config to map. Locale: ko-KR modelPrefix: x_google Location:0b132163a2eb2c1194b202067475724b isSpeakerIdSupported: true
+12-19 10:42:16.103  1651  2390 I A       : Skipping. Expected model: 2 Found: 1
+12-19 10:42:16.103  1651  2390 I A       : Adding from config to map. Locale: zh-TW modelPrefix: x_google Location:4e7cae00daee30ec565c34e3aa67a51f isSpeakerIdSupported: true
+12-19 10:42:16.103  1651  2390 I A       : Using proto config with mendel
+12-19 10:42:16.103  1651  2390 I A       : Using proto config with mendel
+12-19 10:42:16.104  1651  2390 I A       : Using proto config with mendel
+12-19 10:42:16.104  1651  2390 I MicroDetectionState: Should stop hotword detection immediately - true
+12-19 10:42:16.110   519   534 D CoreBackPreview: Window{8dff2c9 u0 dev.senvor.ember.debug.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@9edc932, mPriority=0, mIsAnimationCallback=false}
+12-19 10:42:16.111  1651  2255 W LocationOracle: No location returned by GMS core getLastLocation()
+12-19 10:42:16.112  1651  1651 E A       : onError
+12-19 10:42:16.112  1651  1651 E A       : com.google.android.apps.gsa.shared.speech.a.m: errorCode: 65561, engine: 2
+12-19 10:42:16.112  1651  1651 E A       : 	at com.google.android.apps.gsa.staticplugins.dc.a.e.a(PG:3)
+12-19 10:42:16.112  1651  1651 E A       : 	at com.google.android.apps.gsa.s3.n.hh(PG:1)
+12-19 10:42:16.112  1651  1651 E A       : 	at com.google.cd.g.a.f.e(PG:2)
+12-19 10:42:16.112  1651  1651 E A       : 	at com.google.android.apps.gsa.speech.k.a.g.d(PG:22)
+12-19 10:42:16.112  1651  1651 E A       : 	at com.google.android.apps.gsa.speech.k.a.g.ks(PG:6)
+12-19 10:42:16.112  1651  1651 E A       : 	at com.google.android.apps.gsa.s3.o.e(PG:14)
+12-19 10:42:16.112  1651  1651 E A       : 	at com.google.android.apps.gsa.s3.p.run(PG:1)
+12-19 10:42:16.112  1651  1651 E A       : 	at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:487)
+12-19 10:42:16.112  1651  1651 E A       : 	at java.util.concurrent.FutureTask.run(FutureTask.java:264)
+12-19 10:42:16.112  1651  1651 E A       : 	at com.google.android.apps.gsa.shared.util.c.a.e.run(PG:2)
+12-19 10:42:16.112  1651  1651 E A       : 	at com.google.android.apps.gsa.shared.util.c.a.bi.run(PG:1)
+12-19 10:42:16.112  1651  1651 E A       : 	at com.google.android.apps.gsa.shared.util.c.a.bi.run(PG:1)
+12-19 10:42:16.112  1651  1651 E A       : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-19 10:42:16.112  1651  1651 E A       : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-19 10:42:16.112  1651  1651 E A       : 	at java.lang.Thread.run(Thread.java:1012)
+12-19 10:42:16.112  1651  1651 E A       : 	at com.google.android.apps.gsa.shared.util.c.a.l.run(PG:5)
+12-19 10:42:16.112  1651  1651 E A       : Caused by: com.google.android.apps.gsa.shared.speech.a.o: errorCode: 65586, engine: 2
+12-19 10:42:16.112  1651  1651 E A       : 	... 15 more
+12-19 10:42:16.112  1651  1651 E A       : Caused by: com.google.android.apps.gsa.shared.speech.a.k: errorCode: 401, engine: 2
+12-19 10:42:16.112  1651  1651 E A       : 	at com.google.android.apps.gsa.assistant.shared.n.h.a(PG:5)
+12-19 10:42:16.112  1651  1651 E A       : 	at com.google.android.apps.gsa.s3.producers.j.hE(PG:2)
+12-19 10:42:16.112  1651  1651 E A       : 	at com.google.android.apps.gsa.speech.k.a.g.d(PG:16)
+12-19 10:42:16.112  1651  1651 E A       : 	... 12 more
+12-19 10:42:16.112  1651  2705 I NetworkRecognitionRnr: Using pair HTTP connection
+12-19 10:42:16.114   832   851 V WindowManagerShell: Transition animation finished (aborted=false), notifying core (#24)android.os.BinderProxy@fdee7ef@0
+12-19 10:42:16.115   519   540 V WindowManager: Finish Transition #24: created at 12-19 10:42:16.007 collect-started=0.016ms request-sent=2.594ms started=4.226ms ready=41.839ms sent=79.67ms finished=107.483ms
+12-19 10:42:16.118  1651  2703 I A       : [Upload] Connected
+12-19 10:42:16.121  1651  2293 W CronetNetworkRqstWrppr: Upload request without a content type.
+12-19 10:42:16.125  1651  1651 W A       : Failed to sync device settings.
+12-19 10:42:16.125  1651  1651 I A       : Retrying to sync device settings.
+12-19 10:42:16.129  4967  4986 W OpenGLRenderer: Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-19 10:42:16.133   832   851 V WindowManagerShell: Track 0 became idle
+12-19 10:42:16.133   832   851 V WindowManagerShell: All active transition animations finished
+12-19 10:42:16.144   519  2531 W JobScheduler: Job didn't exist in JobStore: d60ff2c #u0a132/-353 com.google.android.googlequicksearchbox/com.google.android.apps.gsa.tasks.BackgroundTasksJobService
+12-19 10:42:16.318   519   540 W ziparchive: Unable to open '/data/app/~~jPr0c4K4jq4a2pJX2l9O4g==/dev.senvor.ember.debug.test-1xT9AmwH8SggTMoXoMTJvw==/base.dm': No such file or directory
+12-19 10:42:16.320   519   540 I ActivityTaskManager: Displayed dev.senvor.ember.debug.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity for user 0: +307ms
+12-19 10:42:16.321   832   851 V WindowManagerShell: Transition requested: android.os.BinderProxy@47a64a9 TransitionRequestInfo { type = CLOSE, triggerTask = TaskInfo{userId=0 taskId=21 displayId=0 isRunning=false baseIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 cmp=dev.senvor.ember.debug.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity } baseActivity=null topActivity=null origActivity=null realActivity=ComponentInfo{dev.senvor.ember.debug.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} numActivities=0 lastActiveTime=299114 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{android.window.IWindowContainerToken$Stub$Proxy@67e8a2e} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=null topActivityInfo=null launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isVisible=true isVisibleRequested=true isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-19 10:42:16.321  5568  5681 I GMS_MM_Logger: Memory Metric Logging not allowed. Stopping.
+12-19 10:42:16.337  1021  1285 D BtGatt.ScanManager: uid 10131 isForeground true scanMode -1
+12-19 10:42:16.339  1021  1285 D BtGatt.ScanManager: uid 10131 isForeground true scanMode 1
+12-19 10:42:16.340  1021  1285 D BtGatt.ScanManager: uid 10131 isForeground true scanMode -1
+12-19 10:42:16.347   399   399 I BpBinder: onLastStrongRef automatically unlinking death recipients: 
+12-19 10:42:16.356   832   871 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=android.view.ViewRootImpl$$ExternalSyntheticLambda17@95212e8
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: Invalid input from icing corpus JSON flag.
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: android.util.MalformedJsonException: Use JsonReader.setLenient(true) to accept malformed JSON at line 123 column 2
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at android.util.JsonReader.syntaxError(JsonReader.java:1162)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at android.util.JsonReader.checkLenient(JsonReader.java:840)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at android.util.JsonReader.nextInArray(JsonReader.java:615)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at android.util.JsonReader.peek(JsonReader.java:345)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at android.util.JsonReader.hasNext(JsonReader.java:321)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at com.google.android.apps.gsa.searchbox.c.b.b.k.c(PG:7)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at com.google.android.apps.gsa.searchbox.c.b.b.k.<init>(PG:5)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at com.google.android.apps.gsa.staticplugins.searchboxroot.features.n.a.c.<init>(PG:16)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at com.google.android.apps.gsa.staticplugins.searchboxroot.b.a(PG:14)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at com.google.android.apps.gsa.staticplugins.searchboxroot.x.<init>(PG:7)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at com.google.android.apps.gsa.binaries.velvet.app.akd.b(PG:15)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at dagger.a.e.b(PG:1)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at com.google.android.apps.gsa.staticplugins.searchboxroot.a.a.a(PG:3)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at com.google.android.apps.gsa.binaries.velvet.app.ok.f(Unknown Source:2541)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at com.google.android.apps.gsa.binaries.velvet.app.ok.b(PG:1)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at com.google.android.apps.gsa.search.core.service.g.a.c.a(PG:2)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at com.google.android.libraries.gsa.k.a.f.a(PG:2)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at com.google.common.util.concurrent.dx.a(PG:1)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at com.google.common.util.concurrent.cv.run(PG:4)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at com.google.common.util.concurrent.dz.run(PG:1)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at com.google.android.libraries.i.ae.run(PG:1)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at com.google.android.libraries.i.k.run(PG:2)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at com.google.android.libraries.i.p.run(PG:4)
+12-19 10:42:16.358  1651  2342 W CorpusConfigHelper: 	at java.lang.Thread.run(Thread.java:1012)
+12-19 10:42:16.361   519  1585 W AppSearchIcing: icing-search-engine.cc:283: Error: 5, Message: Document (com.google.android.googlequicksearchbox$OneSearchZeroStateGoogleSuggestions/default, zp) not found.
+12-19 10:42:16.365   519  1894 D CoreBackPreview: Window{8689634 u0 Splash Screen dev.senvor.ember.debug.test EXITING}: Setting back callback null
+12-19 10:42:16.368  1101  1943 D OneSearchSuggestProvider: Created the binder channel successfully for end point service =com.google.android.apps.search.googleapp.search.suggest.plugins.onesearch.server.OneSearchSuggestService , mChannel=z1{delegate=s1{logId=29, target=directaddress:///AndroidComponentAddress%5BIntent%20%7B%20act=grpc.io.action.BIND%20cmp=com.google.android.googlequicksearchbox/com.google.android.apps.search.googleapp.search.suggest.plugins.onesearch.server.OneSearchSuggestService%20%7D%5D}} , mOneSearchConnection=X1.T@4c341b1
+12-19 10:42:16.369   519  2232 W InputManager-JNI: Input channel object '8689634 Splash Screen dev.senvor.ember.debug.test (client)' was disposed without first being removed with the input manager!
+12-19 10:42:16.369  1582  2068 I AiAiEcho: Predicting[0]: 
+12-19 10:42:16.369  1582  2068 I AiAiEcho: EchoTargets: 
+12-19 10:42:16.369  1582  2068 I AiAiEcho: Filtered by AiAi flag check: 
+12-19 10:42:16.369  1582  2068 I AiAiEcho: Ranked targets strategy: SORT, count: 0, ranking metadata: 
+12-19 10:42:16.370  1651  2390 W A       : Queue length for executor EventBus is now 11. Perhaps some tasks are too long, or the pool is too small.
+12-19 10:42:16.370  1651  2390 I A       : Using proto config with mendel
+12-19 10:42:16.371  1651  2390 I A       : Using proto config with mendel
+12-19 10:42:16.375  4586  4586 D LifecycleMonitor: Lifecycle status change: dev.senvor.ember.ui.MainActivity@9c53c26 in: STOPPED
+12-19 10:42:16.375  4586  4586 V ActivityScenario: Update currentActivityStage to STOPPED, currentActivity=dev.senvor.ember.ui.MainActivity@9c53c26
+12-19 10:42:16.379  1651  2333 I A       : group apa_head_suggest present without account in *
+12-19 10:42:16.379  1651  2342 I A       : incrementApaDataDownloadStoreStatus(latency = PT0.001S, appVersion = 13.17.16.23, status = OK, locale = *, fileGroupnames = apa_head_suggest, accountScoped = false, localGroupsAvailable = false, timeSinceSearchBoot = Optional[PT4M25.294S] (ONE_TO_FIVE_MINUTES), timeSinceDataDownloadInit = PT3M22.284S (ONE_TO_FIVE_MINUTES))
+12-19 10:42:16.391  1582  2068 I AiAiEcho: #postPredictionTargets: Sending updates to UISurface home with targets# 0 (types=[])
+12-19 10:42:16.402  1651  1651 I A       : Created gRPC endpoint to "search" for service class com.google.android.apps.search.googleapp.search.suggest.plugins.onesearch.server.OneSearchSuggestService
+12-19 10:42:16.405   832   851 V WindowManagerShell: onTransitionReady android.os.BinderProxy@47a64a9: {id=25 t=CLOSE f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{android.window.IWindowContainerToken$Stub$Proxy@981b106} m=TO_FRONT f=SHOW_WALLPAPER leash=Surface(name=Task=1)/@0xc6d1b3a sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) d=0},{WCT{android.window.IWindowContainerToken$Stub$Proxy@cc63c7} m=CLOSE f=NONE leash=Surface(name=Task=21)/@0x19c73eb sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) d=0},{null m=TO_FRONT f=IS_WALLPAPER leash=Surface(name=WallpaperWindowToken{265f657 token=android.os.Binder@c633880})/@0xdb12548 sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) d=0}]}
+12-19 10:42:16.405   832   851 V WindowManagerShell: Playing animation for (#25)android.os.BinderProxy@47a64a9@0
+12-19 10:42:16.405   832   851 V WindowManagerShell:  try handler com.android.wm.shell.transition.DefaultMixedHandler@4cc855c
+12-19 10:42:16.405   832   851 V WindowManagerShell:  try handler com.android.wm.shell.keyguard.KeyguardTransitionHandler@cdf0065
+12-19 10:42:16.405   832   851 V WindowManagerShell:  try handler com.android.wm.shell.activityembedding.ActivityEmbeddingController@30213a
+12-19 10:42:16.405   832   851 V WindowManagerShell:  try handler com.android.wm.shell.recents.RecentsTransitionHandler@b7a01eb
+12-19 10:42:16.405   832   851 V ShellRecents: RecentsTransitionHandler.startAnimation: no controller found
+12-19 10:42:16.405   832   851 V WindowManagerShell:  try handler com.android.wm.shell.pip.PipTransition@64a9b48
+12-19 10:42:16.406   832   851 V WindowManagerShell:  try handler com.android.wm.shell.splitscreen.StageCoordinator@ac43de1
+12-19 10:42:16.406   832   851 V WindowManagerShell:  try handler com.android.wm.shell.transition.RemoteTransitionHandler@d6f1706
+12-19 10:42:16.406   832   851 V WindowManagerShell: Transition doesn't have explicit remote, search filters for match for {id=25 t=CLOSE f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{android.window.IWindowContainerToken$Stub$Proxy@981b106} m=TO_FRONT f=SHOW_WALLPAPER leash=Surface(name=Task=1)/@0xc6d1b3a sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) d=0},{WCT{android.window.IWindowContainerToken$Stub$Proxy@cc63c7} m=CLOSE f=NONE leash=Surface(name=Task=21)/@0x19c73eb sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) d=0},{null m=TO_FRONT f=IS_WALLPAPER leash=Surface(name=WallpaperWindowToken{265f657 token=android.os.Binder@c633880})/@0xdb12548 sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) d=0}]}
+12-19 10:42:16.406   832   851 V WindowManagerShell:  Checking filter Pair{{types=[] flags=0x0] notFlags=0x0 checks=[{atype=dream independent=true modes=[OPEN,TO_FRONT] flags=NONE mustBeTask=false order=ANY topActivity=null},{atype=home independent=true modes=[CLOSE,TO_BACK] flags=NONE mustBeTask=false order=ANY topActivity=null}]} RemoteTransition { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@f1abd6e, appThread = android.app.IApplicationThread$Stub$Proxy@52e5c0f, debugName = LauncherToDream }}
+12-19 10:42:16.406   832   851 V WindowManagerShell:  Checking filter Pair{{types=[] flags=0x0] notFlags=0x100 checks=[{atype=home independent=true modes=[OPEN,TO_FRONT] flags=NONE mustBeTask=false order=TOP topActivity=ComponentInfo{com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity}},{atype=standard independent=true modes=[CLOSE,TO_BACK] flags=NONE mustBeTask=false order=ANY topActivity=null}]} RemoteTransition { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@763f49c, appThread = android.app.IApplicationThread$Stub$Proxy@6bedea5, debugName = QuickstepLaunchHome }}
+12-19 10:42:16.406   832   851 D RemoteTransitionHandler: Found filterPair{{types=[] flags=0x0] notFlags=0x100 checks=[{atype=home independent=true modes=[OPEN,TO_FRONT] flags=NONE mustBeTask=false order=TOP topActivity=ComponentInfo{com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity}},{atype=standard independent=true modes=[CLOSE,TO_BACK] flags=NONE mustBeTask=false order=ANY topActivity=null}]} RemoteTransition { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@763f49c, appThread = android.app.IApplicationThread$Stub$Proxy@6bedea5, debugName = QuickstepLaunchHome }}
+12-19 10:42:16.406   832   851 V WindowManagerShell:  Delegate animation for #25 to RemoteTransition { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@763f49c, appThread = android.app.IApplicationThread$Stub$Proxy@6bedea5, debugName = QuickstepLaunchHome }
+12-19 10:42:16.407   519   540 V WindowManager: Sent Transition #25 createdAt=12-19 10:42:16.317 via request=TransitionRequestInfo { type = CLOSE, triggerTask = TaskInfo{userId=0 taskId=21 displayId=0 isRunning=false baseIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 cmp=dev.senvor.ember.debug.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity } baseActivity=null topActivity=null origActivity=null realActivity=ComponentInfo{dev.senvor.ember.debug.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity} numActivities=0 lastActiveTime=299114 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{RemoteToken{2c88291 Task{36e8f21 #21 type=standard A=10193:dev.senvor.ember.debug.test}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=null topActivityInfo=null launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isVisible=true isVisibleRequested=true isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-19 10:42:16.407   519   540 V WindowManager:     startWCT=WindowContainerTransaction { changes = {} hops = [] errorCallbackToken=null taskFragmentOrganizer=null }
+12-19 10:42:16.407   519   540 V WindowManager:     info={id=25 t=CLOSE f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{RemoteToken{b78fc8 Task{5c1362e #1 type=home}}} m=TO_FRONT f=SHOW_WALLPAPER leash=Surface(name=Task=1)/@0x3db425a sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) d=0},{WCT{RemoteToken{2c88291 Task{36e8f21 #21 type=standard A=10193:dev.senvor.ember.debug.test}}} m=CLOSE f=NONE leash=Surface(name=Task=21)/@0xd52ab1b sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) d=0},{null m=TO_FRONT f=IS_WALLPAPER leash=Surface(name=WallpaperWindowToken{265f657 token=android.os.Binder@c633880})/@0xbc584c7 sb=Rect(0, 0 - 320, 640) eb=Rect(0, 0 - 320, 640) d=0}]}
+12-19 10:42:16.409   832   851 V WindowManagerShell:  animated by com.android.wm.shell.transition.RemoteTransitionHandler@d6f1706
+12-19 10:42:16.417   832   851 V WindowManagerShell: Transition animation finished (aborted=false), notifying core (#25)android.os.BinderProxy@47a64a9@0
+12-19 10:42:16.421   519  2232 I ImeTracker: com.google.android.apps.nexuslauncher:206729cc: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-19 10:42:16.421   519  2232 I ImeTracker: com.google.android.apps.nexuslauncher:206729cc: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-19 10:42:16.424   519   540 V WindowManager: Finish Transition #25: created at 12-19 10:42:16.317 collect-started=0.023ms request-sent=0.057ms started=4.583ms ready=7.943ms sent=86.783ms finished=106.436ms
+12-19 10:42:16.425  1527  1527 I GoogleInputMethodService: GoogleInputMethodService.onFinishInput():3227 
+12-19 10:42:16.429   832   851 V WindowManagerShell: Track 0 became idle
+12-19 10:42:16.429   832   851 V WindowManagerShell: All active transition animations finished
+12-19 10:42:16.437  1527  1527 I GoogleInputMethodService: GoogleInputMethodService.updateDeviceLockedStatus():2087 repeatCheckTimes = 0, unlocked = true
+12-19 10:42:16.438  1527  1527 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1877 onStartInput(EditorInfo{inputType=0x0(NULL) imeOptions=0x0 privateImeOptions=null actionName=UNSPECIFIED actionLabel=null actionId=0 initialSelStart=-1 initialSelEnd=-1 initialCapsMode=0x0 hintText=null label=null packageName=com.google.android.apps.nexuslauncher fieldId=0 fieldName=null extras=null}, false)
+12-19 10:42:16.438  1527  1527 I GoogleInputMethodService: GoogleInputMethodService.shouldHideHeaderOnInitialState():4008 ShouldHideHeaderOnInitialState = false
+12-19 10:42:16.453  1527  1527 I GoogleInputMethodService: GoogleInputMethodService.updateDeviceLockedStatus():2087 repeatCheckTimes = 2, unlocked = true
+12-19 10:42:16.455   832   887 D EGL_emulation: app_time_stats: avg=1240.94ms min=15.46ms max=2466.41ms count=2
+12-19 10:42:16.458  4967  4967 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=android.view.ViewRootImpl$$ExternalSyntheticLambda17@44ba89a
+12-19 10:42:16.459   519   534 D CoreBackPreview: Window{8dff2c9 u0 dev.senvor.ember.debug.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity}: Setting back callback null
+12-19 10:42:16.459   519   534 W InputManager-JNI: Input channel object '8dff2c9 dev.senvor.ember.debug.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity (client)' was disposed without first being removed with the input manager!
+12-19 10:42:16.469  1651  1733 I earchbox:search: JIT allocated 79KB for compiled code of java.lang.Object com.google.android.apps.gsa.binaries.velvet.app.akj.a()
+12-19 10:42:16.470  1651  1733 I earchbox:search: Compiler allocated 4274KB to compile java.lang.Object com.google.android.apps.gsa.binaries.velvet.app.akj.a()
+12-19 10:42:16.477  1651  2390 I MicroDetectionState: Should stop hotword detection immediately - true
+12-19 10:42:16.477  1651  2390 I A       : Using proto config with mendel
+12-19 10:42:16.478  1651  2390 I A       : Using proto config with mendel
+12-19 10:42:16.492  1101  1101 D SearchTargetUtil:  query= size=15
+12-19 10:42:16.493  1101  1101 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=football games today,group_id=web103471,response_id=d32cbb9d-a0eb-4f15-9dc2-50b4864c0246,support_query_builder=false,} searchAction=football games today searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: d8ec3807-3cbe-4196-ae0d-236d4c621c81
+12-19 10:42:16.493  1101  1101 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=home was no longer home drama,group_id=web103471,response_id=d32cbb9d-a0eb-4f15-9dc2-50b4864c0246,support_query_builder=false,} searchAction=home was no longer home drama searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 2586c09e-c030-4581-84f0-55431203395c
+12-19 10:42:16.494  1101  1101 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=star of bethlehem,group_id=web103471,response_id=d32cbb9d-a0eb-4f15-9dc2-50b4864c0246,support_query_builder=false,} searchAction=star of bethlehem searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 32e8b170-9feb-4093-a824-0ba2b938f5b2
+12-19 10:42:16.494  1101  1101 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=yellowstone horse rescued after months,group_id=web103471,response_id=d32cbb9d-a0eb-4f15-9dc2-50b4864c0246,support_query_builder=false,} searchAction=yellowstone horse rescued after months searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: ed30ea41-f8e4-4264-bbf8-c00524e6db84
+12-19 10:42:16.494  1101  1101 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=ai tokens sam altman,group_id=web103471,response_id=d32cbb9d-a0eb-4f15-9dc2-50b4864c0246,support_query_builder=false,} searchAction=ai tokens sam altman searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 183082dd-67cb-4259-ae25-e352d5dfee6d
+12-19 10:42:16.494  1101  1101 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=xbox game pass,group_id=web103471,response_id=d32cbb9d-a0eb-4f15-9dc2-50b4864c0246,support_query_builder=false,} searchAction=xbox game pass searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: ce061601-bc48-4ea3-affb-1f4afce3e534
+12-19 10:42:16.495  1101  1101 D SearchTargetUtil: layoutType=extra_tall_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{bitmap_url=data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5OjcBCgoKDQwNGg8PGjclHyU3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3N//AABEIADAAMAMBIgACEQEDEQH/xAAZAAACAwEAAAAAAAAAAAAAAAAEBQIDBgf/xAAvEAACAQMDAgMGBwEAAAAAAAABAgMABBEFEjETIRRRYQYyQaGxwSNScYGR4fEi/8QAGAEBAAMBAAAAAAAAAAAAAAAAAQACAwT/xAAbEQADAQEBAQEAAAAAAAAAAAAAARECIRIxA//aAAwDAQACEQMRAD8A5fesk0jSsMODkMORQfTuJQTubYpwWOAP5o3TrCW9dgjrGvALcftUtai8HJDaocxomQ/5zVarBjlF8/4k6R2okkkC4OPic/3R63Op6SFe5gn6J43t2qrR2ewkW5a3Mivwc47U/wDaTUU8I1pJbMCyBw27sMjIFDfYOc8ofpd8LqBn6MbKezgN3+gpjD4YocwmJSMZ3/7WA0O4lS9iQcbvdPxrdvEZLI/EngVjvMfDTGr9LPZnTIE06KCWROsCWYgZHc5xmkXt9py29zbziWJLXaVO3uVbI5HqD8qcxGNE2+6360p1pk8PMjDqtyP1+FWy36DSSyMdP0yGLS7a5WRZIGiVkJHn34qsiLUVfqCNmxjspHb96RaJr76fpUVvNF1o1zhQ3AJz96k3tClxE8VnG0MjAjfjgnih41S6/THko0PTQ+sdS4k22qsXLKfI9q6BFNpjAKkpz61jtIRI9F2jKuDtdc/Oi7XCsO5zinTdKZSgmOuvM5Myx9jlRGpH1JzVTXdxcK+4hAT2FIQzCTHlRDzuRsjOPMit1Ec7paI+hJuc5ye6g/aigkMEbSbcO3A9aBjAAGRgj05qWexkaTcB22kfKoQ1WhyG3t5vF23VtZcErk88ZB88Y/im0Vvp9yHmsrhonj7Pb3DDI8iG4x6/OsXa382n/h/9SQH30z7vqBReoXatHE0TZ3rtyPy4p4/oL0nxn//Z,suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=true,is_personal=false,suggest_raw_text=dune 3 paul atreides,group_id=web103471,response_id=d32cbb9d-a0eb-4f15-9dc2-50b4864c0246,support_query_builder=false,} searchAction=dune 3 paul atreides searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 44360596-94cf-4f86-a57c-9a200cb7a1df
+12-19 10:42:16.495  1101  1101 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=noah x timex moon phase watch,group_id=web103471,response_id=d32cbb9d-a0eb-4f15-9dc2-50b4864c0246,support_query_builder=false,} searchAction=noah x timex moon phase watch searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 9513ab05-f13b-4c54-8ba5-88cf33c56559
+12-19 10:42:16.495  1101  1101 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=us navy super hornet emergency,group_id=web103471,response_id=d32cbb9d-a0eb-4f15-9dc2-50b4864c0246,support_query_builder=false,} searchAction=us navy super hornet emergency searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 8e55cdce-4192-49cb-8d28-fe059b31773f
+12-19 10:42:16.496  1101  1101 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=openai chatgpt ui compiler,group_id=web103471,response_id=d32cbb9d-a0eb-4f15-9dc2-50b4864c0246,support_query_builder=false,} searchAction=openai chatgpt ui compiler searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 3330faba-9a3c-491a-9206-f8343c0d31d4
+12-19 10:42:16.496  1101  1101 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=marvel avengers doomsday spoilers,group_id=web103471,response_id=d32cbb9d-a0eb-4f15-9dc2-50b4864c0246,support_query_builder=false,} searchAction=marvel avengers doomsday spoilers searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 4000fc57-ea24-4aaf-b6b9-a2f367c6b67c
+12-19 10:42:16.496  1101  1101 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=student loans,group_id=web103471,response_id=d32cbb9d-a0eb-4f15-9dc2-50b4864c0246,support_query_builder=false,} searchAction=student loans searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: cc0ec72f-7387-4afa-af96-918b8fdf13a1
+12-19 10:42:16.498  1101  1101 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=digital disruption checklist,group_id=web103471,response_id=d32cbb9d-a0eb-4f15-9dc2-50b4864c0246,support_query_builder=false,} searchAction=digital disruption checklist searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 2fa447b1-82a7-4cb1-9024-ae435078cd08
+12-19 10:42:16.498  1101  1101 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=byu indiana football game,group_id=web103471,response_id=d32cbb9d-a0eb-4f15-9dc2-50b4864c0246,support_query_builder=false,} searchAction=byu indiana football game searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 9b56dbe8-6d17-48e6-aeba-ede16fbdb73b
+12-19 10:42:16.498  1101  1101 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=sydney sweeney gundam reboot continuity,group_id=web103471,response_id=d32cbb9d-a0eb-4f15-9dc2-50b4864c0246,support_query_builder=false,} searchAction=sydney sweeney gundam reboot continuity searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 35e27b58-5441-4e4a-9a33-1aa31ab79b06
+12-19 10:42:16.512  4586  4586 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=android.view.ViewRootImpl$$ExternalSyntheticLambda17@c73f0ae
+12-19 10:42:16.513   519   534 D CoreBackPreview: Window{cd2d36c u0 dev.senvor.ember.debug/dev.senvor.ember.ui.MainActivity}: Setting back callback null
+12-19 10:42:16.515   519   534 W InputManager-JNI: Input channel object 'cd2d36c dev.senvor.ember.debug/dev.senvor.ember.ui.MainActivity (client)' was disposed without first being removed with the input manager!
+12-19 10:42:16.525  4586  4586 I MediaController: Release 9181e47 [AndroidXMedia3/1.5.1] [emu64xa, sdk_gphone64_x86_64, Google, 34] [media3.common, media3.session, media3.exoplayer, media3.decoder, media3.datasource]
+12-19 10:42:16.526  4586  4586 D LifecycleMonitor: Lifecycle status change: dev.senvor.ember.ui.MainActivity@9c53c26 in: DESTROYED
+12-19 10:42:16.527  4586  4586 V ActivityScenario: Update currentActivityStage to DESTROYED, currentActivity=null
+12-19 10:42:16.528  4586  4586 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=android.view.ViewRootImpl$$ExternalSyntheticLambda17@7239316
+12-19 10:42:16.529   519   534 D CoreBackPreview: Window{df7d1f1 u0 dev.senvor.ember.debug/dev.senvor.ember.ui.MainActivity}: Setting back callback null
+12-19 10:42:16.532  4586  4621 D IdlingRegistry: Unregistering idling resources: [androidx.compose.ui.test.EspressoLink@53004d]
+12-19 10:42:16.535   519   534 W InputManager-JNI: Input channel object 'df7d1f1 dev.senvor.ember.debug/dev.senvor.ember.ui.MainActivity (client)' was disposed without first being removed with the input manager!
+12-19 10:42:16.541  4586  4621 I TestRunner: finished: homeSections(dev.senvor.ember.AppTest)
+12-19 10:42:16.542  4586  4621 I TestRunner: run finished: 7 tests, 0 failed, 0 ignored
+12-19 10:42:16.559   519   534 W WindowMagnificationMgr: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-19 10:42:16.559  1582  3046 I AiAiEcho: Settings changed for uri: content://settings/secure/accessibility_enabled
+12-19 10:42:16.560  1582  2068 I AiAiEcho: Predicting[0]: 
+12-19 10:42:16.560  1582  2068 I AiAiEcho: EchoTargets: 
+12-19 10:42:16.560  1582  2068 I AiAiEcho: Filtered by AiAi flag check: 
+12-19 10:42:16.560  1582  2068 I AiAiEcho: Ranked targets strategy: SORT, count: 0, ranking metadata: 
+12-19 10:42:16.560  1582  2068 I AiAiEcho: Predicting[0]: 
+12-19 10:42:16.560  1582  2068 I AiAiEcho: EchoTargets: 
+12-19 10:42:16.560  1582  2068 I AiAiEcho: Filtered by AiAi flag check: 
+12-19 10:42:16.560  1582  2068 I AiAiEcho: Ranked targets strategy: SORT, count: 0, ranking metadata: 
+12-19 10:42:16.561  1582  2068 I AiAiEcho: #postPredictionTargets: Sending updates to UISurface home with targets# 0 (types=[])
+12-19 10:42:16.562   519   534 D AccessibilityManagerService: restoreCurrentUserForTestAutomationIfNeededLocked(): ignoring because device doesn't support visible background users
+12-19 10:42:16.562  1582  2068 I AiAiEcho: #postPredictionTargets: Sending updates to UISurface lockscreen with targets# 0 (types=[])
+12-19 10:42:16.562   832   832 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-19 10:42:16.566   519   519 D BatterySaverPolicy: accessibility changed to false, updating policy.
+12-19 10:42:16.573   519   534 I ActivityManager: Force stopping dev.senvor.ember.debug appid=10192 user=0: finished inst
+12-19 10:42:16.577  4565  4565 I app_process: System.exit called, status: 0
+12-19 10:42:16.577  4565  4565 I AndroidRuntime: VM exiting with result code 0.
+12-19 10:42:16.578   519   534 E ActivityManager: Unable to freeze binder for 4586: -11
+12-19 10:42:16.579   519   534 I ActivityManager: Killing 4586:dev.senvor.ember.debug/u0a192 (adj 0): stop dev.senvor.ember.debug due to finished inst
+12-19 10:42:16.808     0     0 I binder  : 519:534 ioctl 400c620e 79812c1f3930 returned -11
+12-19 10:42:16.809     0     0 I binder  : 519:534 ioctl 400c620e 79812c1f3930 returned -11
+12-19 10:42:16.584   519   541 D DisplayManagerService: Drop pending events for gone uid 10192
+12-19 10:42:16.595  1651  2293 I A       : NGA enabled in interactor.
+12-19 10:42:16.595  1651  2293 I A       : Nga state changed to NgaStateDetails{state=ENABLED, isSpecialExperience=false}
+12-19 10:42:16.626  1587  5269 I A       : Initializing all components
+12-19 10:42:16.629  1587  2242 I A       : onIsEnabledChanged, isEnabled: false
+12-19 10:42:16.629  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.630  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.630  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.630  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.631  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.631  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.631  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.632  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.632  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.632  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.632  1587  2242 I A       : onOpaVisibilityChanged: false
+12-19 10:42:16.633  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.633  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.633  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.633  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.633  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.633  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.633  1587  2242 I A       : Setting session to type: NO_SESSION
+12-19 10:42:16.633  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.634  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.634  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.634  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.634  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.634  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.634  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.634  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.635  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.638  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.638  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.638  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.638  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.638  1587  2242 W A       : Disposing empty manager. Did you forgot to subscribe observables?
+12-19 10:42:16.638  1587  2242 I A       : onDisabled. Registered: false
+12-19 10:42:16.641  1587  2224 I NgaEntryPointEventSendr: setupConnection
+12-19 10:42:16.644  1651  1651 I A       : Creating pss binder().
+12-19 10:42:16.645  1587  2224 E A       : Calling getConfiguration() before NgaConfigurationManager is initialized.
+12-19 10:42:16.645  1587  2224 E A       : com.google.common.f.s: MEDIUM
+12-19 10:42:16.645  1587  2224 E A       : 	at com.google.android.apps.gsa.nga.engine.h.a.aq.b(PG:2)
+12-19 10:42:16.645  1587  2224 E A       : 	at com.google.android.apps.gsa.nga.engine.h.a.m.get(Unknown Source:2)
+12-19 10:42:16.645  1587  2224 E A       : 	at com.google.android.apps.gsa.nga.shared.v.a.o.b(PG:1)
+12-19 10:42:16.645  1587  2224 E A       : 	at com.google.android.apps.gsa.nga.shared.v.f.a.d.apply(Unknown Source:2)
+12-19 10:42:16.645  1587  2224 E A       : 	at j$.util.Optional.map(Unknown Source:16)
+12-19 10:42:16.645  1587  2224 E A       : 	at com.google.android.apps.gsa.nga.shared.v.f.a.g.a(PG:2)
+12-19 10:42:16.645  1587  2224 E A       : 	at com.google.android.apps.gsa.staticplugins.opa.aj.c.b.p.apply(Unknown Source:2)
+12-19 10:42:16.645  1587  2224 E A       : 	at j$.util.Optional.map(Unknown Source:16)
+12-19 10:42:16.645  1587  2224 E A       : 	at com.google.android.apps.gsa.staticplugins.opa.aj.c.b.q.b(PG:10)
+12-19 10:42:16.645  1587  2224 E A       : 	at com.google.android.apps.gsa.staticplugins.opa.aj.c.b.c.run(PG:17)
+12-19 10:42:16.645  1587  2224 E A       : 	at com.google.android.libraries.gsa.k.a.h.run(PG:2)
+12-19 10:42:16.645  1587  2224 E A       : 	at com.google.android.apps.gsa.shared.util.c.a.cf.b(PG:1)
+12-19 10:42:16.645  1587  2224 E A       : 	at com.google.android.apps.gsa.shared.util.c.a.ci.run(PG:1)
+12-19 10:42:16.645  1587  2224 E A       : 	at com.google.common.util.concurrent.dn.run(PG:1)
+12-19 10:42:16.645  1587  2224 E A       : 	at com.google.common.util.concurrent.do.run(PG:4)
+12-19 10:42:16.645  1587  2224 E A       : 	at com.google.android.libraries.i.ae.run(PG:1)
+12-19 10:42:16.645  1587  2224 E A       : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-19 10:42:16.645  1587  2224 E A       : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-19 10:42:16.645  1587  2224 E A       : 	at com.google.android.libraries.i.k.run(PG:2)
+12-19 10:42:16.645  1587  2224 E A       : 	at com.google.android.libraries.i.p.run(PG:4)
+12-19 10:42:16.660  1587  5269 I A       : APA or Classic session decision: SessionDecision(sessionVariance=CLASSIC, platformVariance=CLASSIC, justification=CURRENT_PLATFORM_VARIANCE).
+12-19 10:42:16.661  1587  5269 I A       : [Memory] NGA configuration not yet available
+12-19 10:42:16.667  1587  2242 I A       : on opa visibility changed false
+12-19 10:42:16.668  1587  2242 I A       : on opa visibility changed false
+12-19 10:42:16.668  1587  2224 I NgaEntryPointEventSendr: State changed: Disconnected => Connecting
+12-19 10:42:16.669  1587  2224 I NgaEntryPointEventSendr: onServiceConnected
+12-19 10:42:16.671  1651  2924 I A       : Calling beginBinderSession().
+12-19 10:42:16.675  1651  2924 I A       : beginBinderSession(): calling binder
+12-19 10:42:16.676  1587  2242 I A       : Subscribed to apa or classic variant change.
+12-19 10:42:16.679  1587  2224 I NgaEntryPointEventSendr: State changed: Connecting => Ready
+12-19 10:42:16.689  1587  2224 I A       : onVarianceChanged newVariance = CLASSIC
+12-19 10:42:16.699  1651  2703 I PBSessionCacheImpl: Deleted sessionId[7262972466507385] from persistence.
+12-19 10:42:16.714  1587  2224 I A       : stopListening(NGA_PAUSED_UNKNOWN_REASON, NGA_CREATE), idleOverride=NOT_LISTENING
+12-19 10:42:16.719  1587  2242 I A       : [Memory] eligibility: StashEligibility{6}
+12-19 10:42:16.720  1651  2390 I A       : Using proto config with mendel
+12-19 10:42:16.721  1587  2242 I A       : StashOnboardingStateImpl.initialize
+12-19 10:42:16.726  1587  2242 I A       : Initialize
+12-19 10:42:16.727  1587  2242 I A       : Subscribing to eligibility updates [IVR]
+12-19 10:42:16.728  1587  2242 I A       : Disconnecting from SysUi, flag disabled [IVR]
+12-19 10:42:16.729  1587  2242 I A       : Disconnecting from SysUi, eligibilityNotifier absent [IVR]
+12-19 10:42:16.730  1587  2242 I A       : Disconnecting from SysUi, VM not enabled [IVR]
+12-19 10:42:16.963     0     0 W binder_debug: 14 callbacks suppressed
+12-19 10:42:16.963     0     0 I binder  : undelivered TRANSACTION_COMPLETE
+12-19 10:42:16.966     0     0 I binder  : undelivered transaction 748568, process died.
+12-19 10:42:16.738  1651  2390 I A       : Using proto config with mendel
+12-19 10:42:16.739   519  2443 V ActivityManager: Got obituary of 4586:dev.senvor.ember.debug
+12-19 10:42:16.740   519   763 D ConnectivityService: releasing NetworkRequest [ REQUEST id=118, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED Uid: 10192 RequestorUid: 10192 RequestorPkg: dev.senvor.ember.debug UnderlyingNetworks: Null] ] (release request)
+12-19 10:42:16.746   519  2531 I MediaFocusControl: AudioFocus  removeFocusStackEntryOnDeath(): removing entry for android.os.BinderProxy@783969e
+12-19 10:42:16.747  1587  2242 I A       : No binding to unbind [IVR]
+12-19 10:42:16.748  1587  2242 I A       : Disconnected from SysUi [IVR]
+12-19 10:42:16.752   519   534 I MediaSessionStack: removeSession | record: dev.senvor.ember.debug/androidx.media3.session.id. (userId=0)
+12-19 10:42:16.752   519   543 W ActivityManager: setHasOverlayUi called on unknown pid: 4586
+12-19 10:42:16.758  1021  1021 V MediaPlayerList: onActiveSessionsChanged: number of controllers: 1
+12-19 10:42:16.764  1021  1021 D MediaPlayerList: onActiveSessionsChanged: controller: com.google.android.googlequicksearchbox
+12-19 10:42:16.768   336   336 I Zygote  : Process 4586 exited due to signal 9 (Killed)
+12-19 10:42:16.770   519  2531 W ActivityManager: Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found
+12-19 10:42:16.770  1021  1021 V MediaPlayerList: onActiveSessionsChanged: number of controllers: 1
+12-19 10:42:16.771  1651  2390 I MicroDetectionState: Should stop hotword detection immediately - true
+12-19 10:42:16.772  1651  2390 I A       : Using proto config with mendel
+12-19 10:42:16.772  1651  2390 I A       : Using proto config with mendel
+12-19 10:42:16.772  1651  2390 W A       : UiCallbackStub-onGenericEvent[ServiceEvent = 241] task was not run. Callback from Service received after client was disposed.
+12-19 10:42:16.772  1651  2390 W A       : UiCallbackStub-onGenericEvent[ServiceEvent = 241] task was not run. Callback from Service received after client was disposed.
+12-19 10:42:16.775  1587  2224 I A       : setNavBarVisible: GestureNavBarVisible{navbarVisible=true}
+12-19 10:42:16.775  1651  2390 I PBSessionCacheImpl: Deleted sessionId[7262972466507388] from persistence.
+12-19 10:42:16.776  1651  2390 W A       : UiCallbackStub-onGenericEvent[ServiceEvent = 60] task was not run. Callback from Service received after client was disposed.
+12-19 10:42:16.787  1021  1021 D MediaPlayerList: onActiveSessionsChanged: controller: com.google.android.googlequicksearchbox
+12-19 10:42:16.789  1587  2224 I NgaEntryPointEventSendr: State changed: Ready => Disconnected (onOpaDisconnected)
+12-19 10:42:16.789  1587  2178 D BluetoothHeadset: Binding service...
+12-19 10:42:16.793  1651  2390 I A       : Using proto config with mendel
+12-19 10:42:16.796   519  2447 D ActivityManager: sync unfroze 1854 com.google.process.gservices for 7
+12-19 10:42:16.797  1651  2390 I A       : Using proto config with mendel
+12-19 10:42:16.801   519  1777 D CompatibilityChangeReporter: Compat change id reported: 211757425; UID 10132; state: DISABLED
+12-19 10:42:16.804  1587  2224 I A       : Successfully initialized all components
+12-19 10:42:16.812  1587  1620 I hbox:interactor: Background young concurrent copying GC freed 33566(2126KB) AllocSpace objects, 9(772KB) LOS objects, 21% free, 8070KB/10MB, paused 10.753ms,13us total 131.200ms
+12-19 10:42:16.833  1587  1587 V ClearcutMetricXmitter: Transmission is done.
+12-19 10:42:16.892  1587  5213 D BluetoothHeadset: Proxy object connected
+12-19 10:42:16.894  1587  1587 E VS.BluetoothShim: Error locating SCO method
+12-19 10:42:16.894  1587  1587 E VS.BluetoothShim: java.lang.NoSuchMethodException: android.bluetooth.BluetoothHeadset.startScoUsingVirtualVoiceCall [class android.bluetooth.BluetoothDevice]
+12-19 10:42:16.894  1587  1587 E VS.BluetoothShim: 	at java.lang.Class.getMethod(Class.java:2937)
+12-19 10:42:16.894  1587  1587 E VS.BluetoothShim: 	at java.lang.Class.getMethod(Class.java:2449)
+12-19 10:42:16.894  1587  1587 E VS.BluetoothShim: 	at com.google.android.apps.gsa.speech.audio.a.l.<clinit>(PG:1)
+12-19 10:42:16.894  1587  1587 E VS.BluetoothShim: 	at com.google.android.apps.gsa.speech.audio.a.i.onServiceConnected(PG:1)
+12-19 10:42:16.894  1587  1587 E VS.BluetoothShim: 	at android.bluetooth.BluetoothProfileConnector$3.handleMessage(BluetoothProfileConnector.java:234)
+12-19 10:42:16.894  1587  1587 E VS.BluetoothShim: 	at android.os.Handler.dispatchMessage(Handler.java:106)
+12-19 10:42:16.894  1587  1587 E VS.BluetoothShim: 	at android.os.Looper.loopOnce(Looper.java:205)
+12-19 10:42:16.894  1587  1587 E VS.BluetoothShim: 	at android.os.Looper.loop(Looper.java:294)
+12-19 10:42:16.894  1587  1587 E VS.BluetoothShim: 	at android.app.ActivityThread.main(ActivityThread.java:8177)
+12-19 10:42:16.894  1587  1587 E VS.BluetoothShim: 	at java.lang.reflect.Method.invoke(Native Method)
+12-19 10:42:16.894  1587  1587 E VS.BluetoothShim: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:552)
+12-19 10:42:16.894  1587  1587 E VS.BluetoothShim: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:971)
+12-19 10:42:16.901  1587  2211 I A       : No BT device
+12-19 10:42:17.907   412   412 W adbd    : timeout expired while flushing socket, closing
+12-19 10:42:18.132   519  2531 D ConnectivityService: requestNetwork for uid/pid:10132/1651 activeRequest: null callbackRequest: 161 [NetworkRequest [ REQUEST id=161, [ Transports: CELLULAR Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VPN&NOT_VCN_MANAGED Uid: 10132 RequestorUid: 10132 RequestorPkg: com.google.android.googlequicksearchbox UnderlyingNetworks: Null] ]] callback flags: 0 order: 2147483647
+12-19 10:42:18.135   335   366 I netd    : networkSetPermissionForNetwork(101, 0) <1.79ms>
+12-19 10:42:18.141   519   763 D ConnectivityService: NetReassign [161 : null → 101] [c 0] [a 6] [i 3]
+12-19 10:42:18.142   519   763 D ConnectivityService: reportNetworkConnectivity(100, false) by 10132
+12-19 10:42:18.142   994  2601 D NetworkMonitor/100: Forcing reevaluation for UID 10132. Dns signal count: 0
+12-19 10:42:18.143   994  6745 D TrafficStats: tagSocket(6) with statsTag=0xffffff81, statsUid=-1
+12-19 10:42:18.143   994  6746 D TrafficStats: tagSocket(68) with statsTag=0xffffff81, statsUid=-1
+12-19 10:42:18.144   994  6746 D TrafficStats: tagSocket(68) with statsTag=0xffffff81, statsUid=-1
+12-19 10:42:18.144   994  6745 D TrafficStats: tagSocket(68) with statsTag=0xffffff81, statsUid=-1
+12-19 10:42:18.144   335  6747 I resolv  : ResNSendHandler::run: 0 / {100 983140 100 983140 1073 1}
+12-19 10:42:18.145   335  6747 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x7cca2108d0b0
+12-19 10:42:18.145   335  6748 I resolv  : ResNSendHandler::run: 0 / {100 983140 100 983140 1073 1}
+12-19 10:42:18.145   335  6748 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x7cc91108a690
+12-19 10:42:18.146   335  6749 I resolv  : ResNSendHandler::run: 0 / {100 983140 100 983140 1073 1}
+12-19 10:42:18.146   335  6749 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x7cca2108d7b0
+12-19 10:42:18.146   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.147   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.147   994  6746 D NetworkMonitor/100: PROBE_DNS connectivitycheck.gstatic.com 4ms OK 142.251.150.120,2001:4860:4826:7800::
+12-19 10:42:18.148   335  6751 I resolv  : GetAddrInfoHandler::run: {100 983140 100 983140 1073 1}
+12-19 10:42:18.148   335  6752 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-19 10:42:18.148   335  6752 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x7cca2108d0b0
+12-19 10:42:18.148   335  6752 I resolv  : doQuery: rcode=0, ancount=1, return value=75
+12-19 10:42:18.151   335  6753 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-19 10:42:18.151   335  6753 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x7cca2108d7b0
+12-19 10:42:18.151   335  6753 I resolv  : doQuery: rcode=0, ancount=1, return value=63
+12-19 10:42:18.151   335  6750 I resolv  : ResNSendHandler::run: 0 / {100 983140 100 983140 1073 1}
+12-19 10:42:18.151   994  6746 D TrafficStats: tagSocket(107) with statsTag=0xffffff81, statsUid=-1
+12-19 10:42:18.157   335  6750 I resolv  : res_nsend: used send_dg 160 terrno: 0
+12-19 10:42:18.157   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.157   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.158   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.158   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.159   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.159   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.159   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.159   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.160   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.160   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.160   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.160   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.161   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.161   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.161   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.161   994   994 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-19 10:42:18.162   994  6745 D NetworkMonitor/100: PROBE_DNS www.google.com 19ms OK 142.251.152.119,142.251.157.119,142.251.153.119,142.251.154.119,142.251.151.119,142.251.155.119,142.251.150.119,142.251.156.119,2001:4860:4829:7700::,2001:4860:482d:7700::,2001:4860:482a:7700::,2001:4860:482c:7700::,2001:4860:482b:7700::,2001:4860:4828:7700::,2001:4860:4827:7700::,2001:4860:4826:7700::
+12-19 10:42:18.163   335  6754 I resolv  : GetAddrInfoHandler::run: {100 983140 100 983140 1073 1}
+12-19 10:42:18.163   335  6755 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-19 10:42:18.163   335  6756 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-19 10:42:18.163   335  6756 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x7cca41091610
+12-19 10:42:18.163   335  6756 I resolv  : doQuery: rcode=0, ancount=8, return value=160
+12-19 10:42:18.163   335  6755 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x7cc91108a690
+12-19 10:42:18.163   335  6755 I resolv  : doQuery: rcode=0, ancount=8, return value=256
+12-19 10:42:18.164   994  6745 D TrafficStats: tagSocket(6) with statsTag=0xffffff81, statsUid=-1
+12-19 10:42:18.183   994  6746 D NetworkMonitor/100: PROBE_HTTP http://connectivitycheck.gstatic.com/generate_204 time=35ms ret=204 request={Connection=[close], User-Agent=[Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/60.0.3112.32 Safari/537.36]} headers={null=[HTTP/1.1 204 No Content], Connection=[close], Content-Length=[0], Cross-Origin-Resource-Policy=[cross-origin], Date=[Sat, 19 Dec 2026 10:42:18 GMT], X-Android-Received-Millis=[1797676938183], X-Android-Response-Source=[NETWORK 204], X-Android-Selected-Protocol=[http/1.1], X-Android-Sent-Millis=[1797676938168]}
+12-19 10:42:18.210   994  6745 D NetworkMonitor/100: PROBE_HTTPS https://www.google.com/generate_204 time=48ms ret=204 request={Connection=[close], User-Agent=[Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/60.0.3112.32 Safari/537.36]} headers={null=[HTTP/1.1 204 No Content], Alt-Svc=[h3=":443"; ma=2592000,h3-29=":443"; ma=2592000], Connection=[close], Content-Length=[0], Cross-Origin-Resource-Policy=[cross-origin], Date=[Sat, 19 Dec 2026 10:42:18 GMT], X-Android-Received-Millis=[1797676938210], X-Android-Response-Source=[NETWORK 204], X-Android-Selected-Protocol=[http/1.1], X-Android-Sent-Millis=[1797676938199]}
+12-19 10:42:18.212   994  6744 D NetworkMonitor/100: isCaptivePortal: isSuccessful()=true isPortal()=false RedirectUrl=null isPartialConnectivity()=false Time=70ms
+12-19 10:42:18.213   519   763 D ConnectivityService: [100 WIFI] validation passed
+12-19 10:42:18.494     0     0 I logd    : logdr: UID=2000 GID=2000 PID=6757 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns
