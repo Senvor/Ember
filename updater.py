@@ -1,19 +1,24 @@
 """Checks GitHub for a newer Ember and installs it.
 
-The installed Ember downloads the new Ember-Setup-x64.exe, runs it with a
-small progress window and starts again. The portable zip and running from source just open the
-Releases page instead.
+The installed Ember downloads the new Ember-Setup-x64.exe, checks it against
+the SHA-256 in the release's SHA256SUMS.txt, runs it with a small progress
+window and starts again. A release without SHA256SUMS.txt (older ones), the
+portable zip and running from source just open the Releases page instead.
 """
+import hashlib
 import json
 import os
 import subprocess
 import sys
+import shutil
 import tempfile
+import urllib.parse
 import urllib.request
 
 from version import VERSION
 
 REPO = "Senvor/Ember"
+SUMS = "SHA256SUMS.txt"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 PAGE = f"https://github.com/{REPO}/releases/latest"
 
@@ -26,7 +31,10 @@ def _ver(tag):
 
 
 def check(timeout=8):
-    """Returns (tag, setup_url) if a newer release exists, else None."""
+    """Returns (tag, setup_url, sums_url) if a newer release exists, else None.
+
+    setup_url is None when the release has no installer or no SHA256SUMS.txt:
+    then the update can't be checked, so Ember only offers the Releases page."""
     req = urllib.request.Request(API, headers={"User-Agent": f"Ember/{VERSION}",
                                                "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -34,10 +42,50 @@ def check(timeout=8):
     tag = rel.get("tag_name", "")
     if _ver(tag) <= _ver(VERSION):
         return None
-    setup = next((a["browser_download_url"] for a in rel.get("assets", [])
+    assets = rel.get("assets") or []
+    setup = next((a["browser_download_url"] for a in assets
                   if a.get("name", "").lower().startswith("ember-setup")
                   and a["name"].lower().endswith(".exe")), None)
-    return tag, setup
+    sums = next((a["browser_download_url"] for a in assets
+                 if a.get("name", "").lower() == SUMS.lower()), None)
+    if not sums:
+        setup = None  # no checksum published: never install it silently
+    return tag, setup, sums
+
+
+def parse_sums(text):
+    """{file name: sha256 hex} from sha256sum output ("<hash>  <name>" or "<hash> *<name>")."""
+    out = {}
+    for line in text.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) != 2:
+            continue
+        h, name = parts[0].lower(), parts[1].strip().lstrip("*")
+        if len(h) == 64 and all(c in "0123456789abcdef" for c in h):
+            out[os.path.basename(name)] = h
+    return out
+
+
+def expected_hash(setup_url, sums_url, timeout=15):
+    """The SHA-256 the release lists for the installer. Raises if it isn't there."""
+    if not sums_url:
+        raise IOError("This release has no checksum, download it from the Releases page")
+    req = urllib.request.Request(sums_url, headers={"User-Agent": f"Ember/{VERSION}"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        text = r.read(1024 * 1024).decode("utf-8", "replace")
+    name = urllib.parse.unquote(setup_url.rsplit("/", 1)[-1])
+    h = parse_sums(text).get(name)
+    if not h:
+        raise IOError(f"{SUMS} doesn't list {name}")
+    return h
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def can_self_update():
@@ -48,24 +96,35 @@ def can_self_update():
     return os.path.isfile(os.path.join(exe_dir, "unins000.exe"))
 
 
-def download(url, progress=None):
-    """Downloads the new installer to the temp folder. Returns its path."""
-    new = os.path.join(tempfile.gettempdir(), "Ember-Setup-update.exe")
-    req = urllib.request.Request(url, headers={"User-Agent": f"Ember/{VERSION}"})
-    with urllib.request.urlopen(req, timeout=30) as r, open(new, "wb") as f:
-        total = int(r.headers.get("Content-Length") or 0)
-        done = 0
-        while True:
-            chunk = r.read(256 * 1024)
-            if not chunk:
-                break
-            f.write(chunk)
-            done += len(chunk)
-            if progress and total:
-                progress(done * 100 // total)
-    if total and done != total:
-        os.remove(new)
-        raise IOError("Download was cut off, try again")
+def download(url, sums_url, progress=None):
+    """Downloads the new installer into a fresh private temp folder and checks
+    its SHA-256 against the release's SHA256SUMS.txt. Returns its path.
+    Raises (and deletes what it downloaded) if anything doesn't match."""
+    want = expected_hash(url, sums_url)
+    folder = tempfile.mkdtemp(prefix="ember-update-")
+    new = os.path.join(folder, "Ember-Setup-update.exe")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": f"Ember/{VERSION}"})
+        h = hashlib.sha256()
+        with urllib.request.urlopen(req, timeout=30) as r, open(new, "wb") as f:
+            total = int(r.headers.get("Content-Length") or 0)
+            done = 0
+            while True:
+                chunk = r.read(256 * 1024)
+                if not chunk:
+                    break
+                f.write(chunk)
+                h.update(chunk)
+                done += len(chunk)
+                if progress and total:
+                    progress(done * 100 // total)
+        if total and done != total:
+            raise IOError("Download was cut off, try again")
+        if h.hexdigest() != want:
+            raise IOError("The update didn't match its checksum, so it wasn't installed")
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
     return new
 
 
@@ -85,7 +144,10 @@ def install(setup):
     """Once Ember closes, run the installer with a small progress window,
     then start Ember again."""
     exe = os.path.abspath(sys.executable)
-    bat = os.path.join(tempfile.gettempdir(), "ember_update.bat")
+    folder = os.path.dirname(os.path.abspath(setup))  # the private mkdtemp() folder
+    if not os.path.basename(folder).startswith("ember-update-"):
+        raise ValueError("Only installers fetched (and checked) by download() are run")
+    bat = os.path.join(folder, "ember_update.bat")
     with open(MARKER, "w") as f:
         f.write(setup)
     with open(bat, "w") as f:
@@ -96,6 +158,6 @@ def install(setup):
             f'del "{setup}" >nul 2>&1\r\n'
             f'del "{MARKER}" >nul 2>&1\r\n'
             f'start "" "{exe}"\r\n'
-            'del "%~f0"\r\n')
+            f'cd /d "%TEMP%" & rmdir /s /q "{folder}"\r\n')
     subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000 | 0x00000008,
                      close_fds=True)  # no window, detached

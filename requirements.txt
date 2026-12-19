@@ -1,4 +1,8 @@
-ytmusicapi>=1.8
-yt-dlp[default]
+# Pinned so every build gets the same code. Bump on purpose (yt-dlp often,
+# when YouTube changes) and let CI check it before a release.
+ytmusicapi==1.12.4
+yt-dlp[default]==2026.12.12
 python-mpv>=1.0
-Pillow
+Pillow==13.0.0
+# Optional: keeps the Last.fm secret and session in the OS keychain.
+keyring==25.7.0

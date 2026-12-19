@@ -1,8 +1,12 @@
 """Last.fm scrobbling with your own API key (off unless you set it up).
 
-Settings live in lastfm.json in Ember's data folder: api key, secret, user
-name and the session key Last.fm gives back. The password is only sent once,
-to log in (auth.getMobileSession), and is never stored.
+Settings live in lastfm.json in Ember's data folder: api key, user name and
+on/off. The API secret and the session key Last.fm gives back go to the OS
+keychain (Windows Credential Manager, macOS Keychain, Secret Service on Linux)
+through the `keyring` package when it is installed and working; otherwise
+they fall back to lastfm.json (Android, or a desktop with no keychain). The
+password is only sent once, to log in (auth.getMobileSession), and is never
+stored.
 
 A song is scrobbled once it has played for half its length or 4 minutes,
 whichever comes first (songs under 30 seconds never count). Scrobbles that
@@ -25,11 +29,81 @@ QUEUE = os.path.join(storage.DATA, "scrobbles.json")
 _lock = threading.Lock()
 
 
+KEYRING_SERVICE = "Ember Last.fm"
+SECRET_FIELDS = ("secret", "session")
+_kr = None        # the keyring module, False when there's none that works
+_kr_cache = {}    # what was read from or written to the keychain this run
+
+
+def _keyring():
+    """The keyring module when a real OS keychain is there, else None."""
+    global _kr
+    if _kr is None:
+        _kr = False
+        if not os.environ.get("EMBER_NO_KEYRING"):
+            try:
+                import keyring
+                from keyring.backends import fail
+                backend = keyring.get_keyring()
+                if not isinstance(backend, fail.Keyring) and getattr(backend, "priority", 1) > 0:
+                    _kr = keyring
+            except Exception:  # not installed (Android) or no usable backend
+                _kr = False
+    return _kr or None
+
+
+def _kr_get(field):
+    if field not in _kr_cache:
+        try:
+            _kr_cache[field] = _keyring().get_password(KEYRING_SERVICE, field) or ""
+        except Exception:
+            return ""
+    return _kr_cache[field]
+
+
+def _kr_set(field, value):
+    kr = _keyring()
+    if value:
+        kr.set_password(KEYRING_SERVICE, field, value)
+    else:
+        try:
+            kr.delete_password(KEYRING_SERVICE, field)
+        except Exception:  # nothing stored
+            pass
+    _kr_cache[field] = value or ""
+
+
 def load():
-    return storage._load(CONF, {})
+    c = storage._load(CONF, {})
+    if c.get("keyring"):
+        if _keyring():
+            for f in SECRET_FIELDS:
+                c[f] = _kr_get(f)
+        else:  # keychain gone (e.g. copied to another PC): log in again
+            for f in SECRET_FIELDS:
+                c[f] = ""
+    elif any(c.get(f) for f in SECRET_FIELDS) and _keyring():
+        try:  # move an older plain-text lastfm.json into the keychain
+            save(c)
+        except Exception:
+            pass
+    c.pop("keyring", None)
+    return c
 
 
 def save(conf):
+    conf = dict(conf)
+    conf.pop("keyring", None)
+    if _keyring():
+        try:
+            for f in SECRET_FIELDS:
+                _kr_set(f, conf.get(f, ""))
+        except Exception:
+            pass  # keychain refused: keep them in the file as before
+        else:
+            for f in SECRET_FIELDS:
+                conf.pop(f, None)
+            conf["keyring"] = True
     storage._save(CONF, conf)
 
 

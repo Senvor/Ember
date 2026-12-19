@@ -198,9 +198,16 @@ jobs:
         with:
           path: out
           merge-multiple: true
+      - name: Checksums (the Windows auto-updater refuses an installer without one)
+        working-directory: out
+        run: |
+          sha256sum Ember-Setup-x64.exe Ember-portable-x64.zip Ember-linux-x64.tar.gz \
+            Ember-macos-arm64.zip Ember-android.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           files: |
+            out/SHA256SUMS.txt
             out/Ember-Setup-x64.exe
             out/Ember-portable-x64.zip
             out/Ember-linux-x64.tar.gz

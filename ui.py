@@ -2923,7 +2923,7 @@ class App:
         if not found:
             return
         self.update_info = found
-        tag, url = found
+        tag, url, sums = found
         if not url or not updater.can_self_update():
             self.update_btn.config(text=f"Get {tag}")
             self.update_btn.pack(side="right", padx=px((0, 10)))
@@ -2934,10 +2934,14 @@ class App:
             self.update_btn.config(state="normal", text=f"Restart to update")
             self.update_btn.pack(side="right", padx=px((0, 10)))
             self.status(f"Ember {tag} is ready. Click Restart to update.")
-        self.run_bg(updater.download, (url, None), done=ready, fail=lambda e: None)
+        def failed(e):
+            # Cut off or checksum mismatch: nothing is installed, the button
+            # just opens the Releases page.
+            self.update_btn.config(text=f"Get {tag}")
+            self.update_btn.pack(side="right", padx=px((0, 10)))
+        self.run_bg(updater.download, (url, sums, None), done=ready, fail=failed)
 
     def do_update(self):
-        tag, url = self.update_info
         new = getattr(self, "update_file", None)
         if not new:
             webbrowser.open(updater.PAGE)
