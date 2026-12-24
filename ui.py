@@ -394,6 +394,8 @@ class App:
         self.root.after(4000, lambda: self.run_bg(updater.check, done=self._got_update,
                                                   fail=lambda e: None))
         self.root.after(8000, lambda: self.run_bg(lastfm.flush, fail=lambda e: None))
+        self._session_saved = self._session()
+        self.root.after(30000, self._keep_session)
         self.root.after(60000, self._auto_offline)
         self.root.after(8000, self._resume_playlist_downloads)  # finish downloaded playlists
         # Internet watch: changes come back through the events queue, onto the Tk thread.
@@ -502,7 +504,9 @@ class App:
             if getattr(self, "net", None):
                 self.net.check_now()
         elif "player response" in msg or "Sign in to confirm" in msg:
-            msg = "YouTube blocked the stream. Run update.bat to update yt-dlp"
+            msg = ("YouTube blocked the stream. Get the newest Ember from Releases"
+                   if getattr(sys, "frozen", False) else
+                   "YouTube blocked the stream. Run update.bat to update yt-dlp")
         self.status(msg)
 
     def status(self, text):
@@ -2773,6 +2777,18 @@ class App:
             self._play_job = self.root.after(self.SKIP_DEBOUNCE_MS, lambda: self._begin_play(gen, i, retry, fade))
         else:
             self._begin_play(gen, i, retry, fade)
+        self.root.after_idle(self._skip_drawn, gen, i, retry, fade)
+
+    def _skip_drawn(self, gen, i, retry, fade):
+        """The window has caught up with a press: the debounce counts from here. On a
+        slow PC the redraw alone can take longer than the debounce, so counting from
+        the press started every song that was skipped past."""
+        if gen != self._play_gen:
+            return
+        self._play_at = time.monotonic()
+        if self._play_job:
+            self.root.after_cancel(self._play_job)
+            self._play_job = self.root.after(self.SKIP_DEBOUNCE_MS, lambda: self._begin_play(gen, i, retry, fade))
 
     def _begin_play(self, gen, i, retry, fade):
         self._play_job = None
@@ -2812,7 +2828,8 @@ class App:
             else:
                 self._set_play("\u25b6")
                 self._error(e)
-        self.run_bg(self.ytm.stream_url, (tid, retry), done=done, fail=fail)
+        self.run_bg(self.ytm.stream_url, (tid, retry, lambda: gen == self._play_gen),
+                    done=done, fail=fail)
 
     def _start_audio(self, gen, url, headers, xf, gain):
         """The one place a song's audio starts; the newest request only."""
@@ -2947,7 +2964,14 @@ class App:
             webbrowser.open(updater.PAGE)
             return
         self.update_btn.config(state="disabled", text="Restarting\u2026")
-        updater.install(new)
+        try:
+            updater.install(new)
+        except Exception:
+            crashlog.log.exception("Couldn't start the update")
+            self.update_file = None
+            self.update_btn.config(state="normal", text="Get the update")
+            self.status("Couldn't start the update. Get it from the Releases page")
+            return
         self.quit()
 
     def _play_failed(self, code):
@@ -3012,8 +3036,10 @@ class App:
         elif self.current:
             # Queue ran out: ask YouTube Music for related songs.
             self.status("Finding more songs\u2026")
-            self.run_bg(self.ytm.related, (self.current["id"],), done=self._autoplay,
-                        fail=lambda e: self._autoplay([]))
+            gen = self._play_gen
+            self.run_bg(self.ytm.related, (self.current["id"],),
+                        done=lambda tracks: self._autoplay(tracks, gen),
+                        fail=lambda e: self._autoplay([], gen))
 
     def _offline_stop(self):
         """Offline with no saved song left to play: stop and say why."""
@@ -3090,7 +3116,9 @@ class App:
                     then()
         step()
 
-    def _autoplay(self, tracks):
+    def _autoplay(self, tracks, gen):
+        if gen != self._play_gen:
+            return  # another song was picked while these loaded: leave it alone
         # YouTube's next songs, minus what you skip, other uploads of songs already
         # queued, non-music and over-represented artists (taste.fill)
         seed = (self.current or {}).get("id", "")
@@ -3994,7 +4022,9 @@ class App:
             for t in keep:
                 if t["id"] in saved or t["id"] in self.downloading:
                     continue
-                if used >= cap:
+                # About 20 KB per second of audio. A song that won't fit is not fetched:
+                # it would only be deleted again, and fetched again next time.
+                if used + (parse_dur(t.get("duration")) or 240) * 20000 > cap:
                     break
                 try:
                     path = self.ytm.download(t["id"], storage.music_dir())
@@ -4570,6 +4600,22 @@ class App:
             return False
 
     # ---------- lifecycle ----------
+    def _session(self):
+        return dict(volume=int(self.vol_var.get()), shuffle=self.shuffle, repeat=self.repeat,
+                    queue=self.queue[-200:])
+
+    def _keep_session(self):
+        """Save the queue and volume now and then, so a crash or power cut keeps them."""
+        self.root.after(30000, self._keep_session)
+        now = self._session()
+        if now != self._session_saved:
+            self.settings.update(now)
+            try:
+                storage.save_settings(self.settings)
+                self._session_saved = now
+            except OSError:
+                pass
+
     def quit(self):
         if getattr(self, "net", None):
             self.net.stop()
@@ -4578,10 +4624,8 @@ class App:
             # Only a normal window's spot is worth keeping: a maximised one reports
             # -8,-8 (off the top) and a minimised one a tiny size.
             self.settings["geometry"] = self.root.geometry()
-        self.settings.update(volume=int(self.vol_var.get()), glass=self.glass_on, theme=self.theme,
-                             zoomed=zoomed, scale=dpi.SCALE,
-                             shuffle=self.shuffle, repeat=self.repeat,
-                             queue=self.queue[-200:])
+        self.settings.update(self._session(), glass=self.glass_on, theme=self.theme,
+                             zoomed=zoomed, scale=dpi.SCALE)
         try:
             storage.save_settings(self.settings)
         finally:
