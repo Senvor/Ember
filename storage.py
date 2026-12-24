@@ -95,6 +95,9 @@ def _copy(src, dst):
         pass
 
 
+_swap = threading.Lock()   # one file put in place at a time: Windows refuses two at once
+
+
 def _save(path, data):
     # A temp name per thread: two workers saving the same file at once must
     # never write into one temp file.
@@ -103,10 +106,11 @@ def _save(path, data):
         json.dump(data, f, ensure_ascii=False, indent=1)
     for attempt in range(5):
         try:
-            os.replace(tmp, path)  # atomic, never leaves a half-written file
+            with _swap:
+                os.replace(tmp, path)  # atomic, never leaves a half-written file
             return
         except PermissionError:
-            # Windows refuses while another thread (or an antivirus scan) has the
+            # Windows refuses while something (a read, an antivirus scan) has the
             # file open for a moment: wait a little and try again.
             if attempt == 4:
                 try:
