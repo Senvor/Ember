@@ -12,6 +12,7 @@ import subprocess
 import sys
 import shutil
 import tempfile
+import time
 import urllib.parse
 import urllib.request
 
@@ -96,11 +97,28 @@ def can_self_update():
     return os.path.isfile(os.path.join(exe_dir, "unins000.exe"))
 
 
+def _clear_old(max_age=86400):
+    """Installers from earlier launches that were never used (a day old or more)."""
+    tmp = tempfile.gettempdir()
+    try:
+        names = [n for n in os.listdir(tmp) if n.startswith("ember-update-")]
+    except OSError:
+        return
+    for n in names:
+        folder = os.path.join(tmp, n)
+        try:
+            if time.time() - os.path.getmtime(folder) > max_age:
+                shutil.rmtree(folder, ignore_errors=True)
+        except OSError:
+            pass
+
+
 def download(url, sums_url, progress=None):
     """Downloads the new installer into a fresh private temp folder and checks
     its SHA-256 against the release's SHA256SUMS.txt. Returns its path.
     Raises (and deletes what it downloaded) if anything doesn't match."""
     want = expected_hash(url, sums_url)
+    _clear_old()
     folder = tempfile.mkdtemp(prefix="ember-update-")
     new = os.path.join(folder, "Ember-Setup-update.exe")
     try:
@@ -134,7 +152,6 @@ MARKER = os.path.join(tempfile.gettempdir(), "ember_updating")
 def updating():
     """True while an update is being installed (so a second launch can wait)."""
     try:
-        import time
         return time.time() - os.path.getmtime(MARKER) < 180  # stale after 3 min
     except OSError:
         return False
@@ -148,16 +165,20 @@ def install(setup):
     if not os.path.basename(folder).startswith("ember-update-"):
         raise ValueError("Only installers fetched (and checked) by download() are run")
     bat = os.path.join(folder, "ember_update.bat")
-    with open(MARKER, "w") as f:
-        f.write(setup)
-    with open(bat, "w") as f:
+    # The paths go through the environment, not the script: cmd reads a .bat in the
+    # OEM code page, which breaks user names with letters outside it.
+    env = dict(os.environ, EMBER_SETUP=setup, EMBER_MARKER=MARKER, EMBER_EXE=exe,
+               EMBER_FOLDER=folder)
+    with open(bat, "w", encoding="ascii", newline="") as f:
         f.write(
             "@echo off\r\n"
             "timeout /t 2 /nobreak >nul\r\n"
-            f'start "" /wait "{setup}" /SILENT /SUPPRESSMSGBOXES /NORESTART /SP-\r\n'
-            f'del "{setup}" >nul 2>&1\r\n'
-            f'del "{MARKER}" >nul 2>&1\r\n'
-            f'start "" "{exe}"\r\n'
-            f'cd /d "%TEMP%" & rmdir /s /q "{folder}"\r\n')
+            'start "" /wait "%EMBER_SETUP%" /SILENT /SUPPRESSMSGBOXES /NORESTART /SP-\r\n'
+            'del "%EMBER_SETUP%" >nul 2>&1\r\n'
+            'del "%EMBER_MARKER%" >nul 2>&1\r\n'
+            'start "" "%EMBER_EXE%"\r\n'
+            'cd /d "%TEMP%" & rmdir /s /q "%EMBER_FOLDER%"\r\n')
+    with open(MARKER, "w", encoding="utf-8") as f:
+        f.write(setup)
     subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000 | 0x00000008,
-                     close_fds=True)  # no window, detached
+                     close_fds=True, env=env)  # no window, detached

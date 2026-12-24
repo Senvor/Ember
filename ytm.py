@@ -112,6 +112,10 @@ def art_url(track, size=544):
     return t
 
 
+class Cancelled(Exception):
+    """The song was skipped while its stream lookup waited its turn."""
+
+
 class YTM:
     def __init__(self):
         self._api = None
@@ -451,10 +455,12 @@ class YTM:
             return False
         return bool(hit)
 
-    def stream_url(self, video_id, force=False):
+    def stream_url(self, video_id, force=False, wanted=None):
         # One at a time: yt-dlp isn't thread safe, and if a prefetch is already
         # getting this song we just wait for it and reuse the result.
         with self._ydl_lock:
+            if wanted and not wanted():  # skipped meanwhile: don't hold up the next song
+                raise Cancelled(video_id)
             hit = self._stream_cache.get(video_id)
             if hit and not force and hit[1] > time.time():
                 return hit[0]

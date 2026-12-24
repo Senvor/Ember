@@ -132,6 +132,15 @@ def storage_roundtrip():
     [t.join() for t in ts]
     check("storage saves from several threads at once", not errors, repr(errors[:1]))
     check("storage file still valid JSON", isinstance(storage._load(path, None), dict))
+    storage.save_playlists({"Mine": [{"id": "a"}]})
+    storage.load_playlists()
+    with open(storage.PLAYLISTS, "w", encoding="utf-8") as f:
+        f.write('{"Mine": [{"id"')
+    check("a damaged playlists file falls back to its backup",
+          storage.load_playlists() == {"Mine": [{"id": "a"}]})
+    check("the damaged file is set aside", os.path.isfile(storage.PLAYLISTS + ".corrupt"))
+    for p in ("", ".bak", ".corrupt"):
+        os.remove(storage.PLAYLISTS + p)
     s = storage.load_settings()
     check("settings have defaults", s.get("volume") == 70 and "geometry" in s)
 
@@ -1171,6 +1180,21 @@ def updater_checksum():
         check("install only runs a checked download", False)
     except ValueError:
         check("install only runs a checked download", True)
+    # A user name outside the code page used to stop the update script being written.
+    root = tempfile.mkdtemp(prefix="ember-smoke-")
+    folder = os.path.join(root, "\u0906\u0926\u0930\u094d\u0936", "ember-update-x")
+    os.makedirs(folder)
+    got, real, marker = {}, updater.subprocess.Popen, updater.MARKER
+    updater.subprocess.Popen = lambda *a, **k: got.update(k)
+    updater.MARKER = os.path.join(root, "marker")
+    try:
+        updater.install(os.path.join(folder, "setup.exe"))
+    finally:
+        updater.subprocess.Popen, updater.MARKER = real, marker
+    script = open(os.path.join(folder, "ember_update.bat"), "rb").read()
+    check("update script works for any user name", script.isascii() and b"\r\r" not in script
+          and got["env"]["EMBER_SETUP"] == os.path.join(folder, "setup.exe"))
+    shutil.rmtree(root, ignore_errors=True)
     bs = open(os.path.join(ROOT, ".github", "workflows", "build.yml"), encoding="utf-8").read()
     check("Build publishes SHA256SUMS.txt", "sha256sum" in bs and "out/SHA256SUMS.txt" in bs)
     kt = open(os.path.join(ROOT, "android", "app", "src", "main", "kotlin", "dev", "senvor", "ember", "data",

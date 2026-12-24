@@ -98,13 +98,14 @@ T = [track(i) for i in range(20)]
 BAD = set()
 
 
-def slow_stream(self, vid, force=False):
+def slow_stream(self, vid, force=False, wanted=None):
     time.sleep(random.uniform(0.03, 0.4))
     if vid in BAD:
         raise OSError("Video unavailable")
     return ("url:" + vid, {})
 
 
+real_stream = ytm.YTM.stream_url
 ytm.YTM.stream_url = slow_stream
 ytm.YTM.has_stream = lambda self, vid: False
 ytm.YTM.loudness = lambda self, vid: None
@@ -300,6 +301,32 @@ try:
     settle()
     check("end of queue: Play starts the last song again",
           plays_since(k) == ["url:" + T[2]["id"]] and app.play_btn.icon == "pause")
+
+    # Auto play's songs arrive after another song was picked: the pick stays
+    start(T[:3], 2)
+    ytm.YTM.related = lambda self, vid, limit=15: time.sleep(0.6) or [track(95)]
+    app.next()
+    app._play_at = 0
+    app.play_index(0)
+    settle()
+    pump(0.8)
+    check("late Auto play never replaces the song you picked", app.index == 0 and len(app.queue) == 3,
+          f"index {app.index}, queue {len(app.queue)}")
+    ytm.YTM.related = lambda self, vid, limit=15: []
+    # A skipped song's lookup is dropped instead of making the next one wait
+    y = ytm.YTM()
+    try:
+        real_stream(y, "v00", False, lambda: False)
+        check("a skipped song isn't looked up", False)
+    except ytm.Cancelled:
+        check("a skipped song isn't looked up", True)
+    # The queue and volume are kept without a clean exit
+    app.vol_var.set(33)
+    app._keep_session()
+    import storage
+    kept = storage._load(storage.SETTINGS, {})
+    check("queue and volume are saved while running",
+          kept.get("volume") == 33 and len(kept.get("queue", [])) == 3)
 
     # ---- pause and seek while loading ----
     start(T[:5], 0)

@@ -61,6 +61,40 @@ def _load(path, default):
         return default
 
 
+def _load_user(path):
+    """One of your own files (settings, playlists, history, downloads).
+
+    A good read refreshes a .bak copy. A damaged file is set aside as .corrupt
+    and the .bak is used, so the next save can't replace your data with nothing."""
+    data = None
+    for attempt in range(5):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            break
+        except FileNotFoundError:
+            break
+        except OSError:  # locked for a moment (antivirus): never take that for "empty"
+            time.sleep(0.05 * (attempt + 1))
+        except ValueError:
+            break
+    if isinstance(data, dict):
+        _copy(path, path + ".bak")
+        return data
+    if os.path.isfile(path):
+        _copy(path, path + ".corrupt")
+    old = _load(path + ".bak", {})
+    return old if isinstance(old, dict) else {}
+
+
+def _copy(src, dst):
+    try:
+        shutil.copyfile(src, dst + ".tmp")
+        os.replace(dst + ".tmp", dst)
+    except OSError:
+        pass
+
+
 def _save(path, data):
     # A temp name per thread: two workers saving the same file at once must
     # never write into one temp file.
@@ -84,7 +118,7 @@ def _save(path, data):
 
 
 def load_settings():
-    s = _load(SETTINGS, {})
+    s = _load_user(SETTINGS)
     s.setdefault("volume", 70)
     s.setdefault("geometry", "980x600")
     s.setdefault("queue", [])
@@ -102,7 +136,7 @@ def save_settings(s):
 
 
 def load_playlists():
-    return _load(PLAYLISTS, {})
+    return _load_user(PLAYLISTS)
 
 
 def save_playlists(p):
@@ -110,7 +144,7 @@ def save_playlists(p):
 
 
 def load_history():
-    return _load(HISTORY, {})
+    return _load_user(HISTORY)
 
 
 def save_history(h):
@@ -125,7 +159,7 @@ def music_dir():
 
 
 def load_saved():
-    saved = _load(SAVED, {})
+    saved = _load_user(SAVED)
     # Forget songs whose file was deleted or moved outside the app.
     return {k: v for k, v in saved.items() if os.path.isfile(v.get("file", ""))}
 
