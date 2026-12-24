@@ -145,6 +145,16 @@ class Covers:
                 pass
         return img
 
+    def on_disk(self, urls):
+        """The first of these covers that is already on disk, or None. Never the network."""
+        for u in urls if self.disk else ():
+            try:
+                with Image.open(self._path(u)) as img:
+                    return img.convert("RGB")
+            except (OSError, ValueError):
+                continue
+        return None
+
     def prune(self):
         """Keep the disk cache to the DISK_CAP most recently used covers (run in the background)."""
         if not self.disk:
@@ -215,7 +225,7 @@ class Covers:
             return None
         if len(urls) < 4:
             return self.get(urls[0], size, deliver)
-        k = (key or tuple(urls), size, "mosaic")
+        k = (key, tuple(urls), size, "mosaic")     # other songs, another mosaic
         if k in self.photos:
             return self.photos[k]
         got = {}
@@ -231,7 +241,8 @@ class Covers:
                 if im is not None:
                     canvas.paste(im.resize((half, half), Image.LANCZOS), ((i % 2) * half, (i // 2) * half))
             ph = ImageTk.PhotoImage(rounded(canvas, max(3, size // 14)))
-            self._keep(self.photos, k, ph, 600)
+            if all(im is not None for im in got.values()):   # one with holes is tried again
+                self._keep(self.photos, k, ph, 600)
             deliver(ph)
         for u in urls:
             self.source(u, lambda img, u=u: one(u, img))

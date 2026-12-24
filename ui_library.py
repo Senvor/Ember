@@ -575,6 +575,10 @@ class LibraryMixin:
             return self.status("Up next is empty")
         name = self._ask("Save Up next", "Save Up next as a playlist called:")
         if name and name.strip():
+            if name.strip() in self.playlists and not self._confirm(
+                    "Replace playlist", f"There's already a playlist called \u201c{name.strip()}\u201d. "
+                    "Replace its songs with Up next?", ok="Replace"):
+                return
             name = self._save_playlist(name, self.queue)
             self.status(f"Saved playlist {name}")
 
@@ -587,9 +591,13 @@ class LibraryMixin:
             return self.status(f"There's already a playlist called {new}")
         self.playlists = {(new if k == name else k): v for k, v in self.playlists.items()}
         storage.save_playlists(self.playlists)
-        if name in self._offline_names():
-            self._mark_offline(name, False)
+        if name in self.settings.get("offline_playlists", []):
             self._mark_offline(new, True)
+            job = self.pl_jobs.pop(name, None)
+            if job:                    # it's downloading: carry on under the new name
+                job["name"] = new
+                self.pl_jobs[new] = job
+            self._mark_offline(name, False)
         if self.coll and self.coll["key"] == "pl:" + name:
             self.coll["key"] = "pl:" + new
         self._lib_render(keep_selection=True)
@@ -653,7 +661,7 @@ class LibraryMixin:
             return self._lib_render(keep_selection=True)
         if not self.online:
             return self.status(f"You're offline. \u201c{name}\u201d downloads when you're back online")
-        self.pl_jobs[name] = True
+        job = self.pl_jobs[name] = {"name": name}     # the name follows a rename
         for t in todo:
             self.downloading.add(t["id"])
         self.status(f"Downloading {library.songs(len(todo))} from \u201c{name}\u201d\u2026")
@@ -663,24 +671,31 @@ class LibraryMixin:
         def work():
             failed = 0
             for t in todo:
+                if job["name"] not in self.settings.get("offline_playlists", []):
+                    break              # its download was removed, or the playlist deleted
                 try:
                     path = self.ytm.download(t["id"], folder)
-                    self.events.put((self._pl_song_saved, (name, t, path)))
+                    self.events.put((self._pl_song_saved, (job["name"], t, path)))
                 except Exception:
                     failed += 1
                     self.events.put((self.downloading.discard, (t["id"],)))
             return failed
 
         def done(failed):
+            name = job["name"]
             self.pl_jobs.pop(name, None)
             for t in todo:
                 self.downloading.discard(t["id"])
+            if name not in self._offline_names():
+                return self._lib_render(keep_selection=True)
+            if not failed and any(t["id"] not in self.saved for t in self.playlists[name]):
+                return self.download_playlist(name, quiet=True)   # songs added meanwhile
             self.status(f"\u201c{name}\u201d is downloaded" if not failed else
                         f"Couldn't download {library.songs(failed)} from \u201c{name}\u201d")
             self._lib_render(keep_selection=True)
 
         def fail(e):
-            self.pl_jobs.pop(name, None)
+            self.pl_jobs.pop(job["name"], None)
             self._error(e)
         self.run_bg(work, done=done, fail=fail)
 

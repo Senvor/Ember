@@ -204,16 +204,19 @@ class Taste:
 
     @_locked
     def unlike(self, tid):
-        """Takes the heart's boost back off again."""
+        """Takes the heart's boost back off again: what's left of it, so unliking an
+        old favourite doesn't count as disliking it."""
+        now = time.time()
+
+        def drop(table, key, boost):
+            if key in table:
+                self._bump(table, key, -min(boost, max(0.0, self._decayed(table[key], now))))
         hit = next((t for t in self.h.get("liked", []) if t.get("id") == tid), None)
         if not hit:
             return False
         self.h["liked"] = [t for t in self.h["liked"] if t.get("id") != tid]
-        if tid in self.h["songs"]:
-            self._bump(self.h["songs"], tid, -self.LIKE_SONG)
-        aid = hit.get("artist_id")
-        if aid and aid in self.h["artists"]:
-            self._bump(self.h["artists"], aid, -self.LIKE_ARTIST)
+        drop(self.h["songs"], tid, self.LIKE_SONG)
+        drop(self.h["artists"], hit.get("artist_id"), self.LIKE_ARTIST)
         self._save()
         return True
 
@@ -244,7 +247,10 @@ class Taste:
 
     @_locked
     def last_played(self):
-        """The song you played most recently (highest "last"), or None."""
+        """The song you played most recently, or None. ("last" also moves when a song
+        is skipped, so it's only the fallback for an old history.json.)"""
+        if self.h.get("recent"):
+            return self.h["recent"][0]
         songs = [v for v in self.h["songs"].values() if v.get("track", {}).get("id")]
         if not songs:
             return None
@@ -270,7 +276,7 @@ class Taste:
         out, seen = [], set()
         for a in artists:
             aid = a.get("id") if isinstance(a, dict) else a
-            mine = sorted((s for s in self.h["songs"].values()
+            mine = sorted((s for s in list(self.h["songs"].values())
                            if s.get("track", {}).get("artist_id") == aid),
                           key=lambda s: self._decayed(s, now), reverse=True)
             for s in mine[:per]:

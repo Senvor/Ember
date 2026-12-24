@@ -122,6 +122,14 @@ updater.check = lambda: None
 netwatch.NetWatch.start = lambda self: None
 lastfm.flush = lambda: None
 
+import urllib.request  # noqa: E402
+
+
+def no_net(*a, **k):
+    raise OSError("the test has no internet")
+
+
+urllib.request.urlopen = no_net
 import ui  # noqa: E402
 
 app = ui.App()
@@ -297,8 +305,7 @@ try:
     app._track_ended()
     settle()
     check("repeat all: wraps to the first song", app.index == 0)
-    app.repeat = "off"
-    app.index = 2
+    start(T[:3], 2)
     app._play_at = 0
     app._track_ended()          # end of the queue, no related songs: stops
     pump(0.5)
@@ -368,6 +375,150 @@ try:
     pump(1.2)
     check("sleep timer: pauses when the time is up", app.player.paused and app.index == 1
           and not app.sleep and not app.npf_sleep.on)
+
+    # ---- a song that can't be loaded ----
+    skips = []
+    real_skipped, app.taste.skipped = app.taste.skipped, lambda t: skips.append(t["id"])
+    shown = []
+    real_media, app.media = app.media, types.SimpleNamespace(
+        show=lambda t, pos, dur, paused: shown.append((t["id"], paused)), clear=lambda: shown.append(None))
+
+    def refuse(msg):
+        def lookup(self, vid, force=False, wanted=None):
+            raise OSError(msg)
+        return lookup
+    start(T[:3], 0)
+    ytm.YTM.stream_url = refuse("Something broke")
+    app.play_index(1)
+    settle()
+    pump(0.7)
+    check("a song that didn't load: the button shows Play", app.play_btn.icon == "play" and not app._is_playing())
+    check("a song that didn't load: the system's controls stop too", shown[-1] == ("v01", True), str(shown[-3:]))
+    ytm.YTM.stream_url = slow_stream
+    k = mark()
+    app.toggle()
+    settle()
+    check("a song that didn't load: Play tries it again", plays_since(k) == ["url:v01"], str(plays_since(k)))
+    skips.clear()
+    app._play_at = 0
+    app._retried = False
+    app._play_failed(1)
+    settle()
+    check("a refused stream tried again isn't a skip", not skips and app.current["id"] == "v01", str(skips))
+
+    # ---- the queue changes while a song loads ----
+    start(T[:6], 0)
+    k = mark()
+    app.play_index(2)
+    app.play_index(3)           # a burst: the lookup waits a moment
+    app.toggle_shuffle()
+    want = app.current["id"]
+    settle()
+    check("shuffle right after a skip: the song shown is the one that plays",
+          plays_since(k)[-1:] == ["url:" + want] and want == "v03", f"{want} {plays_since(k)}")
+    app.toggle_shuffle()
+    start(T[:4], 2)
+    app.q_tree.selection_set("2")
+    app.remove()
+    app.repeat = "one"
+    app._play_at = 0
+    k = mark()
+    app._track_ended()
+    settle()
+    check("repeat one, song removed from Up next: goes on to the next", plays_since(k) == ["url:v03"], str(plays_since(k)))
+    app.repeat = "off"
+
+    # ---- mpv moved on just as you pressed next ----
+    start(T[:5], 0)
+    app.play_index(1)
+    app._advanced()             # late news about the song before
+    settle()
+    check("next right at the end of a song: skips one song, not two", app.index == 1, str(app.index))
+
+    # ---- pause while Auto play looks for songs ----
+    fresh = [{"id": f"fresh{i}", "title": f"Fresh {i}", "artist": f"New {i}", "duration": "3:20", "thumb": ""}
+             for i in range(3)]
+    for how in ("nothing", "Pause", "the sleep timer"):
+        start(T[:1], 0)
+        app.player.deck.stop()
+        app._play_at = 0
+        ytm.YTM.related = lambda self, vid, limit=15: (time.sleep(0.3), fresh)[1]
+        k = mark()
+        app._track_ended()
+        if how == "Pause":
+            app.toggle()
+        elif how != "nothing":
+            app.sleep = time.time() - 1
+        pump(1.2)
+        if how == "nothing":
+            check("Auto play carries on by itself", plays_since(k) == ["url:fresh0"], str(plays_since(k)))
+            continue
+        check(f"{how} while Auto play looks for songs: stays quiet", not plays_since(k) and app.play_btn.icon == "play",
+              str(plays_since(k)))
+    ytm.YTM.related = lambda self, vid, limit=15: []
+
+    # ---- offline ----
+    here = os.path.abspath(__file__)
+    for x in (0, 3):
+        app.saved[T[x]["id"]] = {"track": T[x], "file": here}
+    start(T[:4], 3)
+    app.online = False
+    app.player.deck.time_pos = 1.0
+    app.next()
+    pump(0.6)
+    check("offline, no saved song after this one: it keeps playing", app._is_playing()
+          and app.play_btn.icon == "pause" and app.current["id"] == "v03")
+    app.prev()
+    settle()
+    check("offline: previous goes back to the last saved song", app.current["id"] == "v00", app.current["id"])
+    app.online = True
+    app.saved.clear()
+
+    # ---- crossfade counts as playing to the end ----
+    done = []
+    real_completed, app.taste.completed = app.taste.completed, lambda t: done.append(t["id"])
+    app.settings["crossfade"] = 4
+    start(T[:3], 0)
+    app.ytm._stream_cache["v01"] = (("url:v01", {}), time.time() + 999)
+    app._transition_check(198.0, 200.0)
+    settle()
+    check("crossfade: the song before counts as finished", done == ["v00"] and app.index == 1, str(done))
+    app.settings["crossfade"] = 0
+    app.ytm._stream_cache.pop("v01", None)
+    app.player._stop_others()
+    app.taste.completed, app.taste.skipped, app.media = real_completed, real_skipped, real_media
+
+    # ---- before the first song ----
+    shown = []
+    cur, app.current, app.index, app.media = app.current, None, -1, types.SimpleNamespace(
+        show=lambda t, pos, dur, paused: shown.append((t["id"], paused)), clear=lambda: shown.append(None))
+    app.queue = T[4:6]
+    app._presence()
+    check("media keys work before the first song: it's shown, paused", shown == [("v04", True)], str(shown))
+    app.media, app.current, app.index = real_media, cur, 0
+
+    # ---- a playlist renamed or given up while it downloads ----
+    gate, got = threading.Event(), []
+
+    def download(self, vid, folder, progress=None):
+        got.append(vid)
+        gate.wait(10)
+        return here
+    real_dl, ytm.YTM.download = ytm.YTM.download, download
+    app.playlists = {"Old": T[:3]}
+    app.download_playlist("Old")
+    pump(0.2)
+    app._ask = lambda *a, **k: "New"
+    app.rename_playlist("Old")
+    check("rename while downloading: the download goes with it", "New" in app.pl_jobs and "Old" not in app.pl_jobs,
+          str(list(app.pl_jobs)))
+    app.remove_playlist_download("New", ask=False)
+    gate.set()
+    pump(0.6)
+    check("download removed while it runs: no more songs are fetched", len(got) == 1 and not app.pl_jobs, str(got))
+    ytm.YTM.download = real_dl
+    app.saved.clear()
+    app.playlists = {}
 
     # ---- pause and seek while loading ----
     start(T[:5], 0)

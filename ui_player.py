@@ -16,7 +16,8 @@ import lyrics
 import theme
 from dpi import px
 from ui_base import (
-    ACCENT, BG, DIM, FG, LYRIC, LYRIC_PAST, MAC, PANEL, TRACK, TrackList, big_art_urls, cover_of)
+    ACCENT, BG, DIM, FG, LYRIC, LYRIC_PAST, MAC, PANEL, TRACK, TrackList, art_key,
+    big_art_urls, cover_of)
 from widgets import Equalizer, IconButton, NeonSlider, ellipsize
 
 
@@ -453,7 +454,7 @@ class PlayerMixin:
         if mode and wide:
             room_w = (room_w - px(self.NPF_GAP)) // 2
         size = int(max(px(120), min(room_w, h - rest, px(560))))
-        url = (self.current or {}).get("thumb")
+        url = art_key(self.current)
         img = self.art_big.get(url) if url else None
         key = (url, size, img is None, w, mode, wide)
         if key == getattr(self, "_npf_key", None):
@@ -835,14 +836,23 @@ class PlayerMixin:
             return
         line = int(e.widget.index(f"@{e.x},{e.y}").split(".")[0]) - 1
         if 0 <= line < len(self.lyr["lines"]):
-            self.player.seek(self.lyr["lines"][line][0])
-            self._fade_started = False
-            self._drop_gapless()
+            self._seek_to(self.lyr["lines"][line][0])
             self._lyr_line = -2  # force a redraw on the next tick
 
     # ---------- album art ----------
+    def _new_art(self, t, photo, small):
+        """A cover landed. During a burst of skips it waits: the redraw would slow the
+        presses down so much that each one counts as a skip of its own."""
+        if self.current is not t:
+            return
+        if self._play_job or time.monotonic() - self._play_at < self._skip_ms / 1000.0:
+            return self.root.after(100, self._new_art, t, photo, small)
+        self.art_label.config(image=photo)
+        self._apply_glass(small)
+        self._npf_art()
+
     def _load_art(self, t):
-        url = t.get("thumb")
+        url = art_key(t)
         if not url:
             self.art_label.config(image=self.blank_art)
             self._apply_glass(glass.default_backdrop())
@@ -861,7 +871,7 @@ class PlayerMixin:
             # Get the biggest one there is (the full player draws it up to 840 px at
             # 150%), falling back step by step.
             img = None
-            for u in tries:
+            for u in tries if self.current is t else ():    # skipped past already: no download
                 try:
                     data = urllib.request.urlopen(u, timeout=10).read()
                     im = Image.open(io.BytesIO(data)).convert("RGB")
@@ -871,6 +881,8 @@ class PlayerMixin:
                     img = im
                 if min(img.size) >= 600:
                     break
+            if img is None:      # offline: the small one the lists keep on disk
+                img = self.covers.on_disk([cover_of(t, 120), cover_of(t)])
             if img is None:
                 raise OSError("cover not available")
             img = coverlib.square(img)   # video thumbs are 4:3 / 16:9 with bars: keep the square
@@ -890,8 +902,8 @@ class PlayerMixin:
                 d.move_to_end(url)
                 while len(d) > cap:
                     d.popitem(last=False)
-            if self.current is t:
-                self.art_label.config(image=photo)
-                self._apply_glass(small)
-                self._npf_art()
-        self.run_bg(fetch, done=show, fail=lambda e: None)
+            self._new_art(t, photo, small)
+
+        def none(_e):            # never leave the last song's cover up
+            self._new_art(t, self.blank_art, glass.default_backdrop())
+        self.run_bg(fetch, done=show, fail=none)

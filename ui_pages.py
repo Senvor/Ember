@@ -158,18 +158,29 @@ class PagesMixin:
         self.res_head.config(text=f"Searching \u201c{q}\u201d\u2026")
         self.status(f"Searching \u201c{q}\u201d\u2026")
         self._mix_req = token = object()
+
+        def failed(e):
+            if self._mix_req is token:
+                self.res_head.config(text=f"Couldn't search for \u201c{q}\u201d")
+                self._error(e)
         if self.search_mode == "playlists":
             def got(lists):
                 if self._mix_req is token:
                     self.res_head.config(text=f"Playlists for \u201c{q}\u201d")
                     self._show_playlists(lists)
-            return self.run_bg(self.ytm.search_playlists, (q,), done=got)
+            return self.run_bg(self.ytm.search_playlists, (q,), done=got, fail=failed)
 
         def done(tracks):
             if self._mix_req is token:
                 self.res_head.config(text=f"Songs for \u201c{q}\u201d")
                 self._show_results(tracks)
-        self.run_bg(self.ytm.search, (q,), done=done)
+        self.run_bg(self.ytm.search, (q,), done=done, fail=failed)
+
+    def _focus_results(self):
+        """Keys go to the results, unless you went elsewhere or are typing the next search."""
+        if self.page == "search" and self.res_head.cget("text").endswith(
+                f"\u201c{self.search_var.get().strip()}\u201d"):
+            self.res_tree.focus_set()
 
     def _show_playlists(self, lists):
         self.view = "playlists"
@@ -182,7 +193,7 @@ class PagesMixin:
                             "img": ("url", p.get("thumb"))} for p in lists])
         if lists:
             self.res_tree.selection_set("0")
-            self.res_tree.focus_set()
+            self._focus_results()
         if not lists:
             self.res_head.config(text="No playlists found")
 
@@ -193,7 +204,7 @@ class PagesMixin:
         self.res_list.set(self._track_items(tracks))
         if tracks:
             self.res_tree.selection_set("0")
-            self.res_tree.focus_set()
+            self._focus_results()
         else:
             self.res_head.config(text="No results")
 
@@ -262,6 +273,8 @@ class PagesMixin:
         if getattr(self, "_orig", None) is not None:
             self._orig.extend(tracks)
         self._refresh_queue()
+        if not self.current:
+            self._presence()
         self.status(f"Added {library.songs(len(tracks))} to Up next" if len(tracks) != 1
                     else f"Added to Up next: {tracks[0]['title']}")
 
@@ -476,7 +489,7 @@ class PagesMixin:
         if not force and time.time() - self._home_loaded < 600:
             return self._home_fit()
         self._home_loaded = time.time()
-        if force:
+        if force and self.online:     # offline there'd be nothing to replace them with
             self.taste.h.get("mixes", {}).pop("daily", None)
             self.taste.h.get("mixes", {}).pop("new", None)
         busy = [0]

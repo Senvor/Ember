@@ -60,6 +60,11 @@ def big_art_urls(t):
     return [u for u in dict.fromkeys(out) if u]
 
 
+def art_key(t):
+    """What a song's big cover is kept under: its thumb, or the video's own picture."""
+    return (t or {}).get("thumb") or cover_of(t)
+
+
 def cover_of(t, size=240):
     return art_url(t, size) if t else ""
 

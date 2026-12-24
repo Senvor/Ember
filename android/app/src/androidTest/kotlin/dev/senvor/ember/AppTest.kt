@@ -357,6 +357,57 @@ class AppTest {
     }
 
     // ---------- offline (v1.3.10) ----------
+    /** Playlists out to a real file and back in, the way the Library menu does it. */
+    @Test
+    fun playlistFile() {
+        report.writeText("")
+        val ctx = inst.targetContext
+        fun song(id: String, title: String) =
+            dev.senvor.ember.data.Track(id = id, title = title, artist = "Tester", duration = "3:00")
+        val store = dev.senvor.ember.data.Store
+        val name = "File test \u0924\u0941\u092e"
+        val songs = listOf(song("fileTest001", "One"), song("fileTest002", "Two \u00e9"))
+        val file = File(ctx.cacheDir, "playlists-test.json").apply { delete() }
+        val uri = android.net.Uri.fromFile(file)
+        val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[dev.senvor.ember.ui.EmberViewModel::class.java]
+        try {
+            inst.runOnMainSync { store.savePlaylist(name, songs) }
+            rule.onNodeWithTag("navLibrary").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithTag("libAdd").performClick()
+            if (waitFor(5_000) { shownText("Import playlists from a file") && shownText("Export all playlists") })
+                log("playlist file: both menu items are there")
+            else err("playlist file: import / export is missing from Library's + menu")
+            shot("lib-file-menu")
+            back()
+            inst.runOnMainSync { vm.exportPlaylists(uri) }
+            if (!waitFor(10_000) { file.length() > 0 }) { err("playlist file: nothing was exported"); return }
+            Thread.sleep(500)
+            inst.runOnMainSync { store.deletePlaylist(name) }
+            inst.runOnMainSync { vm.importPlaylists(uri) }
+            if (waitFor(10_000) { store.playlists.value[name]?.map { it.id } == songs.map { it.id } })
+                log("playlist file: exported, deleted and imported again")
+            else err("playlist file: the playlist didn't come back (${store.playlists.value[name]})")
+            if (store.playlists.value[name]?.map { it.title } != songs.map { it.title })
+                err("playlist file: titles changed on the way")
+            val before = store.playlists.value.size
+            inst.runOnMainSync { vm.importPlaylists(uri) }
+            Thread.sleep(1_500)
+            if (store.playlists.value.size == before) log("playlist file: importing twice adds nothing")
+            else err("playlist file: importing twice made copies")
+            file.writeText("not a playlists file")
+            inst.runOnMainSync { vm.importPlaylists(uri) }
+            Thread.sleep(1_500)
+            if (store.playlists.value.size == before) log("playlist file: a wrong file changes nothing")
+            else err("playlist file: a wrong file changed the playlists")
+        } finally {
+            inst.runOnMainSync { store.deletePlaylist(name) }
+            file.delete()
+        }
+    }
+
+    private fun shownText(text: String) = rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
     @Test
     fun offline() {
         report.writeText("")

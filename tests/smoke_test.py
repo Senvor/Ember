@@ -277,6 +277,16 @@ def taste_logic():
     check("last played", t.last_played()["id"] == "s1")
     check("like", t.toggle_like(song) is True and t.is_liked("s1"))
     check("unlike", t.toggle_like(song) is False and not t.is_liked("s1"))
+    old = {"id": "old1", "title": "Old", "artist": "Z", "artist_id": "UCold", "duration": "3:00", "thumb": ""}
+    t.like(old)
+    for table, key in (("songs", "old1"), ("artists", "UCold")):
+        t.h[table][key]["last"] -= 90 * 86400
+    t.unlike("old1")
+    check("unliking a song liked long ago doesn't count against it",
+          t.h["songs"]["old1"]["score"] >= 0 and t.h["artists"]["UCold"]["score"] >= 0,
+          f"{t.h['songs']['old1']['score']:.2f} {t.h['artists']['UCold']['score']:.2f}")
+    t.skipped({"id": "sk1", "title": "Skipped", "artist": "Q", "artist_id": ""})
+    check("a skipped song isn't the last one played", t.last_played()["id"] == "s1", t.last_played()["id"])
     t.skipped(song)
     mix = t.daily_mix(10)
     check("daily mix builds (fake client)", isinstance(mix, list) and len(mix) > 0)
@@ -1076,6 +1086,40 @@ def cover_cache():
     la = method_source("_load_art")
     check("big covers: only the last few kept in memory (LRU)",
           "(self.art_big, big, 6)" in la and "popitem(last=False)" in la)
+
+
+# ---------- a playlist's cover follows its songs ----------
+@section
+def mosaics():
+    if no_tk("mosaics"):
+        return
+    import tempfile
+    import tkinter as tk
+    from PIL import Image
+    import covers as coverlib
+    root = tk.Tk()
+    root.withdraw()
+    c = coverlib.Covers(lambda fn, args: fn(*args), disk=tempfile.mkdtemp(prefix="ember-mos-"))
+    down, asked = {"b2"}, []
+
+    def source(url, then):
+        asked.append(url)
+        then(None if url in down else Image.new("RGB", (60, 60), (90, 40, 20)))
+    c.source = source
+    got = []
+    c.mosaic(["a", "b", "b2", "c"], 40, got.append, key="pl:x")
+    check("mosaic with a missing cover isn't kept", len(got) == 1
+          and c.mosaic(["a", "b", "b2", "c"], 40, got.append, key="pl:x") is None)
+    down.clear()
+    c.mosaic(["a", "b", "b2", "c"], 40, got.append, key="pl:x")
+    check("a whole mosaic is kept", c.mosaic(["a", "b", "b2", "c"], 40, got.append, key="pl:x") is got[-1])
+    n = len(asked)
+    check("other songs in the playlist: a new mosaic", c.mosaic(["d", "e", "f", "g"], 40, got.append, key="pl:x") is None
+          and asked[n:] == ["d", "e", "f", "g"])
+    Image.new("RGB", (50, 50), (1, 2, 3)).save(c._path("https://x/y"), "JPEG")
+    check("offline: a cover seen before comes from disk", c.on_disk(["https://x/none", "https://x/y"]).size == (50, 50)
+          and c.on_disk(["https://x/none"]) is None)
+    root.destroy()
 
 
 # ---------- minimised: no drawing, the music carries on ----------

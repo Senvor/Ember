@@ -22,7 +22,7 @@ class PlaybackMixin:
         self._drop_gapless()  # the order may have changed: line up the next song again
         items = self._track_items(self.queue)
         for i, it in enumerate(items):
-            it["tags"] = ["playing"] if i == self.index else []
+            it["tags"] = ["playing"] if i == self.index and self.queue[i] is self.current else []
             it["dur"] = it["dur"]
         self.q_list.set(items, keep=True)
         if getattr(self, "npf", None) is not None:
@@ -155,6 +155,7 @@ class PlaybackMixin:
                 self._offline_stop()
                 return
             i = j
+        self._finding = None
         self._play_gen += 1
         gen = self._play_gen
         if self._play_job:
@@ -165,7 +166,8 @@ class PlaybackMixin:
         self._play_at = now
         self.index = i
         t = self.queue[i]
-        self._note_skip()
+        if t is not self.current:    # not a skip when the same song is only tried again
+            self._note_skip()
         if not fade:
             # never two songs at once: the old one stops now, not when the new one loads
             self._drop_gapless()
@@ -178,12 +180,12 @@ class PlaybackMixin:
         self._start_track(t)
         self.status(f"Loading {t['title']}\u2026")
         if burst:
-            self._play_job = self.root.after(self._skip_ms, lambda: self._begin_play(gen, i, retry, fade))
+            self._play_job = self.root.after(self._skip_ms, lambda: self._begin_play(gen, retry, fade))
         else:
-            self._begin_play(gen, i, retry, fade)
-        self.root.after_idle(self._skip_drawn, now, gen, i, retry, fade)
+            self._begin_play(gen, retry, fade)
+        self.root.after_idle(self._skip_drawn, now, gen, retry, fade)
 
-    def _skip_drawn(self, pressed, gen, i, retry, fade):
+    def _skip_drawn(self, pressed, gen, retry, fade):
         """The window has caught up with a press: the debounce counts from here. On a
         slow PC the redraw alone can take longer than the debounce, so counting from
         the press started every song that was skipped past."""
@@ -194,13 +196,26 @@ class PlaybackMixin:
         self._skip_ms = max(self.SKIP_DEBOUNCE_MS, min(self.SKIP_DEBOUNCE_MAX, took))
         if self._play_job:
             self.root.after_cancel(self._play_job)
-            self._play_job = self.root.after(self._skip_ms, lambda: self._begin_play(gen, i, retry, fade))
+            self._play_job = self.root.after(self._skip_ms, lambda: self._begin_play(gen, retry, fade))
 
-    def _begin_play(self, gen, i, retry, fade):
+    def _replay(self, retry=False):
+        """The current song again. If it was taken out of the queue, the one after it."""
+        if 0 <= self.index < len(self.queue) and self.queue[self.index] is self.current:
+            self.play_index(self.index, retry=retry)
+        else:
+            self.next()
+
+    def _stopped(self):
+        """Nothing plays until you press Play: say so on every button and control."""
+        self._ended = True
+        self._set_play("\u25b6")
+        self._presence()
+
+    def _begin_play(self, gen, retry, fade):
         self._play_job = None
-        if gen != self._play_gen or not 0 <= i < len(self.queue):
+        if gen != self._play_gen:
             return
-        t = self.queue[i]
+        t = self.current             # not queue[i]: the queue may have been changed meanwhile
         tid = t["id"]
         xf = int(self.settings.get("crossfade", 0) or 0) if fade else 0
         gain = self._gain_now(tid)
@@ -227,12 +242,13 @@ class PlaybackMixin:
             self._loading = None
             if not retry and "403" in str(e):  # expired URL, get a fresh one
                 self.ytm._stream_cache.pop(tid, None)
-                self.play_index(i, retry=True)
+                self._replay(retry=True)
             elif "unavailable" in str(e).lower() or "private" in str(e).lower():
                 self.status(f"Unavailable, skipping: {t['title']}")
+                self.counted = True   # it never played: not a skip of yours
                 self.next()
             else:
-                self._set_play("\u25b6")
+                self._stopped()
                 self._error(e)
         self.run_bg(self.ytm.stream_url, (tid, retry, lambda: gen == self._play_gen),
                     done=done, fail=fail)
@@ -255,6 +271,8 @@ class PlaybackMixin:
     def _advanced(self):
         """mpv went straight into the song we lined up (gapless)."""
         i = self._queued
+        if i is None and self._stale_event():
+            return  # you pressed next just as mpv moved on: that press already counted
         self._queued = None
         if i is None or not 0 <= i < len(self.queue):
             return self.next()
@@ -308,6 +326,7 @@ class PlaybackMixin:
             if left <= xf and not self._fade_started and dur > xf * 2 + 5:
                 if self._source(nid):
                     self._fade_started = True
+                    self.taste.completed(self.current)
                     self.play_index(n, fade=True)
                 elif left > 1:
                     self._prefetch_next(self.current["id"])
@@ -348,10 +367,9 @@ class PlaybackMixin:
         if not getattr(self, "_retried", False):
             self.ytm._stream_cache.pop(self.current["id"], None)
             self.status("Stream refused, trying again\u2026")
-            self.play_index(self.index, retry=True)
+            self._replay(retry=True)
         else:
-            self._ended = True
-            self._set_play("\u25b6")
+            self._stopped()
             if getattr(sys, "frozen", False):
                 self.status("YouTube refused the audio stream. Checking for a fix\u2026")
                 self._check_ytdlp(tell=True)
@@ -381,7 +399,11 @@ class PlaybackMixin:
             return
         if self._ended:
             # the queue finished (or playback stopped): Play starts this song again
-            return self.play_index(self.index)
+            return self._replay()
+        if self._finding == self._play_gen and not self.player.duration():
+            # the song is over and Auto play is looking for the next one: leave it
+            self._play_gen += 1
+            return self._stopped()
         self.player.toggle()
         self._set_play("\u25b6" if self.player.paused else "\u2016")
         self._presence()
@@ -406,18 +428,19 @@ class PlaybackMixin:
         elif self.current:
             # Queue ran out: ask YouTube Music for related songs.
             self.status("Finding more songs\u2026")
-            gen = self._play_gen
+            gen = self._finding = self._play_gen
             self.run_bg(self.ytm.related, (self.current["id"],),
                         done=lambda tracks: self._autoplay(tracks, gen),
                         fail=lambda e: self._autoplay([], gen))
 
     def _offline_stop(self):
         """Offline with no saved song left to play: stop and say why."""
-        if self.current and not self.player.paused and not self._is_saved(self.current):
-            self.player.toggle()
-        self._ended = True
-        self._set_play("\u25b6")
         self.status("You're offline and no saved songs are left in the queue")
+        if self.current and self._is_saved(self.current) and self.player.duration():
+            return  # the saved song you're on isn't over: it stays as it is
+        if self.current and not self.player.paused:
+            self.player.toggle()
+        self._stopped()
 
     # ---------- offline ----------
     HOME_TABS = ("home", "search")
@@ -444,6 +467,10 @@ class PlaybackMixin:
         elif up and not was:
             self._show_banner("Back online", off=False)
             self.root.after(2500, lambda: self.online and self._hide_banner())
+            if any(d["failed"] or not d["tracks"] for d in self.home_data.values()):
+                self._home_loaded = 0     # Home has holes from when there was no internet
+                if self.page == "home":
+                    self._home_load()
             self.status("Back online")
             self.root.after(3000, self._resume_playlist_downloads)
 
@@ -498,10 +525,9 @@ class PlaybackMixin:
             known = {t["id"] for t in self.queue}
             new = [t for t in tracks if t["id"] not in known]
         if not new:
+            self._finding = None
             self.status("Queue finished")
-            self._ended = True
-            self._set_play("\u25b6")
-            return
+            return self._stopped()
         self.queue.extend(new)
         self.play_index(self.index + 1)
 
@@ -517,11 +543,9 @@ class PlaybackMixin:
             self.taste.completed(self.current)
         if self.sleep == "end":
             self._sleep_done()
-            self._ended = True
-            self._set_play("\u25b6")
-            return
+            return self._stopped()
         if self.repeat == "one" and self.current:
-            self.play_index(self.index)
+            self._replay()
         else:
             self.next()
 
@@ -606,9 +630,12 @@ class PlaybackMixin:
 
     def prev(self):
         if self.player.position() > 3 or self.index <= 0:
-            self.player.seek(0)
-        else:
+            self._seek_to(0)
+        elif self.online:
             self.play_index(self.index - 1)
+        else:       # offline: back to the last song that can play
+            j = next((k for k in range(self.index - 1, -1, -1) if self._is_saved(self.queue[k])), None)
+            self._seek_to(0) if j is None else self.play_index(j)
 
     def _seek_release(self, e=None):
         if self._loading or self._play_job:
@@ -692,12 +719,15 @@ class PlaybackMixin:
 
     # ---------- Discord ----------
     def _presence(self):
-        """The song changed, paused or jumped: tell the system's controls and Discord."""
+        """The song changed, paused or jumped: tell the system's controls and Discord.
+        Before the first song, the one Play would start is shown as paused: without it
+        the system has nothing to send the media keys to."""
+        up = self.current or (self.queue[0] if self.queue else None)
         if self.media:
             try:
-                if self.current:
-                    self.media.show(self.current, self.player.position(),
-                                    self.player.duration() or parse_dur(self.current.get("duration")),
+                if up:
+                    self.media.show(up, self.player.position(),
+                                    self.player.duration() or parse_dur(up.get("duration")),
                                     not self._is_playing())
                 else:
                     self.media.clear()
@@ -708,7 +738,7 @@ class PlaybackMixin:
             return self.presence.clear()
         try:
             self.presence.show(self.current, self.player.position(), self.player.duration(),
-                               self.player.paused)
+                               not self._is_playing())
         except Exception:
             pass
 

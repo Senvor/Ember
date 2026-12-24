@@ -1,9 +1,25 @@
 name: Android test
 
 # Builds the Android app and walks through it on an emulator, saving a
-# screenshot of every screen. Run it by hand from the Actions tab.
+# screenshot of every screen. Runs when the app or the Python it shares with the
+# desktop changes, or by hand from the Actions tab.
 on:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "ytm.py"
+      - "taste.py"
+      - "storage.py"
+      - "lyrics.py"
+      - "spotify.py"
+      - "lastfm.py"
+      - ".github/workflows/android-test.yml"
   workflow_dispatch:
+
+concurrency:
+  group: android-test-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

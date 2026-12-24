@@ -97,6 +97,7 @@ class App(LookMixin, PagesMixin, LibraryMixin, PlayerMixin, PlaybackMixin, Setti
         self._loading = None       # the request still looking up its stream
         self._pending_seek = None  # a seek made while the song was still loading
         self._want_paused = False  # paused while loading: start paused
+        self._finding = None       # the request whose song ended while Auto play looks for more
         self._ended = False        # stopped for good (queue finished, offline, refused)
         self._fade_started = False
         self._listen = 0.0         # seconds of the current song actually heard
@@ -146,6 +147,7 @@ class App(LookMixin, PagesMixin, LibraryMixin, PlayerMixin, PlaybackMixin, Setti
         if not self.media:
             mediakeys.start(lambda name: self.events.put((self._media_key, (name,))))
         self._refresh_queue()
+        self._presence()
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
         self.root.after(50, self._pump)
         self.root.after(500, self._tick)
@@ -426,6 +428,8 @@ class App(LookMixin, PagesMixin, LibraryMixin, PlayerMixin, PlaybackMixin, Setti
             except tk.TclError:
                 pass  # this system has no such key
         r.bind("<Control-f>", lambda e: self._focus_search())
+        for k in "srltqnf":     # Tk reads Ctrl+S with Caps Lock on as another shortcut
+            r.bind(f"<Control-{k.upper()}>", r.bind(f"<Control-{k}>"))
 
     def _escape(self, e=None):
         """Esc steps back one layer: Lyrics / Up next in the player, the full player,
