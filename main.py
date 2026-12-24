@@ -32,5 +32,7 @@ if __name__ == "__main__":
     if updater.updating():
         _wait_for_update()
     else:
+        import ytupdate
+        ytupdate.activate()  # before ui: it imports yt_dlp
         from ui import App
         App().run()

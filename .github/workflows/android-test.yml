@@ -4,12 +4,9 @@ name: Android test
 # screenshot of every screen. Run it by hand from the Actions tab.
 on:
   workflow_dispatch:
-  push:
-    branches: [android-dev]
-    paths: ["android/**"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   emulator:
@@ -60,17 +57,5 @@ jobs:
         with:
           name: android-test
           path: ci-out
-      - name: Publish results to the android-ci branch
-        if: always()
-        run: |
-          cd ci-out
-          rm -f *.apk
-          git init -q
-          git config user.name "ember-ci"
-          git config user.email "ember-ci@users.noreply.github.com"
-          echo "${{ github.sha }}" > SHA
-          git add -A
-          git commit -qm "CI results for ${{ github.sha }}"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:android-ci
       - name: Fail if tests failed
         run: test ! -f ci-out/FAILED

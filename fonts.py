@@ -16,7 +16,7 @@ import storage
 UI, UI_SEMI = "Segoe UI", "Segoe UI Semibold"
 _SEMI_BOLD = False  # no separate SemiBold family: ask for bold of the UI font
 _MONO_UP = 0
-MONO, MONO_BOLD = "Consolas", "Consolas"
+MONO = "Consolas"
 DISPLAY = None  # bold Space Grotesk for the logo and headings
 # Tk on macOS draws a point as one pixel (72 dpi) where Windows and Linux use 96,
 # so the same sizes came out a quarter smaller there. K evens it out.
@@ -73,7 +73,7 @@ def _register():
 
 def load(root):
     """Call once after tk.Tk() exists. Picks the bundled fonts if they loaded."""
-    global UI, UI_SEMI, MONO, MONO_BOLD, _SEMI_BOLD, _MONO_UP, DISPLAY
+    global UI, UI_SEMI, MONO, _SEMI_BOLD, _MONO_UP, DISPLAY
     try:
         _register()
     except Exception:
@@ -87,7 +87,7 @@ def load(root):
         DISPLAY = "Space Grotesk"
     for name in ("JetBrains Mono Medium", "JetBrains Mono"):
         if name in have:
-            MONO = MONO_BOLD = name
+            MONO = name
             break
 
 

@@ -98,7 +98,7 @@ def section(fn):
 @section
 def imports():
     mods = ["version", "storage", "crashlog", "dpi", "glass", "lyrics", "lastfm", "spotify",
-            "updater", "discord_rpc", "mediakeys", "player", "taste", "ytm", "netwatch", "library", "winplace"]
+            "updater", "ytupdate", "discord_rpc", "mediakeys", "player", "taste", "ytm", "netwatch", "library", "winplace"]
     try:
         import tkinter  # noqa: F401
         mods += ["fonts", "widgets", "ui", "main"]
@@ -1255,6 +1255,91 @@ def lastfm_keychain():
             os.remove(lastfm.CONF)
         except OSError:
             pass
+
+
+# ---------- yt-dlp updates for the installed app ----------
+@section
+def ytdlp_updates():
+    import hashlib
+    import io
+    import json
+    import zipfile
+    import ytupdate as yu
+
+    def wheel(pkg, files):
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            for n, text in files.items():
+                z.writestr(f"{pkg}/{n}", text)
+        return b.getvalue()
+    host = "https://files.pythonhosted.org/"
+    good = {"__init__.py": "MARK = 'downloaded'", "extractor/__init__.py": "",
+            "extractor/youtube.py": ""}
+    web = {}
+
+    def publish(version, main=good, bad_hash=False, host=host):
+        files = []
+        for name, data in (("a.whl", wheel("yt_dlp", main)),
+                           ("b.whl", wheel("yt_dlp_ejs", {"__init__.py": ""}))):
+            web[host + name] = data
+            files.append({"url": host + name, "sha256": "0" * 64 if bad_hash
+                          else hashlib.sha256(data).hexdigest()})
+        web[yu.MANIFEST_URL] = json.dumps({"version": version, "files": files}).encode()
+
+    def refused():
+        try:
+            yu.update()
+            return False
+        except (IOError, ValueError):
+            return yu._state().get("version") is None and not [
+                d for d in os.listdir(yu.DIR) if d.startswith("new-")]
+    ours = {k: v for k, v in sys.modules.items() if k.split(".")[0] in yu.PACKAGES}
+    real_get, path, pyc = yu._get, list(sys.meta_path), sys.dont_write_bytecode
+    check("yt-dlp: nothing is fetched when running from source", yu.update() is None)
+    yu._get = lambda url, timeout=30: web[url]
+    sys.frozen = True
+    try:
+        publish("2020.1.1")
+        check("yt-dlp: an older version is ignored", yu.update() is None)
+        publish("2099.1.1", bad_hash=True)
+        check("yt-dlp: a wrong checksum is refused", refused())
+        publish("2099.1.1", host="https://example.com/")
+        check("yt-dlp: only PyPI is allowed", refused())
+        publish("2099.1.1")
+        check("yt-dlp: a newer version is fetched, once",
+              yu.update() == "2099.1.1" and yu.update() is None)
+        yu._forget_modules()
+        got = yu.activate()
+        import yt_dlp
+        check("yt-dlp: the next start uses it", got == "2099.1.1" and
+              getattr(yt_dlp, "MARK", "") == "downloaded" and yu._state().get("tested"))
+        sys.meta_path[:] = path
+        yu._forget_modules()
+        publish("2099.2.1", dict(good, **{"extractor/youtube.py": "import no_such_module"}))
+        sys.modules.update(ours)
+        yu.update()
+        yu._forget_modules()
+        got = yu.activate()
+        import yt_dlp
+        check("yt-dlp: one that doesn't load falls back to the built-in",
+              got is None and not hasattr(yt_dlp, "MARK") and yu._state().get("bad") == "2099.2.1")
+        check("yt-dlp: the broken one isn't fetched again", yu.update() is None)
+        publish("2099.3.1")
+        yu.update()
+        storage_state = dict(yu._state(), app="0.0.1")
+        import storage
+        storage._save(yu.STATE, storage_state)
+        check("yt-dlp: a new Ember starts from its own copy", yu.activate() is None and not yu._state())
+    finally:
+        del sys.frozen
+        yu._get = real_get
+        sys.meta_path[:], sys.dont_write_bytecode = path, pyc
+        yu._forget_modules()
+        sys.modules.update(ours)
+    with open(os.path.join(ROOT, "ytdlp.json"), encoding="utf-8") as f:
+        d = json.load(f)
+    check("ytdlp.json names PyPI files with checksums", len(d["files"]) == 2 and all(
+        f["url"].startswith(host) and len(f["sha256"]) == 64 for f in d["files"]))
 
 
 # ---------- playback under stress (rapid skips, shuffle, repeat, loading states) ----------

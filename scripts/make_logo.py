@@ -1,5 +1,5 @@
 """Draws the Ember flame logo and icon sizes into assets/. Run: python scripts/make_logo.py"""
-from PIL import Image, ImageDraw, ImageFilter, ImageChops
+from PIL import Image, ImageDraw, ImageFilter
 S=2048
 def bez(p0,p1,p2,p3,n=60):
     out=[]

@@ -81,14 +81,6 @@ def expected_hash(setup_url, sums_url, timeout=15):
     return h
 
 
-def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def can_self_update():
     """True when this Ember was put on the PC by the installer."""
     if os.name != "nt" or not getattr(sys, "frozen", False):
