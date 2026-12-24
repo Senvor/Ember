@@ -68,6 +68,20 @@ sys.modules["mpv"] = _fake_mpv()
 FAILS, PASSES = [], []
 
 
+def ui_source():
+    """The desktop window's code: ui.py and the ui_*.py files App is made of."""
+    names = ["ui.py"] + sorted(f for f in os.listdir(ROOT) if f.startswith("ui_") and f.endswith(".py"))
+    return "\n".join(open(os.path.join(ROOT, f), encoding="utf-8").read() for f in names)
+
+
+def method_source(name):
+    """The code of one of App's methods, whichever file it's in."""
+    import ast
+    src = ui_source()
+    fn, = (n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == name)
+    return ast.get_source_segment(src, fn)
+
+
 def check(name, cond, detail=""):
     (PASSES if cond else FAILS).append(name)
     print(("ok   " if cond else "FAIL ") + name + (f"  ({detail})" if detail and not cond else ""))
@@ -101,7 +115,7 @@ def imports():
             "updater", "mediacontrols", "playlistfile", "ytupdate", "discord_rpc", "mediakeys", "player", "taste", "ytm", "netwatch", "library", "winplace"]
     try:
         import tkinter  # noqa: F401
-        mods += ["fonts", "widgets", "ui", "main"]
+        mods += ["fonts", "widgets", "ui_base", "ui", "main"]
     except Exception as e:  # no Tk on this machine: the window modules are skipped
         print(f"skip window modules (no Tk: {e})")
     for name in mods:
@@ -489,7 +503,7 @@ def offline_rules():
     w3 = netwatch.NetWatch(lambda up: None, check=lambda: True, confirm=0)
     w3.override = False
     check("netwatch test override", w3.step() is False)
-    src = open(os.path.join(ROOT, "ui.py"), encoding="utf-8").read()
+    src = ui_source()
     check("ui: next() skips unsaved songs offline", "netwatch.next_saved(self.queue, self.index + 1" in src)
     check("ui: no Auto play offline", src.index("if not self.online:") < src.index("Finding more songs"))
     check("ui: banner text", "You're offline \\u2014 showing your saved songs" in src)
@@ -500,7 +514,7 @@ def offline_rules():
 def contrast():
     import re
     import glass
-    src = open(os.path.join(ROOT, "ui.py"), encoding="utf-8").read()
+    src = ui_source()
     tok = {}
     for line in src.splitlines():
         line = line.split("   #")[0].rstrip()  # drop a trailing comment
@@ -770,7 +784,7 @@ _GLYPH = r"[\u2190-\u21ff\u2300-\u23ff\u25a0-\u25ff\u2600-\u27bf\u2913\u2b00-\u2
 def desktop_icon_only():
     import ast
     import re
-    src = open(os.path.join(ROOT, "ui.py"), encoding="utf-8").read()
+    src = ui_source()
     tree = ast.parse(src)
     bad = []
     for node in ast.walk(tree):
@@ -872,7 +886,7 @@ def shelf_play_all():
             "artists": {}, "mixes": {}, "recent": [], "liked": []}
     got = [t["id"] for t in Taste.artists_songs(tz, [{"id": "B"}, "A"])]
     check("top artists Play all: artist order, most played first", got == ["b1", "a2", "a1"], str(got))
-    src = open(os.path.join(ROOT, "ui.py"), encoding="utf-8").read()
+    src = ui_source()
     check("desktop: every shelf header has a Play all button", '"Play all"' in src
           and "for i, (key, title, sub, kind) in enumerate(self.SHELVES)" in src
           and "def _shelf_songs" in src)
@@ -966,7 +980,7 @@ def radio_keeps_current():
 # ---------- fullscreen (F11) and the full player ----------
 @section
 def fullscreen_rules():
-    src = open(os.path.join(ROOT, "ui.py"), encoding="utf-8").read()
+    src = ui_source()
     check("desktop: F11 toggles fullscreen", 'r.bind("<F11>", lambda e: self.toggle_fullscreen())' in src
           and "def toggle_fullscreen(" in src)
     esc = src[src.index("    def _escape("):src.index("    def toggle_fullscreen(")]
@@ -984,7 +998,7 @@ def fullscreen_rules():
 # ---------- Lyrics / Up next inside the full player; emoji; sharp covers ----------
 @section
 def player_views():
-    src = open(os.path.join(ROOT, "ui.py"), encoding="utf-8").read()
+    src = ui_source()
     ts = src[src.index("    def toggle_side("):src.index("    def _side_buttons(")]
     check("desktop: Lyrics / Up next with the full player up show inside it",
           ts.index("if self.npf_open:") < ts.index("npf_set_mode(view)") < ts.index("close_side"))
@@ -1012,13 +1026,13 @@ def player_views():
         fonts.covered, fonts.sys.platform = real, plat
     if no_tk("player_views: big cover URLs"):
         return
-    import ui
-    u = ui.big_art_urls({"id": "abc", "thumb": "https://i.ytimg.com/vi/abc/default.jpg"})
+    import ui_base
+    u = ui_base.big_art_urls({"id": "abc", "thumb": "https://i.ytimg.com/vi/abc/default.jpg"})
     check("big cover: video thumbs try maxres, then sd, then hq",
           [x.rsplit("/", 1)[1] for x in u[:3]] == ["maxresdefault.jpg", "sddefault.jpg", "hqdefault.jpg"], str(u))
-    u = ui.big_art_urls({"id": "abc", "thumb": "https://lh3.googleusercontent.com/x=w60-h60-l90-rj"})
+    u = ui_base.big_art_urls({"id": "abc", "thumb": "https://lh3.googleusercontent.com/x=w60-h60-l90-rj"})
     check("big cover: album art asks for 1200 px first", "=w1200-h1200" in u[0], str(u))
-    la = src[src.index("    def _load_art("):src.index("    # ---------- playlists", src.index("    def _load_art("))]
+    la = method_source("_load_art")
     check("big cover: cropped square and resampled with LANCZOS",
           "coverlib.square(img)" in la and "Image.LANCZOS" in la)
 
@@ -1059,8 +1073,7 @@ def cover_cache():
     c2.DISK_CAP = 5
     c2.prune()
     check("covers: disk cache pruned to its cap", len(os.listdir(cdir)) == 5, str(len(os.listdir(cdir))))
-    ui_src = open(os.path.join(ROOT, "ui.py"), encoding="utf-8").read()
-    la = ui_src[ui_src.index("    def _load_art("):ui_src.index("    # ---------- playlists", ui_src.index("    def _load_art("))]
+    la = method_source("_load_art")
     check("big covers: only the last few kept in memory (LRU)",
           "(self.art_big, big, 6)" in la and "popitem(last=False)" in la)
 
@@ -1068,7 +1081,7 @@ def cover_cache():
 # ---------- minimised: no drawing, the music carries on ----------
 @section
 def background_ticks():
-    src = open(os.path.join(ROOT, "ui.py"), encoding="utf-8").read()
+    src = ui_source()
     tk_ = src[src.index("    def _tick(self):"):src.index("    def _hidden(self):")]
     hid = tk_[tk_.index("if hidden:"):tk_.index("return", tk_.index("if hidden:"))]
     check("minimised: the tick only keeps the audio going (gapless, plays, scrobbles)",
