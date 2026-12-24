@@ -10,7 +10,7 @@ A desktop music player that streams from YouTube Music without needing a browser
 
 **[Website](https://ember.senvor.dev)**
 
-<a href="https://ember.senvor.dev"><img src="assets/screenshot.png" alt="Ember playing nuts by Lil Peep, with search results and the queue" width="720" /></a>
+<a href="https://ember.senvor.dev"><img src="assets/screenshot.png" alt="Ember playing nuts by Lil Peep, with search results and the queue" width="800" /></a>
 
 </div>
 
