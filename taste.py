@@ -210,7 +210,11 @@ class Taste:
 
         def drop(table, key, boost):
             if key in table:
-                self._bump(table, key, -min(boost, max(0.0, self._decayed(table[key], now))))
+                                # decay and subtract at the same moment, or float drift leaves it at -0.00
+                e = table[key]
+                left = self._decayed(e, now)
+                e["score"] = left - min(boost, max(0.0, left))
+                e["last"] = now
         hit = next((t for t in self.h.get("liked", []) if t.get("id") == tid), None)
         if not hit:
             return False
