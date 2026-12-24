@@ -98,7 +98,7 @@ def section(fn):
 @section
 def imports():
     mods = ["version", "storage", "crashlog", "dpi", "glass", "lyrics", "lastfm", "spotify",
-            "updater", "ytupdate", "discord_rpc", "mediakeys", "player", "taste", "ytm", "netwatch", "library", "winplace"]
+            "updater", "mediacontrols", "playlistfile", "ytupdate", "discord_rpc", "mediakeys", "player", "taste", "ytm", "netwatch", "library", "winplace"]
     try:
         import tkinter  # noqa: F401
         mods += ["fonts", "widgets", "ui", "main"]
@@ -1018,7 +1018,7 @@ def player_views():
           [x.rsplit("/", 1)[1] for x in u[:3]] == ["maxresdefault.jpg", "sddefault.jpg", "hqdefault.jpg"], str(u))
     u = ui.big_art_urls({"id": "abc", "thumb": "https://lh3.googleusercontent.com/x=w60-h60-l90-rj"})
     check("big cover: album art asks for 1200 px first", "=w1200-h1200" in u[0], str(u))
-    la = src[src.index("    def _load_art("):src.index("    # ---------- playlists")]
+    la = src[src.index("    def _load_art("):src.index("    # ---------- playlists", src.index("    def _load_art("))]
     check("big cover: cropped square and resampled with LANCZOS",
           "coverlib.square(img)" in la and "Image.LANCZOS" in la)
 
@@ -1060,7 +1060,7 @@ def cover_cache():
     c2.prune()
     check("covers: disk cache pruned to its cap", len(os.listdir(cdir)) == 5, str(len(os.listdir(cdir))))
     ui_src = open(os.path.join(ROOT, "ui.py"), encoding="utf-8").read()
-    la = ui_src[ui_src.index("    def _load_art("):ui_src.index("    # ---------- playlists")]
+    la = ui_src[ui_src.index("    def _load_art("):ui_src.index("    # ---------- playlists", ui_src.index("    def _load_art("))]
     check("big covers: only the last few kept in memory (LRU)",
           "(self.art_big, big, 6)" in la and "popitem(last=False)" in la)
 
@@ -1255,6 +1255,74 @@ def lastfm_keychain():
             os.remove(lastfm.CONF)
         except OSError:
             pass
+
+
+# ---------- the system's media controls ----------
+@section
+def media_controls():
+    import mediacontrols as mc
+    check("media controls: covers are web links only", mc.cover({"id": "x", "thumb": "https://i.ytimg.com/a"})
+          == "https://i.ytimg.com/vi/x/hqdefault.jpg" and mc.cover({"thumb": "file:///x"}) == ""
+          and "=w300-h300" in mc.cover({"id": "x", "thumb": "https://lh3.googleusercontent.com/a=w60-h60-l90-rj"}))
+    real = sys.platform
+    try:
+        sys.platform = "win32"
+        old, mc._Windows = mc._Windows, lambda post, hwnd: 1 / 0
+        check("media controls: a system without them is no problem", mc.start(lambda *a: None) is None)
+    finally:
+        sys.platform, mc._Windows = real, old
+    # The Linux side answers calls without a bus here; tests/mpris_test.py uses a real one.
+    heard = []
+    c = object.__new__(mc._Linux)
+    c.post = lambda n, v: heard.append((n, v))
+    c.track, c.pos, c.dur, c.paused, c.at = {"id": "a-b", "title": "T", "artist": "A"}, 30.0, 200.0, True, 0.0
+    c.answer(c.PLAYER, "Seek", (5_000_000,))
+    c.answer(c.PLAYER, "SetPosition", (c._track_id(), 7_000_000))
+    c.answer(c.PLAYER, "SetPosition", ("/other", 7_000_000))
+    c.answer(c.PLAYER, "Next", ())
+    check("media controls: buttons and seeking", heard == [("seek", 35.0), ("seek", 7.0), ("next", None)], str(heard))
+    check("media controls: what's unknown is refused", c.answer(c.PLAYER, "Nope", ()) is None
+          and c.answer(c.PROPS, "Get", ("bad", "x")) is None and c.answer(c.PROPS, "Get", (c.PLAYER, "x")) is None)
+
+
+# ---------- playlists in a file ----------
+@section
+def playlist_files():
+    import json
+    import playlistfile as pf
+    a = {"id": "abcdefghijk", "title": "\u0924\u0941\u092e", "artist": "A", "duration": "3:20",
+         "thumb": "https://x/y.jpg", "artist_id": "UC1"}
+    b = dict(a, id="bbbbbbbbbbb")
+    lists = {"Mix \u2665": [a, b], "Two": [b]}
+    path = os.path.join(os.environ["EMBER_DATA"], "p.json")
+    pf.write(path, lists)
+    got = pf.read(path)
+    check("playlist file: everything survives a round trip", dict(got) == lists)
+    check("playlist file: importing your own backup changes nothing", pf.merge(lists, got) == (lists, 0))
+    both, n = pf.merge({"Two": [a]}, got)
+    check("playlist file: a different playlist with the same name is kept beside yours",
+          n == 2 and both["Two"] == [a] and both["Two (2)"] == [b])
+    check("playlist file: importing it again adds nothing", pf.merge(both, got)[1] == 0)
+
+    def bad(text):
+        try:
+            pf.loads(text)
+            return False
+        except ValueError:
+            return True
+    good = json.loads(pf.dumps(lists))
+    check("playlist file: other files are refused", all(map(bad, (
+        "", "[]", "{}", "nope", '{"app": "Ember"}', json.dumps(dict(good, version=99)),
+        json.dumps(dict(good, playlists=[])), json.dumps(dict(good, playlists=5))))))
+    odd = dict(a, thumb="file:///etc/passwd", extra=1)
+    clean = pf.loads(json.dumps(dict(good, playlists=[
+        {"name": "x", "tracks": [odd, dict(a, id="../../x"), None, 7]}, None])))
+    check("playlist file: only real songs and web covers are taken",
+          clean == [("x", [dict(a, thumb="")])])
+    kt = open(os.path.join(ROOT, "android", "app", "src", "main", "kotlin", "dev", "senvor", "ember", "data",
+                           "PlaylistFile.kt"), encoding="utf-8").read()
+    check("playlist file: Android uses the same format", all(
+        s in kt for s in ('"app", "Ember"', '"kind", "playlists"', f"VERSION = {pf.VERSION}")))
 
 
 # ---------- yt-dlp updates for the installed app ----------

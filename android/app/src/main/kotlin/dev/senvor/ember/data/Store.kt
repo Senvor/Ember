@@ -128,6 +128,13 @@ object Store {
         persistPlaylists(LinkedHashMap(_playlists.value - n).apply { put(n, tracks) })
     }
 
+    /** Adds playlists from a file. Returns how many were new. */
+    fun importPlaylists(new: List<Pair<String, List<Track>>>): Int {
+        val (all, added) = PlaylistFile.merge(_playlists.value, new)
+        if (added > 0) persistPlaylists(all)
+        return added
+    }
+
     fun removeFromPlaylist(name: String, id: String) {
         if (name !in _playlists.value) return
         // Keep its place in the order: removing a song isn't "recent" activity.

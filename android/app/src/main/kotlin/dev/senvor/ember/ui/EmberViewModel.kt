@@ -2,6 +2,7 @@ package dev.senvor.ember.ui
 
 import android.app.Application
 import android.content.ComponentName
+import android.net.Uri
 import android.os.Bundle
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -19,6 +20,7 @@ import dev.senvor.ember.data.Likes
 import dev.senvor.ember.data.Lyrics
 import dev.senvor.ember.data.OfflineWorker
 import dev.senvor.ember.data.OnlinePlaylist
+import dev.senvor.ember.data.PlaylistFile
 import dev.senvor.ember.data.Py
 import dev.senvor.ember.data.Store
 import dev.senvor.ember.data.TopArtist
@@ -27,6 +29,7 @@ import dev.senvor.ember.data.Updater
 import dev.senvor.ember.playback.PlaybackService
 import dev.senvor.ember.playback.toMediaItem
 import dev.senvor.ember.playback.track
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -37,6 +40,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class PlayerState(
     val queue: List<Track> = emptyList(),
@@ -692,6 +696,48 @@ class EmberViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deletePlaylist(name: String) = Store.deletePlaylist(name)
+
+    // ---------- playlists in a file ----------
+    private fun count(n: Int) = if (n == 1) "1 playlist" else "$n playlists"
+
+    /** Save every playlist to the file the user picked. */
+    fun exportPlaylists(to: Uri) = viewModelScope.launch {
+        val lists = Store.playlists.value
+        val ok = withContext(Dispatchers.IO) {
+            runCatching {
+                // "wt": replace an older file completely, also when it was longer.
+                getApplication<Application>().contentResolver.openOutputStream(to, "wt")!!
+                    .use { it.write(PlaylistFile.write(lists).toByteArray()) }
+            }.isSuccess
+        }
+        _toasts.tryEmit(if (ok) "Exported ${count(lists.size)}" else "Couldn't save the file there. Try another folder")
+    }
+
+    fun importPlaylists(from: Uri) = viewModelScope.launch {
+        val r = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = getApplication<Application>().contentResolver.openInputStream(from)!!.use { s ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = s.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        if (out.size() > PlaylistFile.MAX_BYTES)
+                            throw PlaylistFile.BadFile("That file is too big to be an Ember playlists file")
+                    }
+                    out.toByteArray()
+                }
+                PlaylistFile.read(String(bytes))
+            }
+        }
+        val added = r.getOrNull()?.let { Store.importPlaylists(it) }
+        _toasts.tryEmit(when {
+            added == null -> (r.exceptionOrNull() as? PlaylistFile.BadFile)?.message ?: "Couldn't open that file"
+            added == 0 -> "You already have all of those playlists"
+            else -> "Imported ${count(added)}"
+        })
+    }
 
     // ---------- downloaded playlists ----------
     val offlinePlaylists = Store.offlinePlaylists

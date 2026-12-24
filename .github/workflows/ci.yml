@@ -52,6 +52,9 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a python tests/smoke_test.py; else python tests/smoke_test.py; fi
+      - name: Media controls over D-Bus
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- python tests/mpris_test.py
       - name: Screenshots
         shell: bash
         run: |

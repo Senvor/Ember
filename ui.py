@@ -16,12 +16,13 @@ import tkinter as tk
 import tkinter.font as tkfont
 import urllib.request
 import webbrowser
-from tkinter import ttk
+from tkinter import filedialog, ttk
 
 from PIL import Image, ImageTk
 
 import crashlog
 import dpi
+import mediacontrols
 import mediakeys
 import random
 import sys
@@ -39,6 +40,7 @@ import updater
 import time
 import lyrics
 import spotify
+import playlistfile
 import lastfm
 import netwatch
 import library
@@ -353,6 +355,7 @@ class App:
         self._started_at = 0
         self._scrobbled = False
         self._lfm_on = False
+        self.sleep = 0             # sleep timer: when to pause (time.time()), "end" of song, 0 = off
         self.np_view = "queue"
         self.side_open = False
         self.fullscreen = False
@@ -387,7 +390,12 @@ class App:
         self._fit_job = None
         self.root.after(200, self._fit)
         self._keys()
-        mediakeys.start(lambda name: self.events.put((self._media_key, (name,))))
+        # The system's media controls bring the media keys with them. Without them
+        # (an old Windows, no D-Bus) Ember listens for the keys itself, as before.
+        self.media = mediacontrols.start(
+            lambda name, value: self.events.put((self._media_key, (name, value))), self.root.winfo_id())
+        if not self.media:
+            mediakeys.start(lambda name: self.events.put((self._media_key, (name,))))
         self._refresh_queue()
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
         self.root.after(50, self._pump)
@@ -989,6 +997,7 @@ class App:
         r.bind("<Control-Up>", lambda e: self._nudge_volume(5))
         r.bind("<Control-Down>", lambda e: self._nudge_volume(-5))
         r.bind("<Control-l>", lambda e: self.toggle_side("lyrics"))
+        r.bind("<Control-t>", lambda e: self._sleep_menu())
         r.bind("<Control-q>", lambda e: self.toggle_side("queue"))
         # Going to a page while the full player covers the window brings the page up.
         r.bind("<Control-Key-1>", lambda e: (self._npf_away(), self.show_tab("home")))
@@ -1978,6 +1987,7 @@ class App:
             name = c["key"][3:]
             acts.append(None)
             acts.append(("Rename\u2026", lambda: self.rename_playlist(name)))
+            acts.append(("Export\u2026", lambda: self.export_playlists(name)))
             if name in self._offline_names():
                 acts.append(("Remove download", lambda: self.remove_playlist_download(name)))
             else:
@@ -2095,6 +2105,8 @@ class App:
     def _lib_menu(self):
         acts = [("New playlist from Up next\u2026", self.save_playlist),
                 ("Import from Spotify\u2026", self.import_spotify), None,
+                ("Import playlists from a file\u2026", self.import_playlists),
+                ("Export all playlists\u2026", self.export_playlists if self.playlists else None), None,
                 ("Grid view" if not self._lib_grid() else "List view", self.toggle_lib_view)]
         self._popup(self._fill(self._menu(), acts), self.lib_more_btn)
 
@@ -2246,6 +2258,7 @@ class App:
                                                  name in self._offline_names(), name in self.pl_jobs)
             acts.append(None)
             acts.append(("Rename\u2026", lambda: self.rename_playlist(name)))
+            acts.append(("Export\u2026", lambda: self.export_playlists(name)))
             if name in self._offline_names():
                 acts.append(("Remove download", lambda: self.remove_playlist_download(name)))
                 if label != "Downloaded" and name not in self.pl_jobs:
@@ -2835,6 +2848,8 @@ class App:
         up inside mpv so it follows with no gap."""
         if not self.current or not dur or self.player.paused or self.player.fading:
             return
+        if self.sleep == "end":
+            return  # nothing follows this song
         n = self._upcoming()
         if n is None:
             return
@@ -3119,20 +3134,36 @@ class App:
             return
         if self.current:
             self.taste.completed(self.current)
+        if self.sleep == "end":
+            self._sleep_done()
+            self._ended = True
+            self._set_play("\u25b6")
+            return
         if self.repeat == "one" and self.current:
             self.play_index(self.index)
         else:
             self.next()
 
-    def _media_key(self, name):
+    def _media_key(self, name, value=None):
         if name == "toggle":
             self.toggle()
+        elif name in ("play", "pause"):
+            if self._is_playing() != (name == "play"):
+                self.toggle()
+        elif name == "seek":
+            self._seek_to(value)
         elif name == "next":
             self.next()
         elif name == "prev":
             self.prev()
         elif name == "stop" and self.current and not self.player.paused:
             self.toggle()
+
+    def _is_playing(self):
+        """What the play button shows: also true while a song you started is loading."""
+        if not self.current or self._ended:
+            return False
+        return not (self._want_paused if self._loading or self._play_job else self.player.paused)
 
     def _nudge_volume(self, d):
         v = max(0, min(100, int(self.vol_var.get()) + d))
@@ -3216,6 +3247,7 @@ class App:
                 ("Ctrl + \u2191 / \u2193", "volume"), ("Ctrl + S", "shuffle"),
                 ("Ctrl + R", "repeat"), ("Ctrl + F", "search"), ("Ctrl + 1 / 2 / 3", "Home / Search / Library"),
                 ("Ctrl + Q", "Up next"), ("Ctrl + L", "lyrics"), ("Ctrl + N", "full player"),
+                ("Ctrl + T", "sleep timer"),
                 ("F11" if not MAC else "F11 / Ctrl + Cmd + F", "fullscreen"), ("Esc", "close / leave fullscreen"),
                 ("Backspace", "back"), ("Double-click", "play / open"),
                 ("Right-click" if not MAC else "Right-click / Ctrl-click", "more options"),
@@ -3240,17 +3272,20 @@ class App:
         if self._loading or self._play_job:
             # seeking before the song has loaded: it starts from there
             dur = parse_dur((self.current or {}).get("duration"))
-            if dur:
-                self._pending_seek = self.seek_var.get() / 100 * dur
-            self.seeking = False
-            return
-        dur = self.player.duration()
+        else:
+            dur = self.player.duration()
         if dur:
-            self.player.seek(self.seek_var.get() / 100 * dur)
+            self._seek_to(self.seek_var.get() / 100 * dur)
+        self.seeking = False
+
+    def _seek_to(self, sec):
+        if self._loading or self._play_job:
+            self._pending_seek = sec
+        elif self.current and self.player.duration():
+            self.player.seek(sec)
             self._fade_started = False
             self._drop_gapless()
             self.root.after(300, self._presence)
-        self.seeking = False
 
     def _tick(self):
         # Two updates a second keeps CPU near zero (four while lyrics are open).
@@ -3258,6 +3293,7 @@ class App:
         step, self._last_tick = now - self._last_tick, now
         hidden = self._hidden()
         try:
+            self._sleep_check()
             pos, dur = self.player.position(), self.player.duration()
             playing = bool(self.current) and bool(pos) and not self.player.paused
             if hidden:
@@ -3344,6 +3380,9 @@ class App:
         self.npf_close = IconButton(head, "down", self.close_np_full, tip="Close (Esc)", size=48,
                                     glyph=26, bg=PANEL, fg=LYRIC)
         self.npf_close.pack(side="left")
+        self.npf_sleep = IconButton(head, "moon", self._sleep_menu, tip="Sleep timer (Ctrl+T)", size=48,
+                                    glyph=20, bg=PANEL, fg=LYRIC)
+        self.npf_sleep.pack(side="right")
         # centred on the window, not on what's left beside the close button
         self.npf_label = tk.Label(head, text="NOW PLAYING", font=fonts.mono(9))
         self.npf_label.place(relx=0.5, rely=0.5, anchor="center")
@@ -3419,7 +3458,7 @@ class App:
                                     tip="Up next (Ctrl+Q)", size=48, glyph=18, bg=PANEL, fg=LYRIC)
         self.npf_lyr_btn.grid(row=0, column=0, padx=(0, px(8)))
         self.npf_q_btn.grid(row=0, column=1, padx=(px(8), 0))
-        self.npf_btns = (self.npf_close, self.npf_more, self.npf_shuffle, self.npf_prev, self.npf_play,
+        self.npf_btns = (self.npf_close, self.npf_sleep, self.npf_more, self.npf_shuffle, self.npf_prev, self.npf_play,
                          self.npf_next, self.npf_repeat, self.npf_like, self.npf_lyr_btn, self.npf_q_btn)
         # Drag the header or the cover down to close; it follows the mouse.
         for w in (head, self.npf_label, self.npf_cover, f, body, stage, art):
@@ -3428,6 +3467,9 @@ class App:
             w.bind("<ButtonRelease-1>", self._npf_release, add="+")
         f.bind("<Configure>", lambda e: self._npf_art(), add="+")
         self._npf_colors()
+
+    def _sleep_menu(self):
+        self._popup(self._fill(self._menu(), self._sleep_acts()), self.npf_sleep if self.npf_open else self.play_btn)
 
     def _song_menu_at(self, widget):
         m = self._fill(self._menu(), self._song_acts(self.current))
@@ -3905,6 +3947,18 @@ class App:
 
     # ---------- Discord ----------
     def _presence(self):
+        """The song changed, paused or jumped: tell the system's controls and Discord."""
+        if self.media:
+            try:
+                if self.current:
+                    self.media.show(self.current, self.player.position(),
+                                    self.player.duration() or parse_dur(self.current.get("duration")),
+                                    not self._is_playing())
+                else:
+                    self.media.clear()
+            except Exception:
+                crashlog.log.exception("System media controls stopped working")
+                self.media = None
         if not self.settings.get("discord", True) or not self.current:
             return self.presence.clear()
         try:
@@ -3949,6 +4003,77 @@ class App:
             self.status(f"Imported \u201c{name}\u201d: {len(found)} of {total} songs"
                         + (f", {len(missed)} not found on YouTube Music" if missed else ""))
         self.run_bg(work, done=done)
+
+    # ---------- playlists in a file ----------
+    FILE_TYPES = (("Ember playlists", "*.json"), ("All files", "*.*"))
+
+    def export_playlists(self, name=None):
+        """Save one playlist, or all of them, to a file Ember can read on any device."""
+        lists = {name: self.playlists[name]} if name in self.playlists else dict(self.playlists)
+        if not lists:
+            return self.status("You have no playlists to export yet")
+        safe = "".join(c for c in name or "" if c.isalnum() or c in " -_").strip()
+        path = filedialog.asksaveasfilename(
+            parent=self.root, title="Export playlists", defaultextension=".json",
+            initialfile=f"{safe or 'Ember playlists'}.json", filetypes=self.FILE_TYPES)
+        if not path:
+            return
+        what = f"\u201c{name}\u201d" if name else f"{len(lists)} playlist{'s' if len(lists) != 1 else ''}"
+        self.run_bg(playlistfile.write, (path, lists),
+                    done=lambda _: self.status(f"Exported {what}"),
+                    fail=lambda e: self.status("Couldn't save the file there. Try another folder"))
+
+    def import_playlists(self):
+        path = filedialog.askopenfilename(parent=self.root, title="Import playlists",
+                                          filetypes=self.FILE_TYPES)
+        if path:
+            self.run_bg(playlistfile.read, (path,), done=self._import_lists,
+                        fail=lambda e: self.status(str(e) if isinstance(e, ValueError)
+                                                   else "Couldn't open that file"))
+
+    def _import_lists(self, new):
+        self.playlists, added = playlistfile.merge(self.playlists, new)
+        if not added:
+            return self.status("You already have all of those playlists")
+        storage.save_playlists(self.playlists)
+        self._lib_render(keep_selection=True)
+        self.status(f"Imported {added} playlist{'s' if added != 1 else ''}")
+
+    # ---------- sleep timer ----------
+    SLEEP_MINUTES = (15, 30, 45, 60)
+
+    def set_sleep(self, minutes):
+        """Pause after so many minutes, at the end of this song ("end"), or never (0)."""
+        self.sleep = "end" if minutes == "end" else time.time() + minutes * 60 if minutes else 0
+        if self.sleep == "end":
+            self._drop_gapless()   # the next song may already be lined up inside mpv
+        self.npf_sleep.set_on(bool(self.sleep))
+        self.status("Music stops after this song" if self.sleep == "end" else
+                    f"Music stops in {minutes} minutes" if self.sleep else "Sleep timer off")
+
+    def _sleep_acts(self):
+        acts = [(f"{m} minutes", lambda m=m: self.set_sleep(m)) for m in self.SLEEP_MINUTES]
+        acts.append(("End of this song", lambda: self.set_sleep("end")))
+        if self.sleep:
+            left = "" if self.sleep == "end" else f" ({max(1, round((self.sleep - time.time()) / 60))} min left)"
+            acts += [None, (f"Turn off{left}", lambda: self.set_sleep(0))]
+        return acts
+
+    def _sleep_check(self):
+        """Time's up: pause, whatever the player is doing right now."""
+        if not self.sleep or self.sleep == "end" or time.time() < self.sleep:
+            return
+        self._sleep_done()
+        if self._loading or self._play_job:
+            self._want_paused = True
+            self._set_play("\u25b6")
+        elif self.current and not self._ended and not self.player.paused:
+            self.toggle()
+
+    def _sleep_done(self):
+        self.sleep = 0
+        self.npf_sleep.set_on(False)
+        self.status("Sleep timer: the music stopped. Good night")
 
     # ---------- smart offline ----------
     def _auto_offline(self):
@@ -4590,6 +4715,11 @@ class App:
             storage.save_settings(self.settings)
         finally:
             self.presence.clear()
+            if self.media:
+                try:
+                    self.media.clear()
+                except Exception:
+                    pass
             self.player.close()
             self.root.destroy()
 
