@@ -5,7 +5,7 @@ name: CI
 # Screenshots are artifacts (screens-<os>). Re-run only failed jobs.
 on:
   push:
-    branches: [android-dev, main]
+    branches: [main]
   workflow_dispatch:
 
 permissions:

@@ -163,7 +163,7 @@ The app ends up in `dist/Ember`. GitHub Actions does the same thing on every pus
 |---|---|
 | "Windows protected your PC" when installing | Ember isn't code-signed, so Windows doesn't know the publisher. Click **More info**, then **Run anyway**. It's safe, and the code is all here |
 | macOS says Ember "can't be opened" | Right-click `Ember.app` and choose **Open**, then **Open** again |
-| "YouTube blocked the stream" or songs stop playing | YouTube changes things a lot. From source, run `update.bat` to update yt-dlp. On the installed app, press Update when it shows up. |
+| "YouTube blocked the stream" or songs stop playing | YouTube changes things a lot. The desktop app fetches a newer yt-dlp by itself when there is one: restart Ember when it says so. From source, run `update.bat` |
 | Ember won't start from source (libmpv error) | `libmpv-2.dll` has to be next to `main.py`. Use the plain `x86_64` build, not `v3` |
 | Auto play stops | Related songs couldn't load. Pick another song and it starts again |
 
@@ -183,7 +183,7 @@ The app ends up in `dist/Ember`. GitHub Actions does the same thing on every pus
 
 ## Privacy
 
-Ember has no account, no analytics and no tracking. Your listening history, playlists and settings are saved only on your PC. Ember talks to YouTube Music to search and play songs, and to GitHub once per launch to check for updates. Nothing else is sent anywhere. The log file (`ember.log`) stays on your PC unless you choose to share it.
+Ember has no account, no analytics and no tracking. Your listening history, playlists and settings are saved only on your PC. Ember talks to YouTube Music to search and play songs, and to GitHub to check for updates. When there's a newer yt-dlp, the desktop app downloads it from PyPI. Nothing else is sent anywhere. The log file (`ember.log`) stays on your PC unless you choose to share it.
 
 ## Tech Stack
 
@@ -229,6 +229,8 @@ Ember/
 ├── netwatch.py          # background internet check and the offline queue rules
 ├── installer/ember.iss  # Inno Setup script for Ember-Setup-x64.exe
 ├── version.py           # app version
+├── ytupdate.py          # fetches a newer yt-dlp for the built app
+├── ytdlp.json           # the yt-dlp version (and checksums) built apps should use
 ├── picks.json           # songs for the Senvor's Picks shelf
 ├── tests/
 │   ├── smoke_test.py    # headless check: imports every module, tests the logic (no window, no internet)
@@ -236,6 +238,7 @@ Ember/
 │   ├── screens.py       # screenshots of every main view (used by CI)
 │   └── set_resolution.py # sets the screen size on the Windows CI runner
 ├── scripts/
+│   ├── bump_ytdlp.py    # points ytdlp.json at a new yt-dlp release
 │   ├── get_vulkan.py    # downloads the Vulkan loader for the Windows build
 │   └── make_logo.py     # draws the logo and icon sizes into assets/
 ├── android/             # Android app (Kotlin, Jetpack Compose, Chaquopy)

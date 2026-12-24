@@ -49,11 +49,12 @@ from taste import Taste
 import taste as taste_mod
 from version import VERSION
 from ytm import YTM, art_url
+import ytupdate
 
 # The palette, 1:1 with Android's Theme.kt (theme.py holds the full set of roles).
 # Layered near-black, like Spotify / YT Music: page, surface, cards, pressed.
 BG, PANEL, CARD = "#121212", "#181818", "#282828"
-CARD_LOW, CARD_HI, PRESSED = "#1f1f1f", "#333333", "#333333"
+CARD_LOW, CARD_HI = "#1f1f1f", "#333333"
 # Text: primary white, secondary grey (4.5:1 on every surface), tertiary (3:1).
 FG, DIM, FAINT = "#ffffff", "#b3b3b3", "#7a7a7a"
 ACCENT = "#ff6a1a"   # Ember orange: primary actions, active state, progress
@@ -340,6 +341,7 @@ class App:
         self._queued = None        # queue index lined up in mpv for gapless play
         self._play_gen = 0         # newest play request; only it may start audio
         self._play_job = None      # a debounced start during a burst of skips
+        self._skip_ms = self.SKIP_DEBOUNCE_MS
         self._play_at = 0.0
         self._loading = None       # the request still looking up its stream
         self._pending_seek = None  # a seek made while the song was still loading
@@ -393,6 +395,9 @@ class App:
         self.root.after(1500, self._warm_up)
         self.root.after(4000, lambda: self.run_bg(updater.check, done=self._got_update,
                                                   fail=lambda e: None))
+        self._ytdlp_ready = None   # a newer yt-dlp, used from the next start
+        self._ytdlp_busy = False
+        self.root.after(20000, self._check_ytdlp)
         self.root.after(8000, lambda: self.run_bg(lastfm.flush, fail=lambda e: None))
         self._session_saved = self._session()
         self.root.after(30000, self._keep_session)
@@ -504,9 +509,11 @@ class App:
             if getattr(self, "net", None):
                 self.net.check_now()
         elif "player response" in msg or "Sign in to confirm" in msg:
-            msg = ("YouTube blocked the stream. Get the newest Ember from Releases"
-                   if getattr(sys, "frozen", False) else
-                   "YouTube blocked the stream. Run update.bat to update yt-dlp")
+            if getattr(sys, "frozen", False):
+                msg = "YouTube blocked the stream. Checking for a fix\u2026"
+                self._check_ytdlp(tell=True)
+            else:
+                msg = "YouTube blocked the stream. Run update.bat to update yt-dlp"
         self.status(msg)
 
     def status(self, text):
@@ -537,8 +544,6 @@ class App:
             s.theme_use("clam")
         PANEL_, CARD_, BG_, SEL, EDGE = p["PANEL"], p["CARD"], p["BG"], p["SEL"], p["EDGE"]
         FG_, DIM_, ACC = p["FG"], p["DIM"], p["ACCENT"]
-        self._row, self._card = p["ROW"], CARD_
-        self._edge = EDGE if EDGE != PANEL_ else p["LINE_SOFT"]
         flat = dict(bordercolor=PANEL_, lightcolor=PANEL_, darkcolor=PANEL_)
         s.configure(".", background=BG_, foreground=FG_, font=fonts.ui(10), borderwidth=0,
                     focuscolor=PANEL_, selectbackground=SEL, selectforeground=FG_,
@@ -665,9 +670,6 @@ class App:
         storage.save_settings(self.settings)
         self._apply_glass()
 
-    def toggle_glass(self):
-        self.set_theme("dark" if self.glass_on else "glass")
-
     def _apply_glass(self, small=None):
         if small is not None:
             self._bd_small = small
@@ -793,7 +795,7 @@ class App:
         self._toast_job = None
 
         # ---- top bar: logo, the three places, settings ----
-        top = self.topbar = ttk.Frame(r, style="Glass.TFrame", padding=px((12, 6)))
+        top = ttk.Frame(r, style="Glass.TFrame", padding=px((12, 6)))
         top.grid(row=0, column=0, columnspan=2, sticky="ew", padx=px(14), pady=px((12, 0)))
         try:
             img = Image.open(os.path.join(storage.RES, "assets", "logo-256.png"))
@@ -1082,7 +1084,6 @@ class App:
             b.pack(side="left", padx=px((0, 6)))
             self.mode_btns[key] = b
         self.mode_btns["songs"].config(style="TabOn.TButton")
-        self.mode_btn = self.mode_btns["songs"]
         self.res_head = ttk.Label(f, text="", style="Sub.TLabel")
         self.res_head.grid(row=2, column=0, sticky="w", pady=px((12, 6)))
         self.res_list = TrackList(self, f, cols=("artist", "flags", "dur"))
@@ -1100,9 +1101,6 @@ class App:
             b.config(style="TabOn.TButton" if k == mode else "Tab.TButton")
         if self.search_var.get().strip():
             self.search()
-
-    def toggle_search_mode(self):
-        self.set_search_mode("playlists" if self.search_mode == "songs" else "songs")
 
     # ---------- search suggestions ----------
     def _suggest_box(self, parent):
@@ -1421,15 +1419,6 @@ class App:
         i = self.res_list.selected()
         return self.pl_results[i] if i is not None and self.view == "playlists" else None
 
-    def play_all(self):
-        if self.page == "collection" and self.coll:
-            return self.play_list(self.coll["tracks"], 0)
-        if self.view == "playlists":
-            return self._with_playlist(self._selected_playlist(),
-                                       lambda info: self.play_list(info["tracks"], 0))
-        if self.results:
-            self.play_list(self.results, 0)
-
     # ---------- Home ----------
     # Shelves in Android's order. Each: key, title, subtitle, how it loads.
     SHELVES = (("because", "Because you played", "", "tracks"),
@@ -1462,7 +1451,7 @@ class App:
                                      command=lambda m=m: self.open_mood(m)) for m in MOODS]
         self._mood_cols = None
         # Daily Mix card
-        card = self.daily_card = ttk.Frame(inner, style="Card.TFrame", padding=px(14))
+        card = ttk.Frame(inner, style="Card.TFrame", padding=px(14))
         card.grid(row=2, column=0, sticky="ew", padx=pad, pady=px((16, 0)))
         card.columnconfigure(1, weight=1)
         self.daily_art = tk.Label(card, bd=0, cursor="hand2")
@@ -1781,7 +1770,7 @@ class App:
         hc.bind("<Leave>", lambda e: hover(False), add="+")
         hc.bind("<ButtonRelease-1>", lambda e: on_back(e) and self.go_back(), add="+")
         widgets.Tooltip(hc, "Back", tag="back")
-        row = self.coll_actions = ttk.Frame(f, style="Panel.TFrame", padding=px((18, 6, 18, 8)))
+        row = ttk.Frame(f, style="Panel.TFrame", padding=px((18, 6, 18, 8)))
         row.grid(row=1, column=0, sticky="ew")
         self.coll_play = self.icon_btn(row, "play", lambda: self.coll and self.play_list(self.coll["tracks"], 0),
                                        "Play", size=56, glyph=20, filled=True)
@@ -1840,7 +1829,6 @@ class App:
                 self._home_fit()
         elif self.page == "library" and self.lib_filter:
             self.show_library("")
-    lib_back = go_back
 
     def _coll_header(self):
         """The cover's colour fading down into the panel, cover and title on top."""
@@ -2014,7 +2002,6 @@ class App:
         f.columnconfigure(0, weight=1)
         f.rowconfigure(2, weight=1)
         self.lib_filter = ""
-        self.lib_open = None
         self.lib_rows = []
         head = ttk.Frame(f, style="Panel.TFrame")
         head.grid(row=0, column=0, sticky="ew")
@@ -2031,7 +2018,7 @@ class App:
         self.lib_view_btn.pack(side="left")
         self.lib_more_btn = self.icon_btn(tools, "more", self._lib_menu, "More")
         self.lib_more_btn.pack(side="left", padx=px((2, 0)))
-        chips = self.lib_chips = ttk.Frame(f, style="Panel.TFrame")
+        chips = ttk.Frame(f, style="Panel.TFrame")
         chips.grid(row=1, column=0, sticky="w", pady=px((10, 10)))
         self.lib_clear = self.icon_btn(chips, "close", lambda: self.show_library(""), "Show everything",
                                        size=30, glyph=12)
@@ -2068,19 +2055,14 @@ class App:
         self._tab_on("library")
         self.back_stack = []
         self._page("library")
-        self.lib_open = None
         self._lib_render(keep_selection=keep)
         if self.lib_rows and not self._lib_grid():
             self.lib_list.tree.focus_set()
-
-    def show_saved(self):
-        self.show_library(library.DOWNLOADED)
 
     def lib_open_key(self, key):
         """Open a Library collection (pl:<name>, ar:<name>, liked, saved, queue) as a page."""
         if key == "queue":
             return self.open_side("queue")
-        self.lib_open = key
         eyebrow = {"liked": "PLAYLIST", "saved": "DOWNLOADED"}.get(key, "ARTIST" if key.startswith("ar:") else "PLAYLIST")
         coll = {"kind": "lib", "key": key, "eyebrow": eyebrow, "title": "", "sub": "", "tracks": [],
                 "tile": {"liked": "liked", "saved": "saved"}.get(key)}
@@ -2222,12 +2204,6 @@ class App:
             tile.set_image(ph or self.covers.tile("blank", cover))
             self.lib_tiles.append(tile)
 
-    def _selected_row(self):
-        i = self.lib_list.selected()
-        if i is None or self.page != "library":
-            return None
-        return self.lib_rows[i] if i < len(self.lib_rows) else None
-
     def _lib_activate(self, i):
         r = self.lib_rows[i] if i < len(self.lib_rows) else None
         if r:
@@ -2241,21 +2217,6 @@ class App:
         if r["kind"] == "saved" and self._offline_names():
             return self.show_library(library.DOWNLOADED)
         self.lib_open_key(r["key"])
-
-    def _activate_result(self):
-        """Enter / double-click on whatever list is in front."""
-        if self.page == "library":
-            i = self.lib_list.selected()
-            if i is not None:
-                self._lib_activate(i)
-        elif self.page == "search":
-            i = self.res_list.selected()
-            if i is not None:
-                self._res_activate(i)
-        elif self.page == "collection":
-            i = self.coll_list.selected()
-            if i is not None and self.coll:
-                self.play_list(self.coll["tracks"], i)
 
     def _play_row(self, row, shuffle=False):
         if not row or row["kind"] == "head":
@@ -2451,7 +2412,6 @@ class App:
                                    lambda: "Remove from Liked Songs" if self._liked_now() else "Add to Liked Songs",
                                    size=34, glyph=17)
         self.heart.grid(row=0, column=2, rowspan=2, padx=px((6, 0)))
-        self.np_card = mini
         # middle: controls over the seek bar
         mid = ttk.Frame(bar, style="Panel.TFrame")
         mid.grid(row=0, column=1, sticky="ew", padx=px(8))
@@ -2498,7 +2458,6 @@ class App:
         self.vol = NeonSlider(right, self.vol_var, ACCENT, TRACK, PANEL, length=96,
                               command=self._set_volume)
         self.vol.grid(row=0, column=3, padx=px((2, 4)))
-        self.vol_lbl = self.vol
         self.expand_btn = self.icon_btn(right, "up", self.toggle_np_full,
                                         lambda: "Close the player" if self.npf_open else "Open the player",
                                         size=32, glyph=16)
@@ -2506,7 +2465,6 @@ class App:
         # thin neon line along the top of the player bar
         self.neon = tk.Frame(bar, height=1, bg=ACCENT)
         self.neon.place(x=0, y=0, relwidth=1)
-        self.status_lbl = self.np_artist
         for w in (self.art_label, self.np_title, self.np_artist, mini, trow, bar):
             w.bind("<ButtonPress-1>", self._mini_press, add="+")
             w.bind("<B1-Motion>", self._mini_drag, add="+")
@@ -2547,18 +2505,6 @@ class App:
             rb.set_on(self.repeat != "off")
 
     # ---------- downloads ----------
-    def download_selected(self):
-        """Ctrl-D / older callers: download whatever song is selected in front."""
-        t = None
-        if self.page == "search" and self.view == "tracks":
-            i = self.res_list.selected()
-            t = self.results[i] if i is not None else None
-        elif self.page == "collection" and self.coll:
-            i = self.coll_list.selected()
-            t = self.coll["tracks"][i] if i is not None else None
-        if t:
-            self.download(t)
-
     def download(self, t):
         tid = t["id"]
         if tid in self.saved:
@@ -2652,11 +2598,6 @@ class App:
         self.q_tree.selection_set(to)
         self._q_from = to
 
-    def play_queue_item(self):
-        sel = self.q_tree.selection()
-        if sel:
-            self.play_index(int(sel[0]))
-
     def remove(self):
         sel = self.q_tree.selection()
         if not sel:
@@ -2734,13 +2675,15 @@ class App:
         else:
             self.player.play(url, headers, gain)
 
-    SKIP_DEBOUNCE_MS = 180   # a burst of skips starts only the song you land on
+    # A burst of skips starts only the song you land on: the next press has this long to
+    # come. It grows on a slow PC, which spends most of 180 ms just drawing a press.
+    SKIP_DEBOUNCE_MS, SKIP_DEBOUNCE_MAX = 180, 700
 
     def play_index(self, i, retry=False, fade=False):
         """Make queue song i the current one. The UI updates at once; the audio of
         the old song stops at once; only the newest request may start audio (each
         has a generation number, stale stream lookups and starts are dropped), and
-        a burst of skips waits ~180 ms so only the last one is looked up."""
+        a burst of skips waits a moment so only the last one is looked up."""
         if not 0 <= i < len(self.queue):
             return
         if not self.online and not self._is_saved(self.queue[i]):
@@ -2757,7 +2700,7 @@ class App:
             self.root.after_cancel(self._play_job)
             self._play_job = None
         now = time.monotonic()
-        burst = now - self._play_at < self.SKIP_DEBOUNCE_MS / 1000.0 and not retry and not fade
+        burst = now - self._play_at < self._skip_ms / 1000.0 and not retry and not fade
         self._play_at = now
         self.index = i
         t = self.queue[i]
@@ -2774,21 +2717,23 @@ class App:
         self._start_track(t)
         self.status(f"Loading {t['title']}\u2026")
         if burst:
-            self._play_job = self.root.after(self.SKIP_DEBOUNCE_MS, lambda: self._begin_play(gen, i, retry, fade))
+            self._play_job = self.root.after(self._skip_ms, lambda: self._begin_play(gen, i, retry, fade))
         else:
             self._begin_play(gen, i, retry, fade)
-        self.root.after_idle(self._skip_drawn, gen, i, retry, fade)
+        self.root.after_idle(self._skip_drawn, now, gen, i, retry, fade)
 
-    def _skip_drawn(self, gen, i, retry, fade):
+    def _skip_drawn(self, pressed, gen, i, retry, fade):
         """The window has caught up with a press: the debounce counts from here. On a
         slow PC the redraw alone can take longer than the debounce, so counting from
         the press started every song that was skipped past."""
         if gen != self._play_gen:
             return
         self._play_at = time.monotonic()
+        took = int((self._play_at - pressed) * 1500)  # one and a half times as long, in ms
+        self._skip_ms = max(self.SKIP_DEBOUNCE_MS, min(self.SKIP_DEBOUNCE_MAX, took))
         if self._play_job:
             self.root.after_cancel(self._play_job)
-            self._play_job = self.root.after(self.SKIP_DEBOUNCE_MS, lambda: self._begin_play(gen, i, retry, fade))
+            self._play_job = self.root.after(self._skip_ms, lambda: self._begin_play(gen, i, retry, fade))
 
     def _begin_play(self, gen, i, retry, fade):
         self._play_job = None
@@ -2939,7 +2884,6 @@ class App:
         then one click on "Restart to update" installs it."""
         if not found:
             return
-        self.update_info = found
         tag, url, sums = found
         if not url or not updater.can_self_update():
             self.update_btn.config(text=f"Get {tag}")
@@ -2948,7 +2892,7 @@ class App:
 
         def ready(new):
             self.update_file = new
-            self.update_btn.config(state="normal", text=f"Restart to update")
+            self.update_btn.config(state="normal", text="Restart to update")
             self.update_btn.pack(side="right", padx=px((0, 10)))
             self.status(f"Ember {tag} is ready. Click Restart to update.")
         def failed(e):
@@ -2957,6 +2901,33 @@ class App:
             self.update_btn.config(text=f"Get {tag}")
             self.update_btn.pack(side="right", padx=px((0, 10)))
         self.run_bg(updater.download, (url, sums, None), done=ready, fail=failed)
+
+    def _check_ytdlp(self, tell=False):
+        """Get a newer yt-dlp when there is one (installed app only, see ytupdate.py).
+        tell: a song just failed, so say how it went either way."""
+        if self._ytdlp_ready:
+            return self._ytdlp_note()
+        if self._ytdlp_busy:
+            return
+        self._ytdlp_busy = True
+
+        def done(v):
+            self._ytdlp_busy = False
+            self._ytdlp_ready = v
+            if v:
+                self._ytdlp_note()
+            elif tell:
+                self.status("YouTube blocked the stream and there's no fix yet. Try again later")
+
+        def fail(e):
+            self._ytdlp_busy = False
+            crashlog.log.warning("yt-dlp update: %s", e)
+            if tell:
+                self.status("YouTube blocked the stream. Couldn't check for a fix")
+        self.run_bg(ytupdate.update, done=done, fail=fail)
+
+    def _ytdlp_note(self):
+        self.status("YouTube support was updated. Restart Ember to use it")
 
     def do_update(self):
         new = getattr(self, "update_file", None)
@@ -2985,8 +2956,11 @@ class App:
         else:
             self._ended = True
             self._set_play("\u25b6")
-            self.status("YouTube refused the audio stream. Get the newest Ember "
-                        "from Releases")
+            if getattr(sys, "frozen", False):
+                self.status("YouTube refused the audio stream. Checking for a fix\u2026")
+                self._check_ytdlp(tell=True)
+            else:
+                self.status("YouTube refused the audio stream. Run update.bat to update yt-dlp")
 
     def _note_skip(self):
         """Leaving a song in its first 30 seconds counts as a skip."""
@@ -3363,7 +3337,6 @@ class App:
         self._npf_job = None
         self._npf_drag = None
         self._npf_photo = None
-        self._npf_size = 0
         self._npf_bg = PANEL
         head = tk.Frame(f, bd=0, height=px(48))
         head.pack(fill="x", padx=px(16), pady=px((12, 0)))
@@ -3930,18 +3903,6 @@ class App:
         if self.side_open:
             self._refresh_queue()
 
-    def like_selected(self):
-        t = None
-        if self.page == "search" and self.view == "tracks":
-            i = self.res_list.selected()
-            t = self.results[i] if i is not None else None
-        if t:
-            self.toggle_like(t)
-
-    def show_liked(self):
-        self.show_library()
-        self.lib_open_key("liked")
-
     # ---------- Discord ----------
     def _presence(self):
         if not self.settings.get("discord", True) or not self.current:
@@ -4220,8 +4181,7 @@ class App:
         storage.save_playlists(self.playlists)
         self._mark_offline(name, False)
         if self.coll and self.coll["key"] == "pl:" + name and self.page == "collection":
-            self.lib_open = None
-            self.show_library(keep=True)
+                self.show_library(keep=True)
         else:
             self._lib_render()
         self.status(f"Deleted playlist {name}")

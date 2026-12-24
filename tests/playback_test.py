@@ -96,10 +96,13 @@ def track(i):
 
 T = [track(i) for i in range(20)]
 BAD = set()
+ANSWER = threading.Event()   # cleared: stream lookups wait, so a test decides when they answer
+ANSWER.set()
 
 
 def slow_stream(self, vid, force=False, wanted=None):
     time.sleep(random.uniform(0.03, 0.4))
+    ANSWER.wait(10)
     if vid in BAD:
         raise OSError("Video unavailable")
     return ("url:" + vid, {})
@@ -193,11 +196,15 @@ try:
     check("rapid skips: far fewer lookups started than presses (debounced)", len(p) <= 3, str(p))
 
     # ---- queue picks in a burst, mixed with prev ----
+    # The first pick starts loading at once. Its answer is held until the last pick is
+    # made, so on any PC it comes too late and has to be dropped.
+    ANSWER.clear()
     k = mark()
     for i in (3, 7, 1, 12):
         app.play_index(i)
         pump(0.05)
     app.prev()
+    ANSWER.set()
     settle()
     pump(0.6)
     want = "url:" + T[11]["id"]
