@@ -6,3 +6,9 @@ python-mpv>=1.0
 Pillow==13.0.0
 # Optional: keeps the Last.fm secret and session in the OS keychain.
 keyring==25.7.0
+# Song, cover and buttons in the system's media controls (see mediacontrols.py).
+winrt-runtime==4.2.1; sys_platform == "win32"
+winrt-Windows.Media==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Media.Interop==4.0.0; sys_platform == "win32"
+jeepney==0.9.0; sys_platform == "linux"
+pyobjc-framework-MediaPlayer==13.1; sys_platform == "darwin"

@@ -335,6 +335,40 @@ try:
     check("queue and volume are saved while running",
           kept.get("volume") == 33 and len(kept.get("queue", [])) == 3)
 
+    # ---- the system's media controls ----
+    start(T[:4], 0)
+    app._media_key("play")
+    check("media controls: Play while playing changes nothing", not app.player.paused)
+    app._media_key("pause")
+    check("media controls: Pause pauses", app.player.paused)
+    app._media_key("pause")
+    check("media controls: Pause while paused changes nothing", app.player.paused)
+    app._media_key("seek", 42.0)
+    check("media controls: seek", app.player.position() == 42.0)
+    app._media_key("play")
+    check("media controls: Play resumes", not app.player.paused)
+
+    # ---- sleep timer ----
+    start(T[:4], 0)
+    app.set_sleep("end")
+    app.player.deck.time_pos = 195.0
+    pump(0.7)
+    check("sleep at the end of the song: nothing is lined up after it", app._queued is None)
+    app._play_at = 0
+    k = mark()
+    app._track_ended()
+    pump(0.6)
+    check("sleep at the end of the song: stops there", app.index == 0 and not plays_since(k)
+          and app._ended and app.play_btn.icon == "play" and not app.sleep)
+    start(T[:4], 1)
+    app.set_sleep(15)
+    pump(0.7)
+    check("sleep timer: plays on until its time", not app.player.paused and app.npf_sleep.on)
+    app.sleep = time.time() - 1
+    pump(1.2)
+    check("sleep timer: pauses when the time is up", app.player.paused and app.index == 1
+          and not app.sleep and not app.npf_sleep.on)
+
     # ---- pause and seek while loading ----
     start(T[:5], 0)
     app.play_index(1)

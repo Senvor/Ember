@@ -41,7 +41,9 @@ The YouTube Music website is way too heavy for a low-end PC. I wanted a player t
   - Your Last.fm API secret and session key are kept in your OS keychain (Windows Credential Manager, macOS Keychain, or Secret Service on Linux) through the `keyring` package. If no keychain is available (Android, or a Linux desktop without one), they fall back to `lastfm.json` in Ember's data folder, so keep that folder private. Your password is never stored.
 - **Discord Rich Presence** - shows "Listening to Ember" with the song and artist while Discord is open (toggle in Settings)
 - **Shuffle and repeat** - shuffle mixes up what's next in the queue, and repeat goes through the queue again or loops one song
-- **Media keys** - the play/pause, next and previous keys on your keyboard work even when Ember is in the background (Windows)
+- **Media controls** - the song, its cover and the buttons show in the system's own media controls (the Windows volume overlay, Linux desktops through MPRIS, the Mac's Now Playing), and your keyboard's media keys work even when Ember is in the background
+- **Sleep timer** - stop the music after 15 to 60 minutes, or at the end of the song: the moon in the full player, or Ctrl + T
+- **Playlists in a file** - export one playlist or all of them, and import the file on another PC or on Android (Library → ⋯)
 - **Daily Mix** - a fresh mix every day, built from the songs and artists you play the most
 - **New Finds** - artists similar to your taste that you haven't listened to yet
 - **Learns your taste** - a song counts as liked once you play past 30 seconds, and skips in the first 15 seconds count against it. Old plays slowly fade, so the mixes follow what you're into now. Everything stays on your PC in `history.json`
@@ -75,6 +77,7 @@ The Android app (in `android/`) shares Ember's Python code for search, mixes, ly
 - **Downloadable playlists** - **Download** on a playlist's page (or on a playlist from Search) keeps every song on the phone, skips ones already saved, shows progress, and catches up on songs added later. Downloaded playlists get their own list under Library → Downloaded, apart from single songs
 - **Lyrics** in Now Playing, and the **heart** on the player and in song menus (Liked Songs is pinned in Library)
 - **Radio** - start a radio from the song that's playing and it carries on without a gap, while Up next fills with similar songs
+- **Playlists in a file** - the **+** menu in Library exports your playlists and imports them, from a phone or a PC
 - **Home-screen widget** - cover, title, artist, previous, play/pause and next
 - **Android Auto** - browse Daily Mix, On repeat, Recently played, Liked Songs and your playlists in the car
 - **Smart offline** on Wi-Fi by default, even volume, crossfade, Spotify import and Last.fm, all in Settings
@@ -91,6 +94,7 @@ The Android app (in `android/`) shares Ember's Python code for search, mixes, ly
 | **Ctrl + R** | Repeat: off, all, one |
 | **Ctrl + F** | Jump to search |
 | **Ctrl + N** | Open / close the full-window Now Playing |
+| **Ctrl + T** | Sleep timer |
 | **F11** | Fullscreen on / off (Ctrl + Cmd + F on a Mac) |
 | **Esc** | Close the full-window Now Playing, then leave fullscreen |
 | **F1** | Help |
@@ -219,7 +223,9 @@ Ember/
 ├── glass.py             # blurred backdrop and glass panel colours
 ├── updater.py           # checks GitHub Releases and installs updates
 ├── fonts.py             # loads the bundled fonts
-├── mediakeys.py         # keyboard media keys on Windows
+├── mediacontrols.py     # the system's media controls (Windows, Linux, macOS)
+├── mediakeys.py         # keyboard media keys on Windows when those aren't there
+├── playlistfile.py      # playlists in a file: export and import
 ├── crashlog.py          # writes errors to ember.log
 ├── dpi.py               # sharp text on scaled Windows displays
 ├── lyrics.py            # synced lyrics (LRCLIB, YouTube Music), cached on disk
@@ -235,6 +241,7 @@ Ember/
 ├── tests/
 │   ├── smoke_test.py    # headless check: imports every module, tests the logic (no window, no internet)
 │   ├── playback_test.py # playback stress test with a fake mpv
+│   ├── mpris_test.py    # Linux media controls over a real D-Bus (used by CI)
 │   ├── screens.py       # screenshots of every main view (used by CI)
 │   └── set_resolution.py # sets the screen size on the Windows CI runner
 ├── scripts/

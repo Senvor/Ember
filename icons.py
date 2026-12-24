@@ -10,7 +10,7 @@ import math
 NAMES = ("play", "pause", "playpause", "prev", "next", "shuffle", "repeat", "repeat_one",
          "heart", "download", "check", "more", "search", "gear", "queue", "lyrics",
          "volume", "mute", "up", "down", "back", "close", "grid", "list", "plus",
-         "refresh", "library_add", "home", "library")
+         "refresh", "library_add", "home", "library", "moon")
 
 # play and pause as two quads each, vertex for vertex, so one can morph into the other
 _PLAY = [[(-0.45, -0.62), (0.1, -0.31), (0.1, 0.31), (-0.45, 0.62)],
@@ -44,8 +44,23 @@ def _gear_pts():
 _GEAR = _gear_pts()
 
 
+def _moon_pts(n=14, r=0.74, bx=0.36, by=-0.3, br=0.6):
+    """A crescent: a circle with a second one, up and to the right, cut out of it."""
+    d = math.hypot(bx, by)
+    to = math.atan2(by, bx)
+    a = math.acos((r * r + d * d - br * br) / (2 * r * d))      # where the circles cross,
+    b = math.acos((br * br + d * d - r * r) / (2 * br * d))     # seen from each centre
+    outer = [to + a + (2 * math.pi - 2 * a) * i / (2 * n) for i in range(2 * n + 1)]
+    inner = [to + math.pi + b - 2 * b * i / n for i in range(1, n)]
+    return [(r * math.cos(t), r * math.sin(t)) for t in outer] + \
+           [(bx + br * math.cos(t), by + br * math.sin(t)) for t in inner]
+
+
 def lerp(a, b, t):
     return a + (b - a) * t
+
+
+_MOON = _moon_pts()
 
 
 def draw(cv, name, cx, cy, size, color, scale=1.0, t=1.0, tag="icon", width=None, bg=None):
@@ -173,6 +188,8 @@ def draw(cv, name, cx, cy, size, color, scale=1.0, t=1.0, tag="icon", width=None
         line([(-0.6, -0.7), (-0.6, 0.7)])
         line([(-0.2, -0.7), (-0.2, 0.7)])
         line([(0.2, -0.62), (0.62, 0.66)])
+    elif name == "moon":
+        poly(_MOON, fill="", outline=color)
     else:
         raise ValueError(f"no icon {name!r}")
 

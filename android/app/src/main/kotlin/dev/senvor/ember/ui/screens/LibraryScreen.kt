@@ -1,6 +1,8 @@
 package dev.senvor.ember.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -203,6 +205,13 @@ private fun LibraryHeader(vm: EmberViewModel) {
     var menu by remember { mutableStateOf(false) }
     var importing by rememberSaveable { mutableStateOf(false) }
     var naming by rememberSaveable { mutableStateOf(false) }
+    val lists by vm.playlists.collectAsStateWithLifecycle()
+    val saveFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let { vm.exportPlaylists(it) }
+    }
+    val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { vm.importPlaylists(it) }
+    }
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 4.dp)
             .testTag("libHeader"),
@@ -224,6 +233,16 @@ private fun LibraryHeader(vm: EmberViewModel) {
                     text = { Text("Import a Spotify playlist") },
                     onClick = { menu = false; importing = true },
                     modifier = Modifier.testTag("spotifyImport"),
+                )
+                DropdownMenuItem(
+                    text = { Text("Import playlists from a file") },
+                    // Any type: file apps often don't know .json and would grey it out.
+                    onClick = { menu = false; openFile.launch(arrayOf("*/*")) },
+                )
+                DropdownMenuItem(
+                    text = { Text("Export all playlists") },
+                    enabled = lists.isNotEmpty(),
+                    onClick = { menu = false; saveFile.launch("Ember playlists.json") },
                 )
             }
         }
