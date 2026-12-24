@@ -442,7 +442,7 @@ try:
         start(T[:1], 0)
         app.player.deck.stop()
         app._play_at = 0
-        ytm.YTM.related = lambda self, vid, limit=15: (time.sleep(0.3), fresh)[1]
+        ytm.YTM.related = lambda self, vid, limit=15: (time.sleep(0.05), fresh)[1]
         k = mark()
         app._track_ended()
         if how == "Pause":

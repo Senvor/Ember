@@ -514,6 +514,7 @@ class PlaybackMixin:
         step()
 
     def _autoplay(self, tracks, gen):
+        self._sleep_check()  # the timer ran out since the last tick: don't start another song
         if gen != self._play_gen:
             return  # another song was picked while these loaded: leave it alone
         # YouTube's next songs, minus what you skip, other uploads of songs already

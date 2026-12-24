@@ -68,6 +68,13 @@ sys.modules["mpv"] = _fake_mpv()
 FAILS, PASSES = [], []
 
 
+def annotate(text):
+    """Show a failure on GitHub's run page, readable without signing in."""
+    if os.environ.get("GITHUB_ACTIONS"):
+        text = text.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+        print("::error::" + text.encode("ascii", "backslashreplace").decode(), flush=True)
+
+
 def ui_source():
     """The desktop window's code: ui.py and the ui_*.py files App is made of."""
     names = ["ui.py"] + sorted(f for f in os.listdir(ROOT) if f.startswith("ui_") and f.endswith(".py"))
@@ -85,6 +92,8 @@ def method_source(name):
 def check(name, cond, detail=""):
     (PASSES if cond else FAILS).append(name)
     print(("ok   " if cond else "FAIL ") + name + (f"  ({detail})" if detail and not cond else ""))
+    if not cond:
+        annotate(f"{name}  ({detail})")
 
 
 def no_tk(name):
@@ -105,6 +114,7 @@ def section(fn):
         FAILS.append(fn.__name__)
         print(f"FAIL {fn.__name__} raised:")
         traceback.print_exc()
+        annotate(f"{fn.__name__} raised: {traceback.format_exc()[-1500:]}")
     return fn
 
 
@@ -1482,6 +1492,8 @@ def playback_stress():
     for line in out.splitlines():
         if line.startswith("FAIL") or "Traceback" in line:
             print("     " + line)
+    if r.returncode:
+        annotate("\n".join([x for x in out.splitlines() if x.startswith("FAIL")] + out.splitlines()[-12:])[-3000:])
     check("playback stress test (tests/playback_test.py)", r.returncode == 0,
           out.strip().splitlines()[-1] if out.strip() else "no output")
 
