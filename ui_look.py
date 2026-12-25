@@ -2,18 +2,20 @@
 Part of the App class in ui.py."""
 import os
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import ttk
 
-from PIL import ImageTk
+from PIL import Image, ImageTk
 
 import fonts
 import glass
+import skin
 import storage
 import theme
 import widgets
 import winplace
 from dpi import px
-from ui_base import LYRIC, THUMB, TRACK
+from ui_base import LYRIC, MAC, THUMB, TRACK
 
 
 class LookMixin:
@@ -26,14 +28,13 @@ class LookMixin:
             s.theme_use("clam")
         PANEL_, CARD_, BG_, SEL, EDGE = p["PANEL"], p["CARD"], p["BG"], p["SEL"], p["EDGE"]
         FG_, DIM_, ACC = p["FG"], p["DIM"], p["ACCENT"]
-        flat = dict(bordercolor=PANEL_, lightcolor=PANEL_, darkcolor=PANEL_)
         s.configure(".", background=BG_, foreground=FG_, font=fonts.ui(10), borderwidth=0,
                     focuscolor=PANEL_, selectbackground=SEL, selectforeground=FG_,
                     insertcolor=FG_, troughcolor=PANEL_, fieldbackground=CARD_)
         s.configure("TFrame", background=BG_)
         s.configure("Panel.TFrame", background=PANEL_)
         s.configure("Glass.TFrame", background=PANEL_, borderwidth=1, relief="solid",
-                    bordercolor=EDGE, lightcolor=EDGE, darkcolor=EDGE)
+                    bordercolor=EDGE, lightcolor=PANEL_, darkcolor=PANEL_)
         s.configure("Card.TFrame", background=CARD_)
         s.configure("TLabel", background=BG_, foreground=FG_)
         s.configure("Panel.TLabel", background=PANEL_, foreground=FG_)
@@ -54,79 +55,70 @@ class LookMixin:
         s.configure("Mini.TLabel", background=PANEL_, foreground=FG_, font=fonts.semi(10))
         s.configure("MiniDim.TLabel", background=PANEL_, foreground=DIM_, font=fonts.ui(9))
         s.configure("Logo.TLabel", background=PANEL_, foreground=FG_, font=fonts.display(16))
-        # width=0: buttons as wide as their text (clam's default is 11 characters).
-        hi = p["CARD_HI"]
-        s.configure("TButton", background=CARD_, foreground=FG_, padding=px((12, 5)), width=0,
-                    relief="flat", bordercolor=CARD_, lightcolor=CARD_, darkcolor=CARD_)
-        s.map("TButton", background=[("active", hi)], foreground=[("disabled", p["FAINT"])],
-              lightcolor=[("active", hi)], darkcolor=[("active", hi)], bordercolor=[("active", hi)])
-        s.configure("Accent.TButton", background=ACC, foreground="#000000",
-                    font=fonts.semi(10), padding=px((14, 6)),
-                    bordercolor=ACC, lightcolor=ACC, darkcolor=ACC)
-        s.map("Accent.TButton", background=[("active", p["ACCENT_HI"])],
-              lightcolor=[("active", p["ACCENT_HI"])], darkcolor=[("active", p["ACCENT_HI"])],
-              bordercolor=[("active", p["ACCENT_HI"])])
-        # Pill chips, Spotify / Android style: a filled grey pill, inverted (white, black text) when on.
-        s.configure("Tab.TButton", background=CARD_, foreground=FG_, padding=px((14, 5)),
-                    font=fonts.semi(9), bordercolor=CARD_, lightcolor=CARD_, darkcolor=CARD_)
-        s.map("Tab.TButton", background=[("active", hi)], foreground=[("active", FG_)],
-              lightcolor=[("active", hi)], darkcolor=[("active", hi)], bordercolor=[("active", hi)])
-        s.configure("TabOn.TButton", background="#ffffff", foreground="#000000",
-                    padding=px((14, 5)), font=fonts.semi(9),
-                    bordercolor="#ffffff", lightcolor="#ffffff", darkcolor="#ffffff")
-        s.map("TabOn.TButton", background=[("active", "#e6e6e6")], foreground=[("active", "#000000")],
-              lightcolor=[("active", "#e6e6e6")], darkcolor=[("active", "#e6e6e6")])
+        # Buttons are smooth pills (skin.py). width=0: as wide as their text.
+        hi, off = p["CARD_HI"], p["FAINT"]
+        lift = theme.mix(hi, "#ffffff", 0.08)
+
+        def pill(name, font, pad, fill, over, fg=FG_, fg_over=None, on=PANEL_, dead=CARD_):
+            """fill / over: the pill, and the pill under the pointer (None: no pill)."""
+            f = tkfont.Font(root=self.root, font=font)
+            h = f.metrics("linespace") + 2 * px(pad[1])
+            h += h % 2
+            fill, over = fill or on, over or on
+            box = lambda c, ring=None: skin.slab(h + px(12), h, h / 2, c, ring)  # noqa: E731
+            looks = [("", box(fill)), ("disabled", box(dead)), ("pressed", box(theme.mix(over, "#000000", 0.18))),
+                     ("focus", box(over, FG_)), ("active", box(over))]
+            skin.element(s, name + ".pill", looks, (h // 2, h // 2 - 1))
+            s.layout(name, [(name + ".pill", {"sticky": "nswe", "children": [
+                ("Button.padding", {"sticky": "nswe", "children": [("Button.label", {"sticky": ""})]})]})])
+            s.configure(name, background=on, foreground=fg, font=font, padding=px(pad), width=0, anchor="center")
+            s.map(name, background=[("active", on), ("disabled", on)],
+                  foreground=[("disabled", off), ("active", fg_over or fg)])
+
+        for pre, on, card in (("", PANEL_, CARD_), ("Group.", p["CARD_LOW"], hi)):
+            pill(pre + "TButton", fonts.semi(10), (16, 6), card, theme.mix(card, "#ffffff", 0.08), on=on)
+            pill(pre + "Accent.TButton", fonts.semi(10), (18, 6), ACC, p["ACCENT_HI"], fg="#000000", on=on, dead=card)
+            # Chips: a grey pill, inverted (white, black text) when on, like Android's.
+            pill(pre + "Tab.TButton", fonts.semi(9), (14, 6), card, theme.mix(card, "#ffffff", 0.08), on=on)
+            pill(pre + "TabOn.TButton", fonts.semi(9), (14, 6), "#ffffff", "#e6e6e6", fg="#000000", on=on)
         # The three places in the top bar: bigger pills.
-        s.configure("Nav.TButton", background=PANEL_, foreground=DIM_, padding=px((16, 6)),
-                    font=fonts.semi(11), bordercolor=PANEL_, lightcolor=PANEL_, darkcolor=PANEL_)
-        s.map("Nav.TButton", background=[("active", CARD_)], foreground=[("active", FG_)],
-              lightcolor=[("active", CARD_)], darkcolor=[("active", CARD_)], bordercolor=[("active", CARD_)])
-        s.configure("NavOn.TButton", background=CARD_, foreground=FG_, padding=px((16, 6)),
-                    font=fonts.semi(11), bordercolor=CARD_, lightcolor=CARD_, darkcolor=CARD_)
-        s.map("NavOn.TButton", background=[("active", hi)], lightcolor=[("active", hi)],
-              darkcolor=[("active", hi)], bordercolor=[("active", hi)])
-        s.configure("Link.TButton", background=PANEL_, foreground=DIM_, padding=px((6, 2)),
-                    font=fonts.semi(9), bordercolor=PANEL_, lightcolor=PANEL_, darkcolor=PANEL_)
-        s.map("Link.TButton", background=[("active", PANEL_)], foreground=[("active", FG_)],
-              lightcolor=[("active", PANEL_)], darkcolor=[("active", PANEL_)], bordercolor=[("active", PANEL_)])
-        s.configure("TEntry", fieldbackground=CARD_, foreground=FG_, insertcolor=FG_,
-                    padding=px(7), bordercolor=CARD_, lightcolor=CARD_, darkcolor=CARD_,
-                    selectbackground=ACC, selectforeground="#000000")
-        s.map("TEntry", bordercolor=[("focus", ACC)], lightcolor=[("focus", CARD_)],
-              fieldbackground=[("readonly", CARD_)])
-        s.configure("Search.TEntry", padding=px((12, 9)), font=fonts.ui(11))
-        rh = px(52)
-        for name in ("Ember.Treeview", "Treeview"):
-            s.configure(name, background=PANEL_, fieldbackground=PANEL_, foreground=FG_,
-                        rowheight=rh, font=fonts.ui(10), indent=0, **flat)
-            s.layout(name, [("Treeview.treearea", {"sticky": "nswe"})])  # no border
-            s.map(name, background=[("selected", SEL)], foreground=[("selected", FG_)])
-        s.configure("Small.Ember.Treeview", rowheight=px(44))
-        # rows never expand: drop the expander's indent so the cover sits at the edge
-        s.layout("Treeview.Item", [("Treeitem.padding", {"sticky": "nswe", "children": [
-            ("Treeitem.image", {"side": "left", "sticky": ""}),
-            ("Treeitem.focus", {"side": "left", "sticky": "", "children": [
-                ("Treeitem.text", {"side": "left", "sticky": ""})]})]})])
-        s.configure("Treeview.Item", padding=px((8, 0, 0, 0)))
-        s.configure("Treeview.Heading", background=PANEL_, foreground=DIM_, relief="flat",
-                    font=fonts.semi(9), padding=px((4, 4)), **flat)
-        s.configure("Vertical.TScrollbar", background=THUMB, troughcolor=PANEL_,
-                    arrowcolor=PANEL_, gripcount=0, arrowsize=px(6), relief="flat", **flat)
-        s.map("Vertical.TScrollbar", background=[("active", "#8a8a8a")])
-        for w in ("TCheckbutton", "TRadiobutton"):
-            # clam draws the box/dot from indicatorbackground + indicatorforeground: an
-            # orange fill with a black mark when on (7:1), an empty card when off.
-            s.configure(w, background=PANEL_, foreground=FG_, font=fonts.ui(10),
-                        indicatorbackground=CARD_, indicatorforeground=CARD_,
-                        indicatorcolor=CARD_, upperbordercolor=TRACK, lowerbordercolor=TRACK,
-                        indicatormargin=px((0, 0, 8, 0)), indicatorsize=px(14))
-            s.map(w, background=[("active", PANEL_)], foreground=[("disabled", p["FAINT"])],
-                  indicatorbackground=[("disabled", PANEL_), ("selected", ACC), ("pressed", p["CARD_HI"]),
-                                       ("!selected", CARD_)],
-                  indicatorforeground=[("selected", "#000000"), ("!selected", CARD_)],
-                  indicatorcolor=[("selected", ACC), ("!selected", CARD_)],
-                  upperbordercolor=[("selected", ACC), ("!selected", TRACK)],
-                  lowerbordercolor=[("selected", ACC), ("!selected", TRACK)])
+        pill("Nav.TButton", fonts.semi(11), (16, 6), None, CARD_, fg=DIM_, fg_over=FG_)
+        pill("NavOn.TButton", fonts.semi(11), (16, 6), hi, lift)
+        pill("Link.TButton", fonts.semi(9), (10, 5), None, CARD_, fg=DIM_, fg_over=FG_)
+
+        # Text fields: rounded, with an orange ring while you type.
+        for pre, on, fill in (("", PANEL_, CARD_), ("Group.", p["CARD_LOW"], hi)):
+            n, r = px(28), px(8)
+            skin.element(s, pre + "TEntry.field", [("", skin.slab(n, n, r, fill)),
+                                                   ("focus", skin.slab(n, n, r, fill, ACC))], r + 2)
+            s.layout(pre + "TEntry", [(pre + "TEntry.field", {"sticky": "nswe", "children": [
+                ("Entry.padding", {"sticky": "nswe", "children": [("Entry.textarea", {"sticky": "nswe"})]})]})])
+            s.configure(pre + "TEntry", background=on, fieldbackground=fill, foreground=FG_, insertcolor=FG_,
+                        padding=px((10, 7)), selectbackground=ACC, selectforeground="#000000", insertwidth=px(2))
+        # The search box draws its own pill; the entry in it is bare.
+        s.layout("Search.TEntry", [("Entry.padding", {"sticky": "nswe", "children": [
+            ("Entry.textarea", {"sticky": "nswe"})]})])
+        s.configure("Search.TEntry", background=CARD_, fieldbackground=CARD_, foreground=FG_, insertcolor=FG_,
+                    padding=0, selectbackground=ACC, selectforeground="#000000", insertwidth=px(2))
+
+        # Scrollbars: a slim rounded thumb, no arrows, no trough.
+        w, gap = px(12), px(3)
+
+        def thumb(c):
+            im = Image.new("RGBA", (w, px(24)), theme._rgb(PANEL_) + (0,))
+            im.paste(skin.slab(w - 2 * gap, px(24), (w - 2 * gap) / 2, c), (gap, 0))
+            return im
+        skin.element(s, "Ember.thumb", [("", thumb(THUMB)), ("pressed", thumb("#a0a0a0")),
+                                        ("active", thumb("#8a8a8a"))], (0, px(8)))
+        s.layout("Vertical.TScrollbar", [("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
+            ("Ember.thumb", {"expand": "1", "sticky": "nswe"})]})])
+        s.configure("Vertical.TScrollbar", background=PANEL_, troughcolor=PANEL_, relief="flat", borderwidth=0,
+                    bordercolor=PANEL_, lightcolor=PANEL_, darkcolor=PANEL_)
+        # Settings are grouped on cards a shade lighter than the window.
+        low = p["CARD_LOW"]
+        s.configure("Group.TFrame", background=low)
+        s.configure("Group.TLabel", background=low, foreground=FG_, font=fonts.semi(10))
+        s.configure("GroupDim.TLabel", background=low, foreground=DIM_, font=fonts.ui(9))
         # Tk's own widgets (menus, listboxes, dialogs built from tk.*) read the option database.
         r = self.root
         for k, v in (("*Menu.background", CARD_), ("*Menu.foreground", FG_),
@@ -163,14 +155,17 @@ class LookMixin:
         self._panel = p["PANEL"]
         widgets.COLORS.update(tip_bg=p["CARD_HI"], tip_fg=p["FG"], hover=p["HOVER"],
                               accent=p["ACCENT"], accent_hi=p["ACCENT_HI"], fg=p["FG"],
-                              dim=p["DIM"], faint=p["FAINT"], card_low=p["CARD_LOW"])
+                              dim=p["DIM"], faint=p["FAINT"], card=p["CARD"], card_hi=p["CARD_HI"],
+                              card_low=p["CARD_LOW"])
         if self.glass_on:
             self._bd_size = None
             self._render_backdrop()
         else:
             self._bd_photo = None
+            self._bd_img = None
             self.backdrop.config(image="", bg=p["BG"])
         self._restyle_tables()
+        self._round_panels()
 
     def _render_backdrop(self):
         self._bd_job = None
@@ -180,8 +175,22 @@ class LookMixin:
         if size == self._bd_size or size[0] < 50:
             return  # nothing changed, skip the work
         self._bd_size = size
-        self._bd_photo = ImageTk.PhotoImage(glass.fill(self._bd_small, *size))
+        self._bd_img = glass.fill(self._bd_small, *size).convert("RGB")
+        self._bd_photo = ImageTk.PhotoImage(self._bd_img)
         self.backdrop.config(image=self._bd_photo)
+        self._round_panels()
+
+    def _round_panels(self):
+        """The four panels get smooth round corners that show what is behind the window."""
+        p, bd = self.pal, getattr(self, "_bd_img", None)
+        if bd is not None and bd.size != (self.root.winfo_width(), self.root.winfo_height()):
+            return              # mid-resize: the backdrop is drawn again once it settles
+        for c in getattr(self, "corners", ()):
+            only = None
+            if c.panel is self.page_host and self.page == "collection":
+                only = ("sw", "se")             # the header's colour reaches the top ones
+                c.paint(self._coll_edge(), p["BG"], p["EDGE"], bd, ("nw", "ne"))
+            c.paint(p["PANEL"], p["BG"], p["EDGE"], bd, only)
 
     def _on_resize(self, e):
         # Only the window itself, and only once the drag settles.
@@ -200,9 +209,10 @@ class LookMixin:
         self._fit_job = None
         try:
             bw = self.bar.winfo_width()
-            if bw < px(1000):
+            if bw < px(940):
                 self.vol.grid_remove()
             else:
+                self.vol.config(width=px(112 if bw >= px(1120) else 72))
                 self.vol.grid()
             # the mini title gets what's left of its column, in one line
             # (cover, its gap, the equaliser and the heart are measured, so the heart is
@@ -215,6 +225,7 @@ class LookMixin:
             # the side panel gives way on a narrow window
             if self.side_open and self.root.winfo_width() < px(900):
                 self.close_side()
+            self._round_panels()
         except (tk.TclError, AttributeError):
             pass
 
@@ -246,9 +257,11 @@ class LookMixin:
             self.lyr_text.tag_configure("cur", foreground=p["ACCENT"])
             self.lyr_text.tag_configure("note", foreground=p["DIM"])
             self.lyr_text.tag_configure("src", foreground=p["DIM"])
-        if hasattr(self, "sugg"):
-            self.sugg.config(bg=p["CARD"], fg=p["FG"], selectbackground=p["ACCENT"],
-                             highlightbackground=p["LINE_SOFT"])
+        if hasattr(self, "search_box"):
+            self.search_box.recolor(p["PANEL"])
+            self.sugg.recolor(p)
+        if hasattr(self, "daily"):
+            self._daily_draw()
         if getattr(self, "coll_head", None) is not None:
             self._coll_header()
         if getattr(self, "npf", None) is not None:
@@ -256,8 +269,7 @@ class LookMixin:
 
     def _lists(self):
         return [x for x in (getattr(self, "res_list", None), getattr(self, "lib_list", None),
-                            getattr(self, "coll_list", None), getattr(self, "q_list", None),
-                            getattr(self, "npf_q", None)) if x]
+                            getattr(self, "coll_list", None), getattr(self, "q_list", None)) if x]
 
     # ---------- menus and dialogs ----------
     def _menu(self):
@@ -297,15 +309,42 @@ class LookMixin:
         win.title(title)
         win.transient(self.root)
         win.resizable(False, False)
+        self._dark_title(win)
         body = ttk.Frame(win, style="Panel.TFrame", padding=px(18))
         body.pack(fill="both", expand=True)
         return win, body
 
-    def _center(self, win, third=False):
+    def _dark_title(self, win):
+        """A title bar as dark as Ember, instead of the system's white one."""
+        try:
+            if os.name == "nt":
+                import ctypes
+                if win is not self.root:
+                    win.withdraw()      # until _center() has put it in place: no white flash
+                win.update_idletasks()
+                hwnd, on = ctypes.c_void_p(int(win.wm_frame(), 16)), ctypes.c_int(1)
+                dwm = ctypes.windll.dwmapi.DwmSetWindowAttribute
+                if dwm(hwnd, 20, ctypes.byref(on), 4):          # Windows 10 before 2004 calls it 19
+                    dwm(hwnd, 19, ctypes.byref(on), 4)
+                bar = ctypes.c_int(0x121212 if win is self.root else 0x181818)
+                dwm(hwnd, 35, ctypes.byref(bar), 4)             # Windows 11: exactly Ember's grey
+            elif MAC:
+                win.tk.call("::tk::unsupported::MacWindowStyle", "appearance", win, "darkaqua")
+        except Exception:
+            pass                        # an older system: its own title bar is fine
+
+    def _center(self, win, third=False, size=None):
+        """Put a window over Ember, whole on the screen. size: (w, h) if not what it asks for."""
         win.update_idletasks()
-        x = self.root.winfo_rootx() + (self.root.winfo_width() - win.winfo_width()) // 2
-        y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - win.winfo_height()) // (3 if third else 2))
-        win.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+        w, h = size or (win.winfo_reqwidth(), win.winfo_reqheight())
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - w) // 2
+        y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - h) // (3 if third else 2))
+        if self.root.winfo_rooty() + h > self.root.winfo_screenheight() - px(60):      # a tall one: up it goes
+            y = min(y, self.root.winfo_screenheight() - h - px(90))
+        win.geometry((f"{w}x{h}" if size else "") + f"+{max(x, 0)}+{max(y, 0)}")
+        if win.state() == "withdrawn":
+            win.deiconify()
+            win.update_idletasks()
 
     def _modal(self, win):
         try:
@@ -320,7 +359,7 @@ class LookMixin:
         out = [None]
         ttk.Label(body, text=prompt, style="Panel.TLabel", wraplength=px(360)).pack(anchor="w")
         var = tk.StringVar(value=initial)
-        e = ttk.Entry(body, textvariable=var, width=40)
+        e = ttk.Entry(body, textvariable=var, width=40, font=fonts.ui(11))
         e.pack(fill="x", pady=px((8, 14)))
         row = ttk.Frame(body, style="Panel.TFrame")
         row.pack(anchor="e")

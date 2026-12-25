@@ -44,7 +44,7 @@ from ui_pages import PagesMixin
 from ui_playback import PlaybackMixin
 from ui_player import PlayerMixin
 from ui_settings import SettingsMixin
-from widgets import IconButton
+from widgets import Bubble, Corners, IconButton, Switch
 from ytm import YTM
 
 
@@ -75,6 +75,7 @@ class App(LookMixin, PagesMixin, LibraryMixin, PlayerMixin, PlaybackMixin, Setti
         self.root.minsize(px(820), px(560))
         self._place_window()
         self.root.configure(bg=BG)
+        self._dark_title(self.root)
 
         self.ytm = YTM()
         self.taste = Taste(self.ytm)
@@ -298,8 +299,7 @@ class App(LookMixin, PagesMixin, LibraryMixin, PlayerMixin, PlaybackMixin, Setti
     def _toast(self, text):
         p = self.pal
         t = self.toast
-        t.config(text=text, bg=p["CARD_HI"], fg=p["FG"],
-                 wraplength=max(px(240), self.page_host.winfo_width() - px(60)))
+        t.say(text, p["CARD_HI"], p["FG"], p["PANEL"], max(px(240), self.page_host.winfo_width() - px(80)))
         t.place(in_=self.page_host, relx=0.5, rely=1.0, y=-px(14), anchor="s")
         t.lift()
         if self._toast_job:
@@ -346,11 +346,11 @@ class App(LookMixin, PagesMixin, LibraryMixin, PlayerMixin, PlaybackMixin, Setti
         self.update_btn = ttk.Button(top, text="", style="Accent.TButton", command=self.do_update)
 
         # ---- the page area ----
-        host = self.page_host = ttk.Frame(r, style="Glass.TFrame")
+        host = self.page_host = ttk.Frame(r, style="Glass.TFrame", padding=1)     # 1: its rim shows
         host.grid(row=1, column=0, sticky="nsew", padx=px((14, 14)), pady=px((10, 6)))
         host.columnconfigure(0, weight=1)
         host.rowconfigure(0, weight=1)
-        self.toast = tk.Label(r, bd=0, padx=px(16), pady=px(8), font=fonts.ui(10), justify="center")
+        self.toast = Bubble(r, font=fonts.ui(10))
         self.pages = {}
         self._build_home()
         self._build_search()
@@ -363,6 +363,7 @@ class App(LookMixin, PagesMixin, LibraryMixin, PlayerMixin, PlaybackMixin, Setti
         # ---- player bar: the miniplayer ----
         self._build_bar()
         self._build_np_full()
+        self.corners = [Corners(w, px(12)) for w in (top, host, self.side, self.bar)]
 
     def _page(self, key):
         """Show one page (home, search, library, collection)."""
@@ -374,7 +375,11 @@ class App(LookMixin, PagesMixin, LibraryMixin, PlayerMixin, PlaybackMixin, Setti
             else:
                 f.grid_remove()
         self.page = key
+        self._page_at = time.monotonic()
         self.toast.place_forget()
+        if key != "search" and self.root.focus_get() is self.search_entry:
+            self.root.focus_set()       # or Space would still type into the hidden box
+        self._round_panels()
 
     def _tab_on(self, key):
         self.tab = key
@@ -407,9 +412,14 @@ class App(LookMixin, PagesMixin, LibraryMixin, PlayerMixin, PlaybackMixin, Setti
                 if isinstance(e.widget, (tk.Entry, ttk.Entry, tk.Text, tk.Spinbox)) \
                         and e.widget is not getattr(self, "lyr_text", None):
                     return
+                if isinstance(e.widget, (ttk.Button, Switch)):
+                    return              # reached with Tab: Space presses it
                 fn()
                 return "break"
             return h
+        # A click on a button leaves the keyboard with the window, so Space still plays / pauses.
+        r.bind_class("TButton", "<Button-1>",
+                     "%W instate !disabled { focus [winfo toplevel %W]; %W state pressed }")
         r.bind("<space>", not_typing(self.toggle))
         r.bind("<Control-Right>", lambda e: self.next())
         r.bind("<Control-Left>", lambda e: self.prev())
