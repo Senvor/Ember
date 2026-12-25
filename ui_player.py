@@ -742,6 +742,7 @@ class PlayerMixin:
             note = ("synced" if res.get("synced") else "not synced") + (f" \u00b7 {src}" if src else "")
             self._lyr_set(parts + [("\n" + note, "src")])
             self._lyr_line = -1
+            self._lyrics_follow(self.player.position() or 0)   # open at the line being sung
         self.run_bg(lyrics.get, (dict(t), self.ytm), done=done,
                     fail=lambda e: self._lyr_set([("Couldn't load lyrics.", "note")]))
 

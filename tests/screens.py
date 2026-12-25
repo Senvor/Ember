@@ -239,9 +239,19 @@ def one(out, size, th):
         if sys.platform.startswith("linux"):
             r.geometry(f"{r.winfo_screenwidth()}x{r.winfo_screenheight()}+0+0" if on else f"{W}x{H}+20+20")
 
+    def lyrics_settle():
+        """Wait for the lyrics to arrive and glide to the sung line (slow machines)."""
+        t0 = time.time()
+        while time.time() - t0 < 4 and (app._lyr_line < 0 or app.__dict__.get("_lyr_jobs")
+                                        or app.__dict__.get("_lyr_cfg_jobs")):
+            r.update()
+            time.sleep(0.01)
+
     def npf_layout(v):
         """The full player is mirror-symmetric and nothing in it overlaps or spills."""
         r.update()
+        if app.npf_mode == "lyrics":
+            lyrics_settle()
         f = app.npf
         fx, fw, fy, fh = f.winfo_rootx(), f.winfo_width(), f.winfo_rooty(), f.winfo_height()
         mid = fx + fw / 2.0

@@ -25,6 +25,7 @@ This release fixes bugs, mostly in the desktop app.
 
 - Search tells you when it couldn't reach YouTube Music, and no longer takes the keyboard away while you type.
 - Keyboard shortcuts work with Caps Lock on.
+- Synced lyrics open at the line being sung.
 - Unliking a song you liked long ago no longer counts against it in your mixes (desktop and Android).
 
 ## Downloads

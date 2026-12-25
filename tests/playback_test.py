@@ -520,6 +520,21 @@ try:
     app.saved.clear()
     app.playlists = {}
 
+    # ---- lyrics open at the line being sung, without waiting for the next tick ----
+    import lyrics
+    real_get, lyrics.get = lyrics.get, lambda t, y=None: {
+        "lines": [[i * 4.0, f"Line {i}"] for i in range(30)], "synced": True, "source": "test"}
+    start(T[:2], 0)
+    app.player.deck.time_pos = 41.0
+    app._lyrics_wanted = lambda: False      # the tick leaves the lyrics alone
+    app._fetch_lyrics()
+    pump(0.4)
+    check("lyrics open at the line being sung", app._lyr_line == 10
+          and [str(x) for x in app.lyr_text.tag_ranges("cur")] == ["11.0", "11.7"],
+          f"{app._lyr_line} {app.lyr_text.tag_ranges('cur')}")
+    del app._lyrics_wanted
+    lyrics.get = real_get
+
     # ---- pause and seek while loading ----
     start(T[:5], 0)
     app.play_index(1)
