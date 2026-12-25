@@ -264,6 +264,15 @@ Ember/
 └── .github/workflows/   # builds and tests
 ```
 
+## What I Learned
+
+- Grabbing just the audio stream from YouTube Music and playing it with mpv
+- Keeping RAM use low enough for an old Celeron with 4 GB
+- Packaging a Python app into an exe with PyInstaller, and the files it forgets to include
+- Fixing crashes from a missing Vulkan driver by bundling the loader
+- Building a Daily Mix from what you actually play, all saved on your own PC
+- Building for Windows, macOS, Linux and Android with GitHub Actions
+
 ## Credits
 
 Ember wouldn't exist without these projects:
