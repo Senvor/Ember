@@ -14,6 +14,7 @@ import netwatch
 import taste as taste_mod
 from dpi import px
 from ui_base import ACCENT, FG, fmt, parse_dur
+from widgets import Bubble
 
 
 class PlaybackMixin:
@@ -23,7 +24,6 @@ class PlaybackMixin:
         items = self._track_items(self.queue)
         for i, it in enumerate(items):
             it["tags"] = ["playing"] if i == self.index and self.queue[i] is self.current else []
-            it["dur"] = it["dur"]
         self.q_list.set(items, keep=True)
         if getattr(self, "npf", None) is not None:
             self.npf_q.set([dict(it) for it in items], keep=True)
@@ -36,17 +36,10 @@ class PlaybackMixin:
         self.player.drop_appended()
         self._queued = None
 
-    def _q_press(self, e):
-        self._q_from = self.q_tree.identify_row(e.y) or None
-
-    def _q_drag(self, e):
-        """Drag a song up or down the queue."""
-        if self._q_from is None:
+    def _q_move(self, i, j):
+        """A song dragged from place i to place j in Up next."""
+        if not (0 <= i < len(self.queue) and 0 <= j < len(self.queue)):
             return
-        to = self.q_tree.identify_row(e.y)
-        if not to or to == self._q_from:
-            return
-        i, j = int(self._q_from), int(to)
         item = self.queue.pop(i)
         self.queue.insert(j, item)
         if self.index == i:
@@ -56,14 +49,12 @@ class PlaybackMixin:
         elif j <= self.index < i:
             self.index += 1
         self._refresh_queue()
-        self.q_tree.selection_set(to)
-        self._q_from = to
 
-    def remove(self):
-        sel = self.q_tree.selection()
-        if not sel:
+    def remove(self, i=None):
+        """Take song i (or the selected one) out of Up next."""
+        i = self.q_list.selected() if i is None else i
+        if i is None or not 0 <= i < len(self.queue):
             return
-        i = int(sel[0])
         del self.queue[i]
         if i < self.index:
             self.index -= 1
@@ -71,19 +62,18 @@ class PlaybackMixin:
             self.index -= 1  # current keeps playing; next() moves on correctly
         self._refresh_queue()
 
-    def move(self, d):
-        sel = self.q_tree.selection()
-        if not sel:
+    def move(self, d, i=None):
+        i = self.q_list.selected() if i is None else i
+        if i is None:
             return
-        i = int(sel[0])
         j = i + d
-        if not 0 <= j < len(self.queue):
+        if not (0 <= i < len(self.queue) and 0 <= j < len(self.queue)):
             return
         self.queue[i], self.queue[j] = self.queue[j], self.queue[i]
         if self.index in (i, j):
             self.index = j if self.index == i else i
         self._refresh_queue()
-        self.q_tree.selection_set(str(j))
+        self.q_list.select(j)
 
     def clear_queue(self):
         self.queue = [self.current] if self.current else []
@@ -477,10 +467,9 @@ class PlaybackMixin:
     def _show_banner(self, text, off):
         """A strip that eases down from the top of the window."""
         if self._net_banner is None:
-            self._net_banner = tk.Label(self.root, bd=0, padx=px(16), pady=px(8),
-                                        font=fonts.semi(10))
-        b = self._net_banner
-        b.config(text=text, bg="#363636" if off else ACCENT, fg=FG if off else "#000000")
+            self._net_banner = Bubble(self.root, font=fonts.semi(10))
+        bg, fg = ("#363636", FG) if off else (ACCENT, "#000000")
+        self._net_banner.say(text, bg, fg, self.pal["PANEL"])
         self._slide_banner(px(14), from_y=-px(40))
 
     def _hide_banner(self):

@@ -13,18 +13,20 @@ import covers as coverlib
 import fonts
 import glass
 import lyrics
+import skin
 import theme
 from dpi import px
 from ui_base import (
-    ACCENT, BG, DIM, FG, LYRIC, LYRIC_PAST, MAC, PANEL, TRACK, TrackList, art_key,
-    big_art_urls, cover_of)
-from widgets import Equalizer, IconButton, NeonSlider, ellipsize
+    ACCENT, BG, DIM, FG, LYRIC, LYRIC_PAST, MAC, PANEL, TRACK, art_key, big_art_urls,
+    cover_of, fmt, parse_dur)
+from ui_list import TrackList
+from widgets import Equalizer, IconButton, NeonSlider, ellipsize, wheel_px
 
 
 class PlayerMixin:
     # ---------- side panel: Up next / Lyrics ----------
     def _build_side(self):
-        side = self.side = ttk.Frame(self.root, style="Glass.TFrame", padding=px(10), width=px(340))
+        side = self.side = ttk.Frame(self.root, style="Glass.TFrame", padding=px((8, 8, 4, 8)), width=px(340))
         side.columnconfigure(0, weight=1)
         side.rowconfigure(1, weight=1)
         head = ttk.Frame(side, style="Panel.TFrame")
@@ -41,20 +43,13 @@ class PlayerMixin:
         self.q_more.pack(side="right")
         self.np_body = ttk.Frame(side, style="Panel.TFrame")
         self.np_body.grid(row=1, column=0, sticky="nsew")
-        self.q_list = TrackList(self, self.np_body, cols=("dur",), cover=36)
-        self.q_list.tree.column("#0", width=px(200), minwidth=px(100))
-        self.q_list.tree.column("dur", width=px(46), minwidth=px(40))
-        self.q_list.tree.configure(style="Small.Ember.Treeview")
+        self.q_list = TrackList(self, self.np_body, cover=36, row=50)
         self.q_frame = self.q_list.frame
-        self.q_tree = self.q_list.tree
-        self.q_list.on_activate = lambda i: self.play_index(i)
+        self.q_list.empty = ("queue", "Up next is empty", "Play something, or add songs from their menu")
+        self.q_list.on_activate = self.q_list.on_play = lambda i: self.play_index(i)
         self.q_list.on_menu = self._queue_row_menu
-        self.q_tree.bind("<Delete>", lambda e: self.remove())
-        # drag a song to move it in the queue
-        self.q_tree.bind("<ButtonPress-1>", self._q_press, add="+")
-        self.q_tree.bind("<B1-Motion>", self._q_drag, add="+")
-        self.q_tree.bind("<ButtonRelease-1>", lambda e: setattr(self, "_q_from", None), add="+")
-        self._q_from = None
+        self.q_list.on_move = self._q_move          # drag a song to move it
+        self.q_list.canvas.bind("<Delete>", lambda e: self.remove())
         p = self.pal
         self.lyr_frame = tk.Frame(self.np_body, bg=p["PANEL"], bd=0)
         self.tint(self.lyr_frame, "PANEL")
@@ -88,6 +83,8 @@ class PlayerMixin:
             self.root.columnconfigure(1, minsize=px(340))
         if view:
             self.show_np_view(view)
+        if view == "queue":
+            self.root.after_idle(lambda: self.q_list.see(self.index, top=True))
         self._side_buttons()
         self.root.after(80, self._fit)
 
@@ -136,8 +133,8 @@ class PlayerMixin:
     def _queue_row_menu(self, i, e):
         t = self.queue[i]
         acts = [("Play", lambda: self.play_index(i)),
-                ("Move up", lambda: self.move(-1)), ("Move down", lambda: self.move(1)),
-                ("Remove from Up next", self.remove), None,
+                ("Move up", lambda: self.move(-1, i)), ("Move down", lambda: self.move(1, i)),
+                ("Remove from Up next", lambda: self.remove(i)), None,
                 ("Remove from Liked Songs" if self.taste.is_liked(t["id"]) else "Add to Liked Songs",
                  lambda: self.toggle_like(t)),
                 ("Add to playlist", self._playlist_menu([t]))]
@@ -148,9 +145,9 @@ class PlayerMixin:
         r = self.root
         bar = self.bar = ttk.Frame(r, style="Glass.TFrame", padding=px((10, 8)))
         bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=px(14), pady=px((6, 14)))
-        bar.columnconfigure(0, weight=3, uniform="bar")
-        bar.columnconfigure(1, weight=4, uniform="bar")
-        bar.columnconfigure(2, weight=3, uniform="bar")
+        bar.columnconfigure(0, weight=10, uniform="bar")
+        bar.columnconfigure(1, weight=13, uniform="bar")
+        bar.columnconfigure(2, weight=10, uniform="bar")
         # left: the miniplayer (click or drag up to open the full player)
         mini = self.mini = ttk.Frame(bar, style="Panel.TFrame")
         mini.grid(row=0, column=0, sticky="ew")
@@ -197,7 +194,7 @@ class PlayerMixin:
         self.seek_var = tk.DoubleVar()
         self.seek = NeonSlider(mid, self.seek_var, ACCENT, TRACK, PANEL,
                                on_press=lambda: setattr(self, "seeking", True),
-                               on_release=self._seek_release, height=14)
+                               on_release=self._seek_release, height=16, preview=self._seek_preview)
         self.seek.grid(row=1, column=1, sticky="ew")
         self.dur_lbl = ttk.Label(mid, text="0:00", style="Time.TLabel", width=5)
         self.dur_lbl.grid(row=1, column=2, padx=px((6, 0)))
@@ -214,16 +211,15 @@ class PlayerMixin:
                                      lambda: "Unmute" if self.vol_var.get() < 1 else "Mute", size=32, glyph=16)
         self.vol_btn.grid(row=0, column=2, padx=px((6, 0)))
         self.vol_var = tk.DoubleVar(value=self.settings["volume"])
-        self.vol = NeonSlider(right, self.vol_var, ACCENT, TRACK, PANEL, length=96,
+        self.vol = NeonSlider(right, self.vol_var, ACCENT, TRACK, PANEL, length=72,
                               command=self._set_volume)
         self.vol.grid(row=0, column=3, padx=px((2, 4)))
         self.expand_btn = self.icon_btn(right, "up", self.toggle_np_full,
                                         lambda: "Close the player" if self.npf_open else "Open the player",
                                         size=32, glyph=16)
         self.expand_btn.grid(row=0, column=4, padx=px((2, 0)))
-        # thin neon line along the top of the player bar
-        self.neon = tk.Frame(bar, height=1, bg=ACCENT)
-        self.neon.place(x=0, y=0, relwidth=1)
+        for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"):     # the wheel over the speaker too
+            self.vol_btn.bind(ev, lambda e: self._nudge_volume(-5 if wheel_px(e) > 0 else 5))
         for w in (self.art_label, self.np_title, self.np_artist, mini, trow, bar):
             w.bind("<ButtonPress-1>", self._mini_press, add="+")
             w.bind("<B1-Motion>", self._mini_drag, add="+")
@@ -232,6 +228,11 @@ class PlayerMixin:
             w.bind("<ButtonRelease-3>" if not MAC else "<ButtonRelease-2>",
                    lambda e: self.current and self._song_menu(self.current, e))
         self._mini_w = px(200)
+
+    def _seek_preview(self, v):
+        """The time under the pointer on the seek bar."""
+        dur = self.player.duration() or parse_dur((self.current or {}).get("duration"))
+        return fmt(v / 100 * dur) if dur and self.current else ""
 
     def _playing(self):
         return bool(self.current) and not self.player.paused
@@ -326,17 +327,11 @@ class PlayerMixin:
         self.npf_lyr.bind("<Button-1>", self._lyric_click)
         self.npf_lyr.config(state="disabled")
         self._lyr_keep_line(self.npf_lyr)
-        self.npf_q = TrackList(self, self.npf_panel, cols=("artist", "dur"), cover=40)
-        self.npf_q.tree.configure(style="Npf.Ember.Treeview")
-        self.npf_q.frame.configure(style="Npf.TFrame")
         # no scrollbar on the cover-coloured player (the wheel scrolls; a cut row shows there is more)
-        self.npf_q.sb.grid_forget()
-        self.npf_q._sb_set = lambda a, b: None
-        self.npf_q.tree.configure(yscrollcommand="")
-        self.npf_q.tree.column("#0", width=px(220), minwidth=px(100))
-        self.npf_q.tree.column("artist", width=px(120))
-        self.npf_q.on_activate = lambda i: self.play_index(i)
+        self.npf_q = TrackList(self, self.npf_panel, cover=40, bar=False)
+        self.npf_q.on_activate = self.npf_q.on_play = lambda i: self.play_index(i)
         self.npf_q.on_menu = self._queue_row_menu
+        self.npf_q.on_move = self._q_move
         self.npf_title = tk.Label(stage, text="", font=fonts.semi(18), justify="center")
         self.npf_title.pack()
         self.npf_artist = tk.Label(stage, text="", font=fonts.ui(12), justify="center")
@@ -410,12 +405,7 @@ class PlayerMixin:
             w.config(bg=bg)
         self.npf_lyr.config(bg=bg, fg=LYRIC, selectbackground=bg, inactiveselectbackground=bg)
         self.npf_lyr.tag_configure("cur", foreground=self.pal["ACCENT"])
-        s = ttk.Style()
-        s.configure("Npf.Ember.Treeview", background=bg, fieldbackground=bg)
-        s.map("Npf.Ember.Treeview", background=[("selected", theme.mix(bg, "#ffffff", 0.12))],
-              foreground=[("selected", FG)])
-        s.configure("Npf.TFrame", background=bg)
-        self.npf_q.tree.tag_configure("hover", background=theme.mix(bg, "#ffffff", 0.07))
+        self.npf_q.restyle(self.pal, bg)
         self.npf_label.config(bg=bg, fg=ACCENT if self.glass_on or not self.current else LYRIC)
         self.npf_title.config(bg=bg, fg=FG)
         self.npf_artist.config(bg=bg, fg=LYRIC)   # lighter than DIM: readable on tinted glass
@@ -449,6 +439,13 @@ class PlayerMixin:
                 + self.npf_artist.winfo_reqheight() + px(12) + self.npf_time.winfo_reqheight()
                 + px(12) + self.npf_ctl.winfo_reqheight() + px(8) + self.npf_views.winfo_reqheight()
                 + px(40))
+        short = h < px(640)          # a low window: the block closes up so the cover stays big
+        if short != getattr(self, "_npf_short", None):
+            self._npf_short = short
+            self.npf_art_row.pack_configure(pady=px((0, 14 if short else 24)))
+            self.npf_ctl.pack_configure(pady=px((2 if short else 12, 0)))
+            self.npf_views.pack_configure(pady=px((0 if short else 8, 0)))
+        rest -= px(28) if short else 0
         mode, wide = self.npf_mode, self._npf_wide()
         room_w = w - px(96)
         if mode and wide:
@@ -463,24 +460,14 @@ class PlayerMixin:
         self._npf_texts()
         # the art row: [cover], [cover gap view] or [view]
         show_cover = not mode or wide
+        pw = int(max(size, min(room_w, px(380)))) if wide else int(max(px(240), min(w - px(96), px(640))))
         self.npf_cover.pack_forget()
         self.npf_panel.pack_forget()
         if show_cover:
-            self.npf_cover.pack(side="left")
+            # beside a wider view, the cover keeps to the middle of an equally wide half
+            self.npf_cover.pack(side="left", padx=(pw - size) // 2 if mode else 0)
         if mode:
-            pw = size if wide else int(max(px(240), min(w - px(96), px(640))))
             self.npf_panel.config(width=pw, height=size)
-            # Up next's columns share the box exactly (a Treeview never shrinks to fit):
-            # title, then artist (dropped when the box is small), then the time.
-            q = self.npf_q.tree
-            dur = px(54)
-            show_artist = pw >= px(380)
-            q.configure(displaycolumns=("artist", "dur") if show_artist else ("dur",))
-            title_w = int((pw - dur) * (0.6 if show_artist else 1.0))
-            q.column("#0", width=title_w, minwidth=px(60))
-            q.column("artist", width=max(px(40), pw - dur - title_w - px(2)), minwidth=px(30))
-            q.column("dur", width=dur)
-            self.npf_q.narrow = not show_artist
             self.npf_panel.pack(side="left", padx=(px(self.NPF_GAP), 0) if wide else 0)
             self.npf_q.frame.pack_forget()
             self.npf_lyr.pack_forget()
@@ -495,10 +482,12 @@ class PlayerMixin:
         if not show_cover:
             return
         if img is None:
-            self._npf_photo = tk.PhotoImage(width=size, height=size)
-            self.npf_cover.config(image=self._npf_photo, bg="#333333")
+            self._npf_photo = skin.box_photo(self.root, size, size, coverlib.radius(size),
+                                             theme.mix(self._npf_bg, "#ffffff", 0.1))
+            self.npf_cover.config(image=self._npf_photo, bg=self._npf_bg)
             return
-        self._npf_photo = ImageTk.PhotoImage(img.resize((size, size), Image.LANCZOS))
+        self._npf_photo = ImageTk.PhotoImage(
+            coverlib.rounded(img.resize((size, size), Image.LANCZOS), coverlib.radius(size)))
         self.npf_cover.config(image=self._npf_photo, bg=self._npf_bg)
 
     def npf_set_mode(self, mode):
@@ -515,16 +504,8 @@ class PlayerMixin:
         self._side_buttons()
 
     def _npf_q_show_current(self):
-        t = self.npf_q.tree
-        iid = str(self.index)
-        if t.exists(iid):
-            t.see(iid)
-            # the playing song at the top of the view, Up next under it
-            try:
-                n = max(len(self.queue), 1)
-                t.yview_moveto(max(0.0, self.index / n))
-            except tk.TclError:
-                pass
+        """The playing song at the top of the view, Up next under it."""
+        self.npf_q.see(self.index, top=True)
 
     def _npf_bar_h(self):
         try:
@@ -896,7 +877,7 @@ class PlayerMixin:
 
         def show(res):
             img, small, big = res
-            photo = ImageTk.PhotoImage(img)
+            photo = ImageTk.PhotoImage(coverlib.rounded(img, coverlib.radius(self.art_px)))
             # LRU: the big covers are up to 840 px each, so only the last few stay.
             for d, v, cap in ((self.art_cache, photo, 40), (self.art_small, small, 40), (self.art_big, big, 6)):
                 d[url] = v

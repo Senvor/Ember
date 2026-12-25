@@ -271,7 +271,7 @@ try:
     app.play_next(nxt)
     gi = next(i for i, x in enumerate(app.queue) if x is not app.current and x is not extra and x is not nxt)
     gone = app.queue[gi]
-    app.q_tree.selection_set(str(gi))
+    app.q_list.select(gi)
     app.remove()                 # the app's own remove (keeps the index right)
     here = app.current
     app.toggle_shuffle()
@@ -418,7 +418,7 @@ try:
           plays_since(k)[-1:] == ["url:" + want] and want == "v03", f"{want} {plays_since(k)}")
     app.toggle_shuffle()
     start(T[:4], 2)
-    app.q_tree.selection_set("2")
+    app.q_list.select(2)
     app.remove()
     app.repeat = "one"
     app._play_at = 0
