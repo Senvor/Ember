@@ -9,6 +9,7 @@ when you ask for them. Buttons are icons with tooltips, never icon + word.
 
 App is put together from one class per area, each in its own ui_*.py file.
 """
+import gc
 import os
 import queue
 import sys
@@ -49,6 +50,7 @@ from ytm import YTM
 
 class App(LookMixin, PagesMixin, LibraryMixin, PlayerMixin, PlaybackMixin, SettingsMixin):
     def __init__(self):
+        gc.disable()        # from here on _collect() does it, on this thread only
         if os.name == "nt":  # own taskbar entry, so Windows shows Ember's icon, not Python's
             try:
                 import ctypes
@@ -151,6 +153,8 @@ class App(LookMixin, PagesMixin, LibraryMixin, PlayerMixin, PlaybackMixin, Setti
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
         self.root.after(50, self._pump)
         self.root.after(500, self._tick)
+        self._collected = 0
+        self.root.after(5000, self._collect)
         self.root.after(1500, self._warm_up)
         self.root.after(4000, lambda: self.run_bg(updater.check, done=self._got_update,
                                                   fail=lambda e: None))
@@ -260,6 +264,14 @@ class App(LookMixin, PagesMixin, LibraryMixin, PlayerMixin, PlaybackMixin, Setti
         finally:
             # results land within 50 ms on screen; minimised, 4x a second is plenty
             self.root.after(250 if self._hidden() else 50, self._pump)
+
+    def _collect(self):
+        """Python's garbage collector, run here instead of wherever it happens to start.
+        On a cover-loading thread it could delete one of Tk's pictures; that waits for this
+        thread, which may be waiting for that one's lock: Ember froze for good."""
+        self.root.after(5000, self._collect)
+        self._collected += 1
+        gc.collect(2 if self._collected % 60 == 0 else 1)
 
     def _error(self, e):
         msg = str(e).splitlines()[0][:120] if str(e) else e.__class__.__name__

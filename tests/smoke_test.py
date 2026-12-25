@@ -1015,6 +1015,15 @@ def fullscreen_rules():
           open(os.path.join(ROOT, "widgets.py"), encoding="utf-8").read() and widgets.IconButton)
 
 
+@section
+def collector_stays_on_the_window_thread():
+    """Off it, freeing a Tk picture can lock the app up for good (see App._collect)."""
+    src = ui_source()
+    init = src[src.index("    def __init__(self):\n        gc.disable()"):]
+    check("desktop: garbage is collected on the window's thread only",
+          init.index("gc.disable()") < init.index("threading.Thread(") and "self.root.after(5000, self._collect)" in init)
+
+
 # ---------- Lyrics / Up next inside the full player; emoji; sharp covers ----------
 @section
 def player_views():
