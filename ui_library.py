@@ -11,20 +11,22 @@ import spotify
 import storage
 import widgets
 from dpi import px
-from ui_base import TrackList, cover_of, parse_dur
+from ui_base import cover_of, parse_dur
+from ui_list import TrackList
 from widgets import CoverTile, ScrollFrame
 
 
 class LibraryMixin:
     # ---------- Library ----------
     def _build_library(self):
-        f = self.pages["library"] = ttk.Frame(self.page_host, style="Panel.TFrame", padding=px((18, 16, 18, 8)))
+        f = self.pages["library"] = ttk.Frame(self.page_host, style="Panel.TFrame", padding=px((10, 16, 6, 6)))
         f.columnconfigure(0, weight=1)
         f.rowconfigure(2, weight=1)
         self.lib_filter = ""
         self.lib_rows = []
         head = ttk.Frame(f, style="Panel.TFrame")
-        head.grid(row=0, column=0, sticky="ew")
+        inset = px((8, 12))         # headings line up with the covers in the list
+        head.grid(row=0, column=0, sticky="ew", padx=inset)
         head.columnconfigure(0, weight=1)
         self.lib_title = ttk.Label(head, text="Your Library", style="Big.TLabel")
         self.lib_title.grid(row=0, column=0, sticky="w")
@@ -39,7 +41,7 @@ class LibraryMixin:
         self.lib_more_btn = self.icon_btn(tools, "more", self._lib_menu, "More")
         self.lib_more_btn.pack(side="left", padx=px((2, 0)))
         chips = ttk.Frame(f, style="Panel.TFrame")
-        chips.grid(row=1, column=0, sticky="w", pady=px((10, 10)))
+        chips.grid(row=1, column=0, sticky="w", padx=inset, pady=px((8, 8)))
         self.lib_clear = self.icon_btn(chips, "close", lambda: self.show_library(""), "Show everything",
                                        size=30, glyph=12)
         self.lib_chip_btns = {}
@@ -48,9 +50,10 @@ class LibraryMixin:
                            command=lambda k=key: self.show_library("" if self.lib_filter == k else k))
             b.pack(side="left", padx=px((0, 6)))
             self.lib_chip_btns[key] = b
-        self.lib_list = TrackList(self, f, cols=("sub", "dur"), cover=44)
+        self.lib_list = TrackList(self, f, cover=44, row=60)
         self.lib_list.frame.grid(row=2, column=0, sticky="nsew")
         self.lib_list.on_activate = self._lib_activate
+        self.lib_list.on_play = self._lib_play
         self.lib_list.on_menu = self._lib_menu_row
         self.lib_grid = ScrollFrame(f, bg=self.pal["PANEL"])
         self.tint(self.lib_grid, "PANEL")
@@ -77,7 +80,7 @@ class LibraryMixin:
         self._page("library")
         self._lib_render(keep_selection=keep)
         if self.lib_rows and not self._lib_grid():
-            self.lib_list.tree.focus_set()
+            self.lib_list.focus()
 
     def lib_open_key(self, key):
         """Open a Library collection (pl:<name>, ar:<name>, liked, saved, queue) as a page."""
@@ -122,7 +125,7 @@ class LibraryMixin:
 
     def _lib_row_item(self, r):
         if r["kind"] == "head":
-            return {"text": r["title"], "tags": ("head",)}
+            return {"title": r["title"], "head": True}
         img = None
         if r["kind"] in ("liked", "saved", "queue"):
             img = ("tile", r["kind"])
@@ -132,13 +135,13 @@ class LibraryMixin:
             img = ("url", cover_of(r["tracks"][0]) if r["tracks"] else "", "circle")
         elif r["kind"] == "song":
             img = ("url", cover_of(r["track"]))
-        sub = r["sub"]
-        dur = r.get("dur", "")
-        if r.get("glyph") == library.DONE_GLYPH:
-            dur = "\u2713"
-        if r["kind"] == "song" and self.taste.is_liked(r["track"]["id"]):
-            dur = "\u2665  " + dur
-        return {"text": r["title"], "sub": sub, "dur": dur, "img": img}
+        item = {"title": r["title"], "sub": r["sub"], "time": r.get("dur", ""), "img": img,
+                "saved": r.get("glyph") == library.DONE_GLYPH, "open": r["kind"] != "song"}
+        if r["kind"] == "song":
+            tid = r["track"]["id"]
+            item.update(liked=self.taste.is_liked(tid), saved=tid in self.saved, tags=["playing"]
+                        if self.current and self.current["id"] == tid else [])
+        return item
 
     def _lib_render(self, keep_selection=False):
         """Re-render whatever shows Library data: the Library page, or an open collection."""
@@ -173,19 +176,23 @@ class LibraryMixin:
             self.lib_list.frame.grid()
             self.lib_list.set([self._lib_row_item(r) for r in self.lib_rows], keep=keep_selection)
             if not keep_selection:
-                first = next((str(i) for i, r in enumerate(self.lib_rows) if r["kind"] != "head"), None)
-                if first:
-                    self.lib_list.tree.selection_set(first)
-        empty = {library.ARTISTS: "No artists yet. Like, download or save songs and their artists gather here",
-                 library.DOWNLOADED: ("You're offline and nothing is downloaded yet" if not self.online else
-                                      "Nothing downloaded yet. Download a song, or a whole playlist from its page")}
+                first = next((i for i, r in enumerate(self.lib_rows) if r["kind"] != "head"), None)
+                if first is not None:
+                    self.lib_list.select(first)
+        empty = {library.ARTISTS: ("person", "No artists yet",
+                                   "Like, download or save songs and their artists gather here"),
+                 library.DOWNLOADED: ("download", "Nothing downloaded yet",
+                                      "You're offline, so only downloaded songs would play" if not self.online else
+                                      "Download a song from its menu, or a whole playlist from its page")}
         real = [r for r in self.lib_rows if r["kind"] != "head"]
-        if not real and self.lib_filter in empty:
-            self.lib_note.config(text=empty[self.lib_filter])
-            self.lib_note.place(in_=self.lib_list.frame, relx=0.5, rely=0.3, anchor="center")
-        elif self.lib_filter in ("", library.PLAYLISTS) and not self.playlists:
-            self.lib_note.config(text="No playlists yet. Save Up next, import from Spotify,\n"
-                                      "or use Add to playlist on any song")
+        icon, title, text = empty.get(self.lib_filter, ("library", "No playlists yet",
+                                                        "Save Up next, import from Spotify, or use Add to playlist"))
+        self.lib_list.empty = (icon, title, text)
+        if not real and not self._lib_grid():
+            self.lib_list.set([])
+        few = len(real) < 4 and self.lib_filter in ("", library.PLAYLISTS) and not self.playlists
+        if real and few or not real and self._lib_grid():
+            self.lib_note.config(text=f"{title}. {text}")
             self.lib_note.place(in_=self.lib_list.frame if not self._lib_grid() else self.lib_grid,
                                 relx=0.5, rely=0.75, anchor="center")
         else:
@@ -197,7 +204,7 @@ class LibraryMixin:
         w = self.lib_grid.canvas.winfo_width()
         if w < 50:
             return
-        n, cover, gap = self._tile_layout(w - px(4))
+        n, cover, gap = self._tile_layout(w)
         rows = [r for r in self.lib_rows if r["kind"] != "head"]
         key = (n, cover, len(rows), tuple(r["key"] for r in rows), tuple(r["sub"] for r in rows))
         if key == self._grid_n:
@@ -215,21 +222,21 @@ class LibraryMixin:
                              on_menu=lambda e, r=r: self._lib_menu_for(r, e))
             tile.grid(row=i // n, column=i % n, padx=(0 if i % n == 0 else gap, 0), pady=(0, px(6)), sticky="nw")
             self.tint(tile, "PANEL")
-            it = self._lib_row_item(r)["img"]
-            ph = None
-            if it[0] == "tile":
-                ph = self.covers.tile(it[1], cover)
-            elif it[0] == "mosaic":
-                ph = self.covers.mosaic(it[1], cover, tile.set_image, key=it[2])
-            elif it[1]:
-                ph = self.covers.get(it[1], cover, tile.set_image, shape=it[2] if len(it) > 2 else "round")
-            tile.set_image(ph or self.covers.tile("blank", cover))
+            tile.art = self._tile_art(self._lib_row_item(r)["img"], cover, tile)
+            tile.load()
             self.lib_tiles.append(tile)
 
     def _lib_activate(self, i):
         r = self.lib_rows[i] if i < len(self.lib_rows) else None
         if r:
             self._lib_open_row(r)
+
+    def _lib_play(self, i):
+        """The play button on a row's cover."""
+        r = self.lib_rows[i]
+        if r["kind"] == "queue":
+            return self.toggle()        # Up next is what plays already
+        self._play_row(r)
 
     def _lib_open_row(self, r):
         if r["kind"] == "head":

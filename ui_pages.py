@@ -9,26 +9,195 @@ from PIL import Image, ImageTk
 
 import fonts
 import library
+import skin
 import theme
 import widgets
 from dpi import px
-from ui_base import ACCENT, LYRIC, MOODS, TrackList, cover_of, greeting
-from widgets import CoverTile, ScrollFrame, ellipsize
+from ui_base import LYRIC, MOODS, cover_of, greeting
+from ui_list import TrackList
+from widgets import CoverTile, RoundBox, ScrollFrame, ellipsize
+
+# A colour for each mood's card on the Search page
+MOOD_COLORS = dict(zip(MOODS, ("#1f6f78", "#6b4aa0", "#35548f", "#b0402c", "#b03a78", "#3d7a4a", "#b8741a", "#8a3f5f")))
+
+
+class SearchBox(tk.Canvas):
+    """The search field: a rounded box with a magnifier, a hint while it's empty and a
+    button to clear it. The text itself is an ordinary entry, .entry."""
+
+    def __init__(self, parent, var, bg, hint, on_clear):
+        super().__init__(parent, height=px(48), bg=bg, bd=0, highlightthickness=0, cursor="xterm")
+        self.var = var
+        self.ring, self.box = RoundBox(self, px(24)), RoundBox(self, px(22))
+        self.icon = self.create_image(px(26), px(24))
+        self.entry = ttk.Entry(self, textvariable=var, style="Search.TEntry", font=fonts.ui(12))
+        self.win = self.create_window(px(48), px(24), window=self.entry, anchor="w")
+        self.hint = tk.Label(self.entry, text=hint, bd=0, padx=0, pady=0, font=fonts.ui(12), cursor="xterm")
+        # The cross is part of the drawing: a button's square corners would cut the round end.
+        self.cross = [self.create_image(0, px(24), tags="clear", state="hidden") for _ in range(2)]
+        self.over = False
+        widgets.Tooltip(self, "Clear", tag="clear")
+        self.hint.bind("<Button-1>", lambda e: self.entry.focus_set())
+        self.bind("<Button-1>", lambda e: None if self._on_cross(e) else self.entry.focus_set())
+        self.bind("<ButtonRelease-1>", lambda e: self._on_cross(e) and on_clear())
+        self.bind("<Motion>", lambda e: self._hover(self._on_cross(e)))
+        self.bind("<Leave>", lambda e: self._hover(False))
+        self.focused = False
+        self.entry.bind("<FocusIn>", lambda e: self._focus(True), add="+")
+        self.entry.bind("<FocusOut>", lambda e: self._focus(False), add="+")
+        self.bind("<Configure>", lambda e: self.redraw())
+        var.trace_add("write", lambda *a: self.redraw())
+        self.recolor(bg)
+
+    def _on_cross(self, e):
+        return bool(self.var.get()) and e.x > self.winfo_width() - px(48)
+
+    def _hover(self, on):
+        if on != self.over:
+            self.over = on
+            self.config(cursor="hand2" if on else "xterm")
+            self.redraw()
+
+    def _focus(self, on):
+        self.focused = on
+        self.redraw()
+
+    def recolor(self, bg):
+        c = widgets.COLORS
+        self.config(bg=bg)
+        self.hint.config(bg=c["card"], fg=c["dim"])
+        self.redraw()
+
+    def redraw(self):
+        w, h, c = self.winfo_width(), px(48), widgets.COLORS
+        if w < px(100):
+            return
+        self.ring.put(0, 0, w, h, c["accent"] if self.focused else c["card"])
+        self.box.put(px(2), px(2), w - px(2), h - px(2), c["card"])
+        self._ph = skin.icon_photo(self, "search", px(20), c["fg"] if self.focused else c["dim"], box=px(28))
+        self.itemconfigure(self.icon, image=self._ph)
+        self.itemconfigure(self.win, width=w - px(48 + 54))
+        full = bool(self.var.get())
+        disc = px(32)
+        self._cross_ph = (skin.box_photo(self, disc, disc, disc / 2, "#ffffff", 0.12 if self.over else 0.0),
+                          skin.icon_photo(self, "close", px(14), c["fg"] if self.over else c["dim"], box=px(20)))
+        for item, ph in zip(self.cross, self._cross_ph):
+            self.coords(item, w - px(25), px(24))
+            self.itemconfigure(item, image=ph, state="normal" if full else "hidden")
+        if full:
+            self.hint.place_forget()
+        else:
+            self.hint.place(x=px(3), rely=0.5, y=-1, anchor="w")
+
+
+class Suggest(tk.Canvas):
+    """The list of suggestions that drops down from the search box."""
+    ROW = 38
+
+    def __init__(self, parent, on_pick):
+        super().__init__(parent, bd=0, highlightthickness=0, cursor="hand2")
+        self.items, self.sel, self.on_pick, self.pal = [], None, on_pick, {}
+        self.box, self.mark = RoundBox(self, px(14)), RoundBox(self, px(8))
+        self.bind("<Configure>", lambda e: self.redraw())
+        self.bind("<Motion>", lambda e: self.pick(self._at(e.y)))
+        self.bind("<ButtonRelease-1>", lambda e: (self.pick(self._at(e.y)), self.on_pick()))
+
+    def _at(self, y):
+        i = (y - px(8)) // px(self.ROW)
+        return max(0, min(len(self.items) - 1, int(i))) if self.items else None
+
+    def recolor(self, p):
+        self.pal = p
+        self.config(bg=p["PANEL"])
+        self.redraw()
+
+    def set(self, items):
+        self.items, self.sel = [fonts.safe(i) for i in items], None
+        self.config(height=len(items) * px(self.ROW) + px(16))
+        self.redraw()
+
+    def pick(self, i):
+        if i != self.sel:
+            self.sel = i
+            self.redraw()
+
+    def redraw(self):
+        w, p = self.winfo_width(), self.pal
+        self.delete("row")
+        if not p or w < px(60):
+            return
+        self.box.put(0, 0, w, len(self.items) * px(self.ROW) + px(16), p["CARD"])
+        self.mark.hide()
+        self._ph = skin.icon_photo(self, "search", px(15), p["DIM"], box=px(20))
+        for i, text in enumerate(self.items):
+            y = px(8) + i * px(self.ROW)
+            if i == self.sel:
+                self.mark.put(px(8), y, w - px(8), y + px(self.ROW), theme.mix(p["CARD_HI"], "#ffffff", 0.05))
+            self.create_image(px(26), y + px(self.ROW) // 2, image=self._ph, tags="row")
+            self.create_text(px(48), y + px(self.ROW) // 2, anchor="w", fill=p["FG"], font=fonts.ui(11), tags="row",
+                             text=ellipsize(text, fonts.ui(11), w - px(70)))
+
+
+class MoodCard(widgets.Moves, tk.Canvas):
+    """A coloured card on the empty Search page; opens a playlist for that mood."""
+    H = 84
+
+    def __init__(self, parent, mood, bg, command):
+        super().__init__(parent, height=px(self.H), width=px(120), bg=bg, bd=0, highlightthickness=0, cursor="hand2")
+        self.mood, self.hov, self.tw, self._ph = mood, 0.0, {}, None
+        self.img = self.create_image(0, 0, anchor="nw")
+        self.create_text(px(16), px(14), anchor="nw", text=mood, fill="#ffffff", font=fonts.semi(13))
+        self.bind("<Enter>", lambda e: self._go("hov", 1.0, 140))
+        self.bind("<Leave>", lambda e: self._go("hov", 0.0, 160))
+        self.bind("<ButtonRelease-1>", lambda e: command())
+        self.bind("<Configure>", lambda e: self.redraw())
+
+    def recolor(self, bg):
+        self.config(bg=bg)
+        self.redraw()
+
+    def redraw(self):
+        w, h, c = self.winfo_width(), px(self.H), MOOD_COLORS[self.mood]
+        if w < px(60):
+            return
+        hov = round(self.hov * 5) / 5
+        a = theme.mix(c, "#ffffff", 0.12 * hov)
+
+        def make():
+            im = shade(w, h, a, theme.mix(a, "#000000", 0.45), across=True).convert("RGBA")
+            note = skin.icon_mask("note", h, px(64)).rotate(-18, resample=Image.BICUBIC)
+            im.paste((255, 255, 255, 255), (w - int(h * 0.82), px(14)), note.point(lambda v: int(v * 0.22)))
+            im.putalpha(skin.round_mask(w, h, px(12)))
+            return im
+        self._ph = skin.photo(self, ("mood", self.mood, w, h, a), make)
+        self.itemconfigure(self.img, image=self._ph)
+
+
+def shade(w, h, a, b, across=False, power=1.0):
+    """A smooth blend from colour a to colour b, downwards (or across)."""
+    n = 256
+    ramp = Image.linear_gradient("L").resize((1, n))        # 0 at the top, 255 at the bottom
+    if power != 1.0:
+        ramp = ramp.point(lambda v: int(255 * (v / 255) ** power))
+    if across:
+        ramp = ramp.transpose(Image.ROTATE_90)
+    return Image.composite(Image.new("RGB", (w, h), b), Image.new("RGB", (w, h), a),
+                           ramp.resize((w, h), Image.BILINEAR))
 
 
 class PagesMixin:
     # ---------- search page ----------
     def _build_search(self):
-        f = self.pages["search"] = ttk.Frame(self.page_host, style="Panel.TFrame", padding=px((18, 16)))
+        f = self.pages["search"] = ttk.Frame(self.page_host, style="Panel.TFrame", padding=px((10, 16, 6, 6)))
         f.columnconfigure(0, weight=1)
         f.rowconfigure(3, weight=1)
-        ttk.Label(f, text="Search", style="Big.TLabel").grid(row=0, column=0, sticky="w")
-        row = ttk.Frame(f, style="Panel.TFrame")
-        row.grid(row=1, column=0, sticky="ew", pady=px((10, 0)))
-        row.columnconfigure(0, weight=1)
+        inset = px((8, 12))         # headings line up with the covers in the list
+        ttk.Label(f, text="Search", style="Big.TLabel").grid(row=0, column=0, sticky="w", padx=inset)
         self.search_var = tk.StringVar()
-        self.search_entry = ttk.Entry(row, textvariable=self.search_var, style="Search.TEntry")
-        self.search_entry.grid(row=0, column=0, sticky="ew")
+        self.search_box = SearchBox(f, self.search_var, self.pal["PANEL"], "Songs, artists or playlists",
+                                    self._search_clear)
+        self.search_box.grid(row=1, column=0, sticky="ew", padx=inset, pady=px((10, 0)))
+        self.search_entry = self.search_box.entry
         self.search_entry.bind("<Return>", self._enter)
         self.search_entry.bind("<KP_Enter>", self._enter)
         self._suggest_box(f)
@@ -36,8 +205,8 @@ class PagesMixin:
         self.search_mode = "songs"
         self.view = "tracks"
         self.pl_results = []
-        chips = ttk.Frame(row, style="Panel.TFrame")
-        chips.grid(row=0, column=1, padx=px((10, 0)))
+        chips = ttk.Frame(f, style="Panel.TFrame")
+        chips.grid(row=2, column=0, sticky="ew", padx=inset, pady=px((12, 8)))
         self.mode_btns = {}
         for key, txt in (("songs", "Songs"), ("playlists", "Playlists")):
             b = ttk.Button(chips, text=txt, style="Tab.TButton",
@@ -45,16 +214,36 @@ class PagesMixin:
             b.pack(side="left", padx=px((0, 6)))
             self.mode_btns[key] = b
         self.mode_btns["songs"].config(style="TabOn.TButton")
-        self.res_head = ttk.Label(f, text="", style="Sub.TLabel")
-        self.res_head.grid(row=2, column=0, sticky="w", pady=px((12, 6)))
-        self.res_list = TrackList(self, f, cols=("artist", "flags", "dur"))
+        self.res_head = ttk.Label(chips, text="", style="Sub.TLabel")
+        self.res_head.pack(side="left", padx=px((8, 0)))
+        self.res_list = TrackList(self, f)
         self.res_list.frame.grid(row=3, column=0, sticky="nsew")
         self.res_list.on_activate = self._res_activate
+        self.res_list.on_play = self._res_play
         self.res_list.on_menu = self._res_menu
-        self.res_tree = self.res_list.tree
-        self.res_hint = ttk.Label(f, text="Find songs, artists and playlists. Press Enter to search.",
-                                  style="Dim.TLabel")
-        self.res_hint.place(in_=self.res_list.frame, relx=0.5, rely=0.25, anchor="center")
+        # Before the first search: moods to start from.
+        self.browse = ttk.Frame(f, style="Panel.TFrame")
+        self.browse.grid(row=3, column=0, sticky="nsew", padx=px((8, 12)))
+        ttk.Label(self.browse, text="Browse by mood", style="Section.TLabel").grid(
+            row=0, column=0, columnspan=4, sticky="w", pady=px((6, 10)))
+        for i, m in enumerate(MOODS):
+            card = MoodCard(self.browse, m, self.pal["PANEL"], lambda m=m: self.open_mood(m))
+            card.grid(row=1 + i // 4, column=i % 4, sticky="ew", padx=(0 if i % 4 == 0 else px(12), 0), pady=(0, px(12)))
+            self.tint(card, "PANEL")
+        for i in range(4):
+            self.browse.columnconfigure(i, weight=1, uniform="mood")
+
+    def _search_clear(self):
+        """The cross in the search box: an empty box and the moods again."""
+        self._mix_req = object()        # a search still running is no longer wanted
+        self.search_var.set("")
+        self._sugg_hide()
+        self.results, self.pl_results = [], []
+        self.res_head.config(text="")
+        self.res_list.empty = None
+        self.res_list.set([])
+        self.browse.grid()
+        self.search_entry.focus_set()
 
     def set_search_mode(self, mode):
         self.search_mode = mode
@@ -67,20 +256,14 @@ class PagesMixin:
     def _suggest_box(self, parent):
         """A drop-down of YouTube Music suggestions under the search box, filled while typing."""
         self._sugg_after = None
-        p = self.pal
-        self.sugg = tk.Listbox(parent, bg=p["CARD"], fg=p["FG"], selectbackground=ACCENT,
-                               selectforeground="#000000", activestyle="none",
-                               highlightthickness=1, highlightbackground=p["LINE_SOFT"],
-                               borderwidth=0, relief="flat", font=fonts.ui(10), height=0)
+        self.sugg = Suggest(parent, self._sugg_pick)
+        self.sugg.recolor(self.pal)
         e = self.search_entry
         e.bind("<KeyRelease>", self._typed, add="+")
         e.bind("<Down>", lambda ev: self._sugg_move(1))
         e.bind("<Up>", lambda ev: self._sugg_move(-1))
         e.bind("<Escape>", lambda ev: self._sugg_hide())
         e.bind("<FocusOut>", lambda ev: self.root.after(150, self._sugg_hide), add="+")
-        self.sugg.bind("<ButtonRelease-1>", lambda ev: self._sugg_pick())
-        self.sugg.bind("<Motion>", lambda ev: (self.sugg.selection_clear(0, "end"),
-                                               self.sugg.selection_set(self.sugg.nearest(ev.y))))
 
     def _typed(self, ev):
         if ev.keysym in ("Up", "Down", "Return", "KP_Enter", "Escape", "Tab"):
@@ -103,43 +286,40 @@ class PagesMixin:
         self.run_bg(self.ytm.suggest, (q,), done=done, fail=lambda e: None)
 
     def _sugg_show(self, items):
-        self.sugg.delete(0, "end")
         if not items:
             self._sugg_hide()
             return
-        for it in items:
-            self.sugg.insert("end", "  " + it)
-        self.sugg.config(height=len(items))
-        self.sugg.place(in_=self.search_entry, x=0, rely=1, relwidth=1, y=px(2))
-        self.sugg.lift()
+        self.sugg.set(items)
+        self.sugg.place(in_=self.search_box, x=0, rely=1, relwidth=1, y=px(6))
+        tk.Misc.lift(self.sugg)
 
     def _sugg_hide(self):
         self.sugg.place_forget()
 
     def _sugg_open(self):
-        return bool(self.sugg.winfo_ismapped() and self.sugg.size())
+        return bool(self.sugg.winfo_ismapped() and self.sugg.items)
 
     def _sugg_move(self, step):
+        n = len(self.sugg.items)
         if not self._sugg_open():
-            return
-        cur = self.sugg.curselection()
-        i = (cur[0] + step) if cur else (0 if step > 0 else self.sugg.size() - 1)
-        i = max(0, min(self.sugg.size() - 1, i))
-        self.sugg.selection_clear(0, "end")
-        self.sugg.selection_set(i)
-        self.sugg.see(i)
+            if step > 0 and self.res_list.items:        # down from the box: into the results
+                self.res_list.focus()
+                return "break"
+            return None
+        cur = self.sugg.sel
+        i = cur + step if cur is not None else (0 if step > 0 else n - 1)
+        self.sugg.pick(max(0, min(n - 1, i)))
         return "break"
 
     def _sugg_pick(self):
-        cur = self.sugg.curselection()
-        if not cur:
+        if self.sugg.sel is None:
             return
-        self.search_var.set(self.sugg.get(cur[0]).strip())
+        self.search_var.set(self.sugg.items[self.sugg.sel])
         self.search_entry.icursor("end")
         self.search()
 
     def _enter(self, ev=None):
-        if self._sugg_open() and self.sugg.curselection():
+        if self._sugg_open() and self.sugg.sel is not None:
             self._sugg_pick()
         else:
             self.search()
@@ -154,7 +334,9 @@ class PagesMixin:
             self._tab_on("search")
         self.back_stack = []
         self._page("search")
-        self.res_hint.place_forget()
+        self.browse.grid_remove()
+        self.res_list.empty = None
+        self.res_list.loading()
         self.res_head.config(text=f"Searching \u201c{q}\u201d\u2026")
         self.status(f"Searching \u201c{q}\u201d\u2026")
         self._mix_req = token = object()
@@ -162,6 +344,8 @@ class PagesMixin:
         def failed(e):
             if self._mix_req is token:
                 self.res_head.config(text=f"Couldn't search for \u201c{q}\u201d")
+                self.res_list.empty = ("offline", "Couldn't search", "Check your connection and try again")
+                self.res_list.set([])
                 self._error(e)
         if self.search_mode == "playlists":
             def got(lists):
@@ -180,30 +364,29 @@ class PagesMixin:
         """Keys go to the results, unless you went elsewhere or are typing the next search."""
         if self.page == "search" and self.res_head.cget("text").endswith(
                 f"\u201c{self.search_var.get().strip()}\u201d"):
-            self.res_tree.focus_set()
+            self.res_list.focus()
 
     def _show_playlists(self, lists):
         self.view = "playlists"
         self.pl_results = lists
         self.results = []
-        # "20 songs" needs more room than "3:45"
-        self.res_tree.column("dur", width=px(90), minwidth=px(90))
-        self.res_list.set([{"text": p["title"], "artist": p["author"],
-                            "dur": (p["count"] + " songs") if p.get("count") else "",
+        self.res_list.empty = ("search", "No playlists found", "Try other words, or look for songs instead")
+        self.res_list.set([{"title": p["title"], "sub": p["author"], "open": True,
+                            "time": (p["count"] + " songs") if p.get("count") else "",
                             "img": ("url", p.get("thumb"))} for p in lists])
         if lists:
-            self.res_tree.selection_set("0")
+            self.res_list.select(0)
             self._focus_results()
-        if not lists:
+        else:
             self.res_head.config(text="No playlists found")
 
     def _show_results(self, tracks):
         self.view = "tracks"
         self.results = tracks
-        self.res_tree.column("dur", width=px(54), minwidth=px(28))
+        self.res_list.empty = ("search", "No results", "Check the spelling, or try fewer words")
         self.res_list.set(self._track_items(tracks))
         if tracks:
-            self.res_tree.selection_set("0")
+            self.res_list.select(0)
             self._focus_results()
         else:
             self.res_head.config(text="No results")
@@ -212,13 +395,13 @@ class PagesMixin:
         cur = self.current["id"] if self.current else None
         out = []
         for t in tracks:
-            flags = ("\u2665" if self.taste.is_liked(t["id"]) else "") + \
-                (" \u2713" if t["id"] in self.saved else " \u2913" if t["id"] in self.downloading else "")
-            tags = ["playing"] if t["id"] == cur else []
-            if offline_dim and not self.online and t["id"] not in self.saved:
+            tid = t["id"]
+            tags = ["playing"] if tid == cur else []
+            if offline_dim and not self.online and tid not in self.saved:
                 tags.append("off")
-            out.append({"text": t.get("title", ""), "artist": t.get("artist", ""),
-                        "flags": flags.strip(), "dur": t.get("duration", ""),
+            out.append({"title": t.get("title", ""), "sub": t.get("artist", ""), "time": t.get("duration", ""),
+                        "liked": self.taste.is_liked(tid), "saved": tid in self.saved,
+                        "downloading": tid in self.downloading and tid not in self.saved,
                         "img": ("url", cover_of(t, 120)), "tags": tags})
         return out
 
@@ -227,6 +410,11 @@ class PagesMixin:
             return self.open_online_playlist(self.pl_results[i])
         if 0 <= i < len(self.results):
             self.play_list(self.results, i)
+
+    def _res_play(self, i):
+        if self.view == "playlists":
+            return self._with_playlist(self.pl_results[i], lambda info: self.play_list(info["tracks"], 0))
+        self._res_activate(i)
 
     def _res_menu(self, i, e):
         if self.view == "playlists":
@@ -381,12 +569,24 @@ class PagesMixin:
         if not p:
             return
 
+        coll = {"kind": "online", "key": "online:" + p["id"], "eyebrow": "PLAYLIST", "title": p["title"],
+                "sub": p.get("author") or "YouTube Music", "tracks": [], "thumb": p.get("thumb"), "loading": True}
+        self.open_collection(coll)
+
         def done(info):
-            self.open_collection({"kind": "online", "key": "online:" + p["id"], "eyebrow": "PLAYLIST",
-                                  "title": info["title"], "sub": f"{info['author']} \u00b7 "
-                                  f"{library.songs(len(info['tracks']))}", "tracks": info["tracks"],
-                                  "info": info, "thumb": p.get("thumb")})
-        self._with_playlist(p, done)
+            coll.update(title=info["title"], tracks=info["tracks"], info=info,
+                        sub=f"{info['author']} \u00b7 {library.songs(len(info['tracks']))}")
+            self._coll_loaded(coll)
+        self.run_bg(self.ytm.playlist, (p["id"],), done=done, fail=lambda e: self._coll_loaded(coll, e))
+
+    def _coll_loaded(self, coll, error=None):
+        """The songs of a page that opened before they were here (or why they aren't)."""
+        coll["loading"], coll["failed"] = False, error is not None
+        if self.coll is coll and self.page == "collection":
+            self._coll_render()
+            self._coll_tint()
+        if error is not None:
+            self._error(error)
 
     def _selected_playlist(self):
         i = self.res_list.selected()
@@ -424,56 +624,46 @@ class PagesMixin:
                                      command=lambda m=m: self.open_mood(m)) for m in MOODS]
         self._mood_cols = None
         # Daily Mix card
-        card = ttk.Frame(inner, style="Card.TFrame", padding=px(14))
-        card.grid(row=2, column=0, sticky="ew", padx=pad, pady=px((16, 0)))
-        card.columnconfigure(1, weight=1)
-        self.daily_art = tk.Label(card, bd=0, cursor="hand2")
-        self.tint(self.daily_art, "CARD")
-        self.daily_art.grid(row=0, column=0, rowspan=4, sticky="nw", padx=px((0, 16)))
-        ttk.Label(card, text="DAILY MIX", style="Eyebrow.TLabel").grid(row=0, column=1, sticky="sw")
-        t = ttk.Label(card, text="Made for today", style="Title.TLabel", cursor="hand2")
-        t.grid(row=1, column=1, sticky="w")
-        self.daily_sub = ttk.Label(card, text="Mixing your songs\u2026", style="CardDim.TLabel")
-        self.daily_sub.grid(row=2, column=1, sticky="nw")
-        acts = ttk.Frame(card, style="Card.TFrame")
-        acts.grid(row=3, column=1, sticky="sw", pady=px((10, 0)))
-        self.daily_play = self.icon_btn(acts, "play", lambda: self._play_shelf("daily"),
-                                        "Play Daily Mix", role="CARD", size=56, glyph=20, filled=True)
-        self.daily_play.pack(side="left")
-        self.daily_shuf = self.icon_btn(acts, "shuffle", lambda: self._play_shelf("daily", shuffle=True),
-                                        "Shuffle Daily Mix", role="CARD", size=48, glyph=20)
-        self.daily_shuf.pack(side="left", padx=px((8, 0)))
-        self.daily_more = self.icon_btn(acts, "more", lambda: self._shelf_menu("daily", self.daily_more),
-                                        "More", role="CARD", size=48, glyph=18)
-        self.daily_more.pack(side="left", padx=px((4, 0)))
-        for w in (card, self.daily_art, t):
-            w.bind("<ButtonRelease-1>", lambda e: self.open_shelf("daily"))
-        card.rowconfigure(3, weight=1)
+        self.daily = tk.Canvas(inner, height=px(168), bd=0, highlightthickness=0, cursor="hand2")
+        self.tint(self.daily, "PANEL")
+        self.daily.grid(row=2, column=0, sticky="ew", padx=pad, pady=px((16, 0)))
+        self._daily_text, self._daily_faded = "Mixing your songs\u2026", []
+        self.daily_play = widgets.IconButton(self.daily, "play", lambda: self._play_shelf("daily"),
+                                             tip="Play Daily Mix", size=56, glyph=20, filled=True, dot=48)
+        self.daily_shuf = widgets.IconButton(self.daily, "shuffle", lambda: self._play_shelf("daily", shuffle=True),
+                                             tip="Shuffle Daily Mix", size=48, glyph=20, fg=LYRIC)
+        self.daily_more = widgets.IconButton(self.daily, "more", lambda: self._shelf_menu("daily", self.daily_more),
+                                             tip="More", size=48, glyph=18, fg=LYRIC)
+        self.daily.bind("<ButtonRelease-1>", lambda e: self.open_shelf("daily"))
+        self.daily.bind("<Configure>", lambda e: self._daily_draw())
         # shelves
         self.home_data = {"daily": {"title": "Daily Mix", "sub": "Made for today", "tracks": [],
                                     "loading": False, "failed": False}}
         self.shelves = {}
         for i, (key, title, sub, kind) in enumerate(self.SHELVES):
             f = ttk.Frame(inner, style="Panel.TFrame")
-            f.grid(row=3 + i, column=0, sticky="ew", padx=pad, pady=px((22, 0)))
+            # tiles have a margin of their own (their hover card), so the shelf starts that much earlier
+            f.grid(row=3 + i, column=0, sticky="ew", padx=pad - px(CoverTile.PAD), pady=px((24, 0)))
             f.columnconfigure(0, weight=1)
             hd = ttk.Frame(f, style="Panel.TFrame")
-            hd.grid(row=0, column=0, sticky="ew")
+            hd.grid(row=0, column=0, sticky="ew", padx=px(CoverTile.PAD))
             hd.columnconfigure(0, weight=1)
             sl = ttk.Label(hd, text=sub, style="Sub.TLabel")
             tl = ttk.Label(hd, text=title, style="Section.TLabel")
             sl.grid(row=0, column=0, sticky="w")
             tl.grid(row=1, column=0, sticky="w")
-            more = ttk.Button(hd, text="Show all", style="Link.TButton",
+            right = ttk.Frame(hd, style="Panel.TFrame")
+            right.grid(row=0, column=1, rowspan=2, sticky="se")
+            more = ttk.Button(right, text="Show all", style="Link.TButton",
                               command=lambda k=key: self.open_shelf(k))
             if kind == "tracks":
-                more.grid(row=1, column=1, sticky="e")
+                more.pack(side="left")
             # Play all: icon only, on the title's line, at the right edge (v1.3.12)
-            pa = self.icon_btn(hd, "play", lambda k=key: self._play_shelf(k), "Play all",
-                               size=48, glyph=18, filled=True, dot=36)
-            pa.grid(row=1, column=2, sticky="e", padx=px((8, 0)))
+            pa = self.icon_btn(right, "play", lambda k=key: self._play_shelf(k), "Play all",
+                               size=48, glyph=16, tonal=True, dot=36)
+            pa.pack(side="left", padx=px((4, 0)))
             body = ttk.Frame(f, style="Panel.TFrame")
-            body.grid(row=1, column=0, sticky="ew", pady=px((8, 0)))
+            body.grid(row=1, column=0, sticky="ew", pady=px((2, 0)))
             self.shelves[key] = {"frame": f, "title": tl, "sub": sl, "body": body, "kind": kind,
                                  "tiles": [], "n": None, "w": None}
             self.home_data[key] = {"title": title, "sub": sub, "tracks": [], "loading": False,
@@ -537,13 +727,12 @@ class PagesMixin:
         d = self.home_data[key]
         if key == "daily":
             n = len(d["tracks"])
-            self.daily_sub.config(text=(f"{library.songs(n)} \u00b7 from your plays" if n and self.taste.has_history()
-                                        else f"{library.songs(n)} \u00b7 popular songs to start you off" if n
-                                        else "Couldn't make your mix. Check your connection and refresh"
-                                        if d["failed"] or not d["loading"] else "Mixing your songs\u2026"))
-            urls = [cover_of(t) for t in d["tracks"][:8]]
-            ph = self.covers.mosaic(urls, px(132), lambda p: self.daily_art.config(image=p), key="daily-mix")
-            self.daily_art.config(image=ph or self.covers.tile("blank", px(132)))
+            self._daily_text = (f"{library.songs(n)} \u00b7 from your plays" if n and self.taste.has_history()
+                                else f"{library.songs(n)} \u00b7 popular songs to start you off" if n
+                                else "Couldn't make your mix. Check your connection and refresh"
+                                if d["failed"] or not d["loading"] else "Mixing your songs\u2026")
+            self._daily_covers(d["tracks"])
+            self._daily_draw()
             for b in (self.daily_play, self.daily_shuf, self.daily_more):
                 b.set_enabled(bool(n))
             return
@@ -564,6 +753,63 @@ class PagesMixin:
         sh["frame"].grid()
         sh["n"] = None          # rebuild its tiles
         self._shelf_tiles(key)
+
+    def _daily_covers(self, tracks):
+        """A few of the mix's covers, for the right side of its card."""
+        urls = list(dict.fromkeys(u for u in (cover_of(t) for t in tracks[4:16]) if u))[:4]
+        got = {}
+
+        def one(url, img):
+            got[url] = img
+            if len(got) == len(urls) and all(got.values()):
+                self._daily_faded = [(u, got[u]) for u in urls]
+                self._daily_draw()
+        self._daily_faded = []
+        for u in urls:
+            self.covers.source(u, lambda img, u=u: one(u, img))
+
+    def _daily_draw(self):
+        """Home's big card: a warm glow, the mix's cover, its name and its buttons."""
+        cv, p = self.daily, self.pal
+        W, H = cv.winfo_width(), px(168)
+        if W < px(200):
+            return
+        left, right = theme.mix(p["CARD_LOW"], p["ACCENT"], 0.26), p["CARD_LOW"]
+        faded = self._daily_faded if W >= px(700) else []
+        key = ("daily", W, H, left, right, tuple(u for u, _ in faded))
+        if key != getattr(self, "_daily_key", None):
+            self._daily_key = key
+            im = shade(W, H, left, right, across=True, power=0.7)
+            if faded:       # covers fading in towards the right edge
+                side, x0 = H, W - int(H * 2.6)
+                strip = Image.new("RGB", (W - x0, H))
+                for i, (_, cover) in enumerate(faded[:3]):
+                    strip.paste(cover.resize((side, side), Image.LANCZOS), (int(i * side * 0.87), 0))
+                ramp = Image.linear_gradient("L").rotate(90).resize(strip.size)
+                im.paste(strip, (x0, 0), ramp.point(lambda v: int(v * 0.42)))
+            self._daily_im = im
+            out = im.convert("RGBA")
+            out.putalpha(skin.round_mask(W, H, px(16)))
+            self._daily_ph = ImageTk.PhotoImage(out, master=self.root)
+        cv.delete("all")
+        cv.create_image(0, 0, image=self._daily_ph, anchor="nw")
+        size = px(132)
+        ph = self.covers.mosaic([cover_of(t) for t in self.home_data["daily"]["tracks"][:8]] if
+                                hasattr(self, "home_data") else [], size, lambda _: self._daily_draw(), key="daily-mix")
+        self._daily_art = ph or self.covers.tile("blank", size)
+        cv.create_image(px(18), px(18), image=self._daily_art, anchor="nw")
+        x, room = px(18) + size + px(20), W - px(18) - size - px(40)
+        cv.create_text(x, px(24), anchor="nw", text="DAILY MIX", fill=p["GOLD"], font=fonts.mono(8))
+        cv.create_text(x, px(38), anchor="nw", fill="#ffffff", font=fonts.display(20),
+                       text=ellipsize("Made for today", fonts.display(20), room))
+        cv.create_text(x, px(76), anchor="nw", fill=LYRIC, font=fonts.ui(10),
+                       text=ellipsize(self._daily_text, fonts.ui(10), room))
+        bx = x - px(4)
+        for b in (self.daily_play, self.daily_shuf, self.daily_more):
+            y = px(126) - b.S // 2
+            cv.create_window(bx, y, window=b, anchor="nw")
+            b.set_under((self._daily_key, bx), self._daily_im.crop((bx, y, bx + b.S, y + b.S)))
+            bx += b.S + px(4)
 
     def _home_fit(self):
         if self.page != "home":
@@ -601,13 +847,24 @@ class PagesMixin:
                         b.lift(fr)
                 else:
                     fr.pack_forget()
+        # the shelves in view now, the ones further down a moment later
+        for job in getattr(self, "_shelf_jobs", ()):
+            self.root.after_cancel(job)
+        self._shelf_jobs, later = [], 0
+        view = self.home.canvas
+        low = view.canvasy(view.winfo_height())
         for key in self.shelves:
-            if self.home_data[key]["tracks"]:
+            if not self.home_data[key]["tracks"]:
+                continue
+            if self.shelves[key]["tiles"] and self.shelves[key]["frame"].winfo_y() > low:
+                later += 90
+                self._shelf_jobs.append(self.root.after(later, self._shelf_tiles, key))
+            else:
                 self._shelf_tiles(key)
 
     def _tile_layout(self, w):
         """How many tiles fit a row, and the cover size that fills it exactly."""
-        gap, pad = px(6), px(8)
+        gap, pad = px(4), px(CoverTile.PAD)
         n = max(2, int((w + gap) // (px(150) + 2 * pad + gap)))
         cover = int((w - gap * (n - 1)) / n - 2 * pad)
         return n, max(px(96), min(px(190), cover)), gap
@@ -615,7 +872,7 @@ class PagesMixin:
     def _shelf_tiles(self, key):
         sh, d = self.shelves[key], self.home_data[key]
         try:
-            w = self.home.canvas.winfo_width() - 2 * px(18)
+            w = self.home.canvas.winfo_width() - 2 * (px(18) - px(CoverTile.PAD))
         except tk.TclError:
             return
         if w < 50:
@@ -644,12 +901,25 @@ class PagesMixin:
                 shape = "round"
             tile.grid(row=0, column=i, padx=(0 if i == 0 else gap, 0), sticky="nw")
             self.tint(tile, "PANEL")
-            ph = self.covers.get(url, cover, tile.set_image, shape=shape) if url else None
-            if ph is not None:
-                tile.set_image(ph)
-            elif not url:
-                tile.set_image(self.covers.tile("blank", cover, shape))
+            tile.art = self._tile_art(("url", url, shape), cover, tile)
+            tile.load()
             sh["tiles"].append(tile)
+
+    def _tile_art(self, img, cover, tile):
+        """art(bg) for a CoverTile. img: like a list row's, ("url", url, shape), ("mosaic", urls, key)
+        or ("tile", name). A blank tile stands in until the cover is here."""
+        cc, kind = self.covers, img[0]
+        shape = img[2] if kind == "url" and len(img) > 2 else "round"
+
+        def art(bg):
+            if kind == "tile":
+                return cc.tile(img[1], cover, bg=bg)
+            if kind == "mosaic":
+                ph = cc.mosaic(img[1], cover, tile.load, key=img[2], bg=bg)
+            else:
+                ph = cc.get(img[1], cover, tile.load, shape=shape, bg=bg)
+            return ph or cc.tile("blank", cover, shape, bg)
+        return art
 
     def _shelf_songs(self, key):
         """The songs a shelf plays: its tracks, or for the artists shelf, your top songs
@@ -704,28 +974,33 @@ class PagesMixin:
         self.run_bg(self.ytm.search_playlists, (f"{mood} songs",), done=got, fail=fail)
 
     def open_artist(self, a):
-        self.status(f"Loading {a['name']}\u2026")
+        coll = {"kind": "artist", "key": "artist:" + a["id"], "eyebrow": "ARTIST", "title": a["name"],
+                "sub": "Top songs", "tracks": [], "thumb": a.get("thumb"), "circle": True, "loading": True}
+        self.open_collection(coll)
 
         def done(res):
-            songs = res[0]
-            self.open_collection({"kind": "artist", "key": "artist:" + a["id"], "eyebrow": "ARTIST",
-                                  "title": a["name"], "sub": f"Top songs \u00b7 {library.songs(len(songs))}",
-                                  "tracks": songs, "thumb": a.get("thumb"), "circle": True})
-        self.run_bg(self.ytm.artist, (a["id"],), done=done)
+            coll.update(tracks=res[0], sub=f"Top songs \u00b7 {library.songs(len(res[0]))}")
+            self._coll_loaded(coll)
+        self.run_bg(self.ytm.artist, (a["id"],), done=done, fail=lambda e: self._coll_loaded(coll, e))
 
     # ---------- collection page (a playlist, mix, artist, Liked Songs...) ----------
     def _build_collection(self):
         f = self.pages["collection"] = ttk.Frame(self.page_host, style="Panel.TFrame")
         f.columnconfigure(0, weight=1)
-        f.rowconfigure(2, weight=1)
+        f.rowconfigure(0, weight=1)
         self.coll = None
         self.back_stack = []
-        hc = self.coll_head = tk.Canvas(f, height=px(180), bd=0, highlightthickness=0)
+        lst = self.coll_list = TrackList(self, f, inset=10)
+        lst.frame.grid(row=0, column=0, sticky="nsew")
+        # The header sits in the list itself, so it scrolls away and leaves room for songs.
+        top = ttk.Frame(lst.canvas, style="Panel.TFrame")
+        top.columnconfigure(0, weight=1)
+        hc = self.coll_head = tk.Canvas(top, height=px(180), bd=0, highlightthickness=0)
         hc.grid(row=0, column=0, sticky="ew")
         hc.bind("<Configure>", lambda e: self._coll_header())
         self._coll_color = None
-        # Back is a 48 px circle: hit-tested by distance, since an unfilled canvas
-        # oval only reacts on its outline (the chevron's 2 px strokes were the target).
+        self._coll_top = self.pal["PANEL"]
+        # Back is a 48 px circle: hit-tested by distance, not by what is drawn there.
         self._coll_back = (0, 0, 0)
         self._coll_back_hov = False
 
@@ -737,31 +1012,72 @@ class PagesMixin:
             if on == self._coll_back_hov:
                 return
             self._coll_back_hov = on
-            hc.itemconfigure("backbg", fill=theme.mix(self._coll_top, "#000000", 0.35) if on else "")
+            self._coll_back_draw()
             hc.config(cursor="hand2" if on else "")
         hc.bind("<Motion>", lambda e: hover(on_back(e)), add="+")
         hc.bind("<Leave>", lambda e: hover(False), add="+")
         hc.bind("<ButtonRelease-1>", lambda e: on_back(e) and self.go_back(), add="+")
         widgets.Tooltip(hc, "Back", tag="back")
-        row = ttk.Frame(f, style="Panel.TFrame", padding=px((18, 6, 18, 8)))
+
+        def play():
+            if self.coll:
+                self.play_list(self.coll["tracks"], 0)
+        row = ttk.Frame(top, style="Panel.TFrame", padding=px((18, 8, 18, 8)))
         row.grid(row=1, column=0, sticky="ew")
-        self.coll_play = self.icon_btn(row, "play", lambda: self.coll and self.play_list(self.coll["tracks"], 0),
-                                       "Play", size=56, glyph=20, filled=True)
+        self.coll_play = self.icon_btn(row, "play", play, "Play", size=56, glyph=20, filled=True, dot=52)
         self.coll_play.pack(side="left")
         self.coll_shuf = self.icon_btn(row, "shuffle",
                                        lambda: self.coll and self.play_list(self.coll["tracks"], 0, shuffle=True),
-                                       "Shuffle", size=42, glyph=22)
+                                       "Shuffle", size=48, glyph=22)
         self.coll_shuf.pack(side="left", padx=px((10, 0)))
         self.coll_dl = self.icon_btn(row, "download", self._coll_download, lambda: self._coll_dl_tip(),
-                                     size=42, glyph=22)
+                                     size=48, glyph=22)
         self.coll_save = self.icon_btn(row, "library_add", self._coll_save, "Save to your Library",
-                                       size=42, glyph=20)
-        self.coll_more = self.icon_btn(row, "more", self._coll_menu, "More", size=42, glyph=20)
-        self.coll_list = TrackList(self, f, cols=("artist", "flags", "dur"))
-        self.coll_list.frame.grid(row=2, column=0, sticky="nsew", padx=px((10, 6)), pady=px((0, 8)))
-        self.coll_list.on_activate = lambda i: self.coll and self.play_list(self.coll["tracks"], i)
-        self.coll_list.on_menu = self._coll_row_menu
-        self.coll_empty = ttk.Label(f, text="", style="Dim.TLabel")
+                                       size=48, glyph=20)
+        self.coll_more = self.icon_btn(row, "more", self._coll_menu, "More", size=48, glyph=20)
+        lst.set_top(top, self._coll_scrolled)
+        for w in (top, hc, row, *row.winfo_children()):
+            for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                w.bind(ev, lst._wheel)
+        lst.on_activate = lambda i: self.coll and self.play_list(self.coll["tracks"], i)
+        lst.on_play = lst.on_activate
+        lst.on_menu = self._coll_row_menu
+        # Once the header is gone, a slim bar keeps Back, Play and the name at hand.
+        bar = self.coll_bar = tk.Frame(f, bd=0)
+        self.coll_bar_back = widgets.IconButton(bar, "back", self.go_back, tip="Back", size=48, glyph=20, fg="#ffffff")
+        self.coll_bar_back.pack(side="left", padx=px((6, 0)), pady=px(2))
+        self.coll_bar_play = widgets.IconButton(bar, "play", play, tip="Play", size=48, glyph=15, filled=True, dot=36)
+        self.coll_bar_play.pack(side="left")
+        self.coll_bar_title = tk.Label(bar, bd=0, fg="#ffffff", font=fonts.semi(12), anchor="w")
+        self.coll_bar_title.pack(side="left", fill="x", expand=True, padx=px((8, 16)))
+        self._coll_bar_on = False
+
+    def _coll_edge(self):
+        """The colour along the top edge of the playlist page, for its round corners."""
+        if self._coll_bar_on:
+            return self._coll_bar_bg()
+        H = max(1, self.coll_head.winfo_height())
+        y = max(0.0, min(1.0, self.coll_list.canvas.canvasy(0) / H))
+        return theme.mix(self._coll_top, self.pal["PANEL"], round(y ** 0.9 * 24) / 24)
+
+    def _coll_bar_bg(self):
+        return theme.mix(self._coll_top, self.pal["PANEL"], 0.35)
+
+    def _coll_scrolled(self, y):
+        if self.page != "collection":
+            return
+        on = y > self.coll_head.winfo_height() > 1
+        if on != self._coll_bar_on:
+            self._coll_bar_on = on
+            if on:
+                self.coll_bar.place(x=0, y=0, relwidth=1)
+                self.coll_bar.lift()
+            else:
+                self.coll_bar.place_forget()
+        edge = self._coll_edge()
+        if edge != getattr(self, "_coll_edge_was", None):
+            self._coll_edge_was = edge
+            self._round_panels()
 
     def open_collection(self, coll, push=True):
         """Show a list of songs with a cover-colour header (from Home, Library or Search)."""
@@ -774,13 +1090,15 @@ class PagesMixin:
                             "saved": theme.for_backdrop((42, 120, 90))}.get(coll.get("tile"))
         self._page("collection")
         self._coll_render()
-        tracks = coll["tracks"]
+        self._coll_tint()
+        self.coll_list.focus()
+
+    def _coll_tint(self):
+        """Colour the header from the page's cover."""
+        coll, tracks = self.coll, self.coll["tracks"]
         url = coll.get("thumb") or (cover_of(tracks[0]) if tracks else "")
         if url and not coll.get("tile"):
-            key = coll["key"]
-            self.covers.backdrop(url, lambda c: self.coll and self.coll["key"] == key
-                                 and self._set_coll_color(c))
-        self.coll_list.tree.focus_set()
+            self.covers.backdrop(url, lambda c: self.coll is coll and self._set_coll_color(c))
 
     def _set_coll_color(self, c):
         self._coll_color = c
@@ -810,23 +1128,17 @@ class PagesMixin:
             return
         p = self.pal
         W = max(hc.winfo_width(), 200)
-        H = px(150) if self.root.winfo_height() < px(760) else px(196)
+        H = px(176) if self.root.winfo_height() < px(760) else px(232)
         hc.config(height=H, bg=p["PANEL"])
         top = self._coll_top = self._coll_color or theme.mix(p["CARD_HI"], p["PANEL"], 0.3)
         key = (W, H, top, p["PANEL"])
         if getattr(self, "_coll_grad_key", None) != key:
             self._coll_grad_key = key
-            a = tuple(int(top[i:i + 2], 16) for i in (1, 3, 5))
-            b = tuple(int(p["PANEL"][i:i + 2], 16) for i in (1, 3, 5))
-            col = Image.new("RGB", (1, H))
-            for y in range(H):
-                k = (y / max(H - 1, 1)) ** 0.9
-                col.putpixel((0, y), tuple(int(x + (z - x) * k) for x, z in zip(a, b)))
-            self._coll_grad = ImageTk.PhotoImage(col.resize((W, H)))
+            self._coll_grad = ImageTk.PhotoImage(shade(W, H, top, p["PANEL"], power=0.9), master=self.root)
         hc.delete("all")
         hc.create_image(0, 0, image=self._coll_grad, anchor="nw")
-        size = H - px(60)
-        x0, y0 = px(18), px(52)
+        size = H - px(58)
+        x0, y0 = px(18), px(54)
         tracks = c["tracks"]
         art = None
         if c.get("tile"):
@@ -849,13 +1161,25 @@ class PagesMixin:
                        text=ellipsize(c["title"], fonts.display(tsize), tw))
         hc.create_text(tx, y0 + size - px(26) - px(tsize * 1.9), anchor="sw", fill=LYRIC,
                        font=fonts.mono(8), text=c.get("eyebrow", ""))
-        r, cx, cy = px(24), px(30), px(26)
-        self._coll_back = (cx, cy, r)
-        hov = theme.mix(top, "#000000", 0.35) if self._coll_back_hov else ""
-        hc.create_oval(cx - px(18), cy - px(18), cx + px(18), cy + px(18), outline="", fill=hov,
-                       tags=("back", "backbg"))
-        import icons
-        icons.draw(hc, "back", cx, cy, px(20), "#ffffff", tag="back")
+        self._coll_back = (px(32), px(28), px(24))
+        self._coll_back_draw()
+        bg = self._coll_bar_bg()
+        self.coll_bar.config(bg=bg)
+        self.coll_bar_title.config(bg=bg, text=c["title"])
+        self.coll_bar_back.recolor(bg)
+        self.coll_bar_play.recolor(bg)
+        self._coll_edge_was = None
+        self._coll_scrolled(self.coll_list.canvas.canvasy(0))
+
+    def _coll_back_draw(self):
+        hc = self.coll_head
+        cx, cy, _ = self._coll_back
+        d = px(36)
+        self._coll_back_ph = (skin.box_photo(hc, d, d, d / 2, "#000000", 0.5 if self._coll_back_hov else 0.25),
+                              skin.icon_photo(hc, "back", px(18), "#ffffff", box=px(24)))
+        hc.delete("back")
+        for ph in self._coll_back_ph:
+            hc.create_image(cx, cy, image=ph, tags="back")
 
     def _coll_render(self, keep=False):
         c = self.coll
@@ -878,26 +1202,31 @@ class PagesMixin:
                 if name in self._offline_names() and have < total:
                     c["sub"] += f" \u00b7 {have} downloaded"
         tracks = c["tracks"]
-        self.coll_list.set(self._track_items(tracks, offline_dim=True), keep=keep)
+        lst = self.coll_list
+        if c.get("loading"):
+            lst.loading()
+        else:
+            lst.empty = {"liked": ("heart", "No liked songs yet", "Press the heart on a song you love and it shows up here"),
+                         "queue": ("queue", "Nothing in Up next", "Play something, or add songs from their menu"),
+                         "saved": ("download", "Nothing downloaded yet", "Downloaded songs play without internet")
+                         }.get(c["key"], ("offline", "Couldn't load this page", "Check your connection and open it again")
+                               if c.get("failed") else
+                               ("note", "No songs here yet", "Add some from a song's menu: Add to playlist"))
+            lst.set(self._track_items(tracks, offline_dim=True), keep=keep)
         for b in (self.coll_dl, self.coll_save, self.coll_more):
             b.pack_forget()
         is_pl = c["key"].startswith("pl:")
         if is_pl:
             self.coll_dl.pack(side="left", padx=px((4, 0)))
             self._coll_dl_state()
-        if c["kind"] == "online":
+        if c["kind"] == "online" and c.get("info"):
             self.coll_save.pack(side="left", padx=px((4, 0)))
         self.coll_more.pack(side="left", padx=px((4, 0)))
         on = bool(library.offline_playable(tracks, self.saved, self.online))
         self.coll_play.set_enabled(on)
+        self.coll_bar_play.set_enabled(on)
         self.coll_shuf.set_enabled(on and len(tracks) > 1)
-        if not tracks:
-            msg = {"liked": "No liked songs yet. Press \u2661 on a playing song",
-                   "queue": "Nothing in Up next"}.get(c["key"], "No songs here yet. Add some from a song's menu")
-            self.coll_empty.config(text=msg)
-            self.coll_empty.place(in_=self.coll_list.frame, relx=0.5, rely=0.3, anchor="center")
-        else:
-            self.coll_empty.place_forget()
+        self.coll_more.set_enabled(not c.get("loading"))
         self._coll_header()
 
     def _coll_dl_state(self):
@@ -937,7 +1266,7 @@ class PagesMixin:
 
     def _coll_menu(self):
         c = self.coll
-        if not c:
+        if not c or c.get("loading"):
             return
         tracks = c["tracks"]
         acts = [("Play", lambda: self.play_list(tracks, 0)),
@@ -945,7 +1274,7 @@ class PagesMixin:
                 ("Add to queue", lambda: self.enqueue(tracks))]
         if c["kind"] != "lib" or not c["key"].startswith("pl:"):
             acts.append(("Save as playlist\u2026", lambda: self.add_to_playlist(tracks)))
-        if c["kind"] == "online":
+        if c["kind"] == "online" and c.get("info"):
             acts.append(("Save and download", lambda: self._keep_online(c["info"], download=True)))
         if c["key"].startswith("pl:"):
             name = c["key"][3:]
