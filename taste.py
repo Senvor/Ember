@@ -210,7 +210,7 @@ class Taste:
 
         def drop(table, key, boost):
             if key in table:
-                                # decay and subtract at the same moment, or float drift leaves it at -0.00
+                # decay and subtract at the same moment, or float drift leaves it at -0.00
                 e = table[key]
                 left = self._decayed(e, now)
                 e["score"] = left - min(boost, max(0.0, left))
