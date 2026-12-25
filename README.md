@@ -210,15 +210,17 @@ Ember has no account, no analytics and no tracking. Your listening history, play
 Ember/
 ├── main.py              # starts the app
 ├── ui.py                # the window: starts everything, keys, layout, the clock
-├── ui_base.py           # colours, helpers and the song list shared by the ui_ files
+├── ui_base.py           # colours and helpers shared by the ui_ files
+├── ui_list.py           # the song list: covers, artists, marks, dragging
 ├── ui_look.py           # styles, themes, menus, dialogs, window placement
 ├── ui_pages.py          # Home, Search, and playlist / mix / artist pages
 ├── ui_library.py        # Library, playlists, downloads, imports, smart offline
 ├── ui_player.py         # player bar, side panel, full player, lyrics
 ├── ui_playback.py       # queue, gapless, skips, shuffle, offline, sleep timer
 ├── ui_settings.py       # settings, help, updates
-├── widgets.py           # custom slider and equalizer drawn on canvases
-├── icons.py             # vector icons drawn on Tk canvases
+├── widgets.py           # icon buttons, slider, switches, cover tiles, scrolling
+├── icons.py             # the icons, as line drawings
+├── skin.py              # smooth round shapes and icons for the window
 ├── covers.py            # cover art fetched, cropped and cached in the background
 ├── theme.py             # colour tokens shared with the Android app
 ├── library.py           # how the Library tab is arranged
