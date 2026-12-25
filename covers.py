@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image, ImageDraw, ImageTk
 
+import skin
 import theme
 
 
@@ -34,14 +35,13 @@ def rounded(img, radius, circle=False):
     """RGBA with rounded corners (or a circle): Tk blends the corners onto any panel colour."""
     img = img.convert("RGBA")
     w, h = img.size
-    big = Image.new("L", (w * 3, h * 3), 0)
-    d = ImageDraw.Draw(big)
-    if circle:
-        d.ellipse((0, 0, w * 3 - 1, h * 3 - 1), fill=255)
-    else:
-        d.rounded_rectangle((0, 0, w * 3 - 1, h * 3 - 1), radius * 3, fill=255)
-    img.putalpha(big.resize((w, h), Image.LANCZOS))
+    img.putalpha(skin.round_mask(w, h, w / 2 if circle else radius))
     return img
+
+
+def radius(size):
+    """How round a cover is: small ones a bit more, so every size looks alike."""
+    return int(max(4, min(size * 0.15, 9 + size * 0.02)))
 
 
 def _rgb(h):
@@ -92,6 +92,7 @@ class Covers:
     """get(url, size, deliver) -> PhotoImage now if cached, else None and
     deliver(photo) later on the Tk thread (through `post`, the app's event queue)."""
 
+    PHOTOS = 900                       # pictures kept ready for Tk
     DISK_CAP = 1500                    # covers kept on disk (~15 KB each)
 
     def __init__(self, post, workers=4, disk=None):
@@ -193,67 +194,78 @@ class Covers:
                 self.post(cb, (img,))
         self.pool.submit(work)
 
-    def photo(self, img, size, shape="round"):
-        im = img.resize((size, size), Image.LANCZOS)
-        if shape == "circle":
-            im = rounded(im, 0, circle=True)
-        elif shape == "round":
-            im = rounded(im, max(3, size // 14))
+    @staticmethod
+    def _cut(im, shape, bg):
+        """Rounded, as a Tk picture. bg: the colour behind it, painted into the corners
+        (Tk draws a picture with soft see-through edges several times slower)."""
+        im = rounded(im, radius(im.size[0]), circle=shape == "circle")
+        if bg:
+            flat = Image.new("RGB", im.size, bg)
+            flat.paste(im, (0, 0), im)
+            im = flat
         return ImageTk.PhotoImage(im)
 
-    def get(self, url, size, deliver, shape="round"):
+    def _have(self, url):
+        return self.src.get(url)
+
+    def get(self, url, size, deliver, shape="round", bg=None):
         if not url:
             return None
-        key = (url, size, shape)
+        key = (url, size, shape, bg)
         if key in self.photos:
             self.photos.move_to_end(key)
             return self.photos[key]
 
-        def got(img):
-            if img is None:
-                return
-            ph = self.photo(img, size, shape)
-            self._keep(self.photos, key, ph, 600)
-            deliver(ph)
-        self.source(url, got)
+        def make(img):
+            ph = self._cut(img.resize((size, size), Image.LANCZOS), shape, bg)
+            self._keep(self.photos, key, ph, self.PHOTOS)
+            return ph
+        img = self._have(url)
+        if img is not None:
+            return make(img)
+        self.source(url, lambda im: im is not None and deliver(make(im)))
         return None
 
-    def mosaic(self, urls, size, deliver, key=None):
+    def mosaic(self, urls, size, deliver, key=None, bg=None):
         """2x2 of the first four different covers (one cover if fewer than four)."""
         urls = [u for u in dict.fromkeys(u for u in urls if u)][:4]
         if not urls:
             return None
         if len(urls) < 4:
-            return self.get(urls[0], size, deliver)
-        k = (key, tuple(urls), size, "mosaic")     # other songs, another mosaic
+            return self.get(urls[0], size, deliver, bg=bg)
+        k = (key, tuple(urls), size, "mosaic", bg)     # other songs, another mosaic
         if k in self.photos:
+            self.photos.move_to_end(k)
             return self.photos[k]
-        got = {}
 
-        def one(u, img):
-            got[u] = img
-            if len(got) < 4:
-                return
+        def make(got):
             half = size // 2
             canvas = Image.new("RGB", (size, size), _rgb(theme.CARD))
             for i, uu in enumerate(urls):
                 im = got.get(uu)
                 if im is not None:
                     canvas.paste(im.resize((half, half), Image.LANCZOS), ((i % 2) * half, (i // 2) * half))
-            ph = ImageTk.PhotoImage(rounded(canvas, max(3, size // 14)))
-            if all(im is not None for im in got.values()):   # one with holes is tried again
-                self._keep(self.photos, k, ph, 600)
-            deliver(ph)
+            ph = self._cut(canvas, "round", bg)
+            if all(got.get(u) is not None for u in urls):   # one with holes is tried again
+                self._keep(self.photos, k, ph, self.PHOTOS)
+            return ph
+        got = {u: self._have(u) for u in urls}
+        if all(im is not None for im in got.values()):
+            return make(got)
+        got = {}
+
+        def one(u, img):
+            got[u] = img
+            if len(got) == 4:
+                deliver(make(got))
         for u in urls:
             self.source(u, lambda img, u=u: one(u, img))
         return None
 
-    def tile(self, kind, size, shape="round"):
-        k = ("tile:" + kind, size, shape)
+    def tile(self, kind, size, shape="round", bg=None):
+        k = ("tile:" + kind, size, shape, bg)
         if k not in self.photos:
-            im = tile(kind, size)
-            im = rounded(im, size // 2 if shape == "circle" else max(3, size // 14), circle=shape == "circle")
-            self._keep(self.photos, k, ImageTk.PhotoImage(im), 600)
+            self._keep(self.photos, k, self._cut(tile(kind, size), shape, bg), self.PHOTOS)
         return self.photos[k]
 
     def backdrop(self, url, then):
