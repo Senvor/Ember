@@ -125,7 +125,7 @@ def imports():
             "updater", "mediacontrols", "playlistfile", "ytupdate", "discord_rpc", "mediakeys", "player", "taste", "ytm", "netwatch", "library", "winplace"]
     try:
         import tkinter  # noqa: F401
-        mods += ["fonts", "widgets", "ui_base", "ui", "main"]
+        mods += ["fonts", "skin", "widgets", "ui_base", "ui_list", "ui", "main"]
     except Exception as e:  # no Tk on this machine: the window modules are skipped
         print(f"skip window modules (no Tk: {e})")
     for name in mods:
@@ -1022,6 +1022,34 @@ def collector_stays_on_the_window_thread():
     init = src[src.index("    def __init__(self):\n        gc.disable()"):]
     check("desktop: garbage is collected on the window's thread only",
           init.index("gc.disable()") < init.index("threading.Thread(") and "self.root.after(5000, self._collect)" in init)
+
+
+@section
+def smooth_shapes():
+    """skin.py: shapes with soft edges, the size they were asked for."""
+    if no_tk("smooth_shapes"):
+        return
+    import covers
+    import icons
+    import skin
+    m = skin.round_mask(40, 24, 12)
+    check("skin: a pill is full in the middle, empty in the corners, soft at the edge",
+          m.size == (40, 24) and m.getpixel((20, 12)) == 255 and m.getpixel((0, 0)) == 0
+          and any(0 < v < 255 for v in m.tobytes()))
+    big = skin.round_mask(300, 200, 16)
+    want = skin.round_mask(80, 80, 16)
+    check("skin: a big box has the same corners as a small one",
+          big.crop((0, 0, 16, 16)).tobytes() == want.crop((0, 0, 16, 16)).tobytes()
+          and big.crop((284, 184, 300, 200)).tobytes() == want.crop((64, 64, 80, 80)).tobytes())
+    blank = [n for n in icons.NAMES if not skin.icon_mask(n, 24, 18).getbbox()]
+    spill = [n for n in icons.NAMES if any(skin.icon_mask(n, 40, 20).crop(b).getbbox() for b in (
+        (0, 0, 40, 3), (0, 37, 40, 40), (0, 0, 3, 40), (37, 0, 40, 40)))]
+    check("skin: every icon draws something and stays in its box", not blank and not spill, f"{blank} {spill}")
+    r = [covers.radius(s) for s in (36, 40, 56, 132, 180, 300, 560)]
+    check("covers: bigger covers have rounder corners, never more than 24 px", r == sorted(r) and r[0] >= 4
+          and r[-1] <= 24, str(r))
+    im = covers.rounded(covers.tile("liked", 60), covers.radius(60))
+    check("covers: corners are cut", im.getpixel((0, 0))[3] == 0 and im.getpixel((30, 0))[3] == 255)
 
 
 # ---------- Lyrics / Up next inside the full player; emoji; sharp covers ----------

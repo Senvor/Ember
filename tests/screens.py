@@ -188,6 +188,32 @@ def one(out, size, th):
         errors.append("Space Grotesk did not register")
         print("EMBER ERROR: Space Grotesk did not register", file=sys.stderr, flush=True)
 
+    def window_picture(win, w, h):
+        """Ember's own window, drawn by Windows into a bitmap: never what lies over it."""
+        import ctypes
+        from ctypes import wintypes as wt
+        u, g = ctypes.windll.user32, ctypes.windll.gdi32
+        for fn in (u.GetDC, g.CreateCompatibleDC, g.CreateCompatibleBitmap, g.SelectObject):
+            fn.restype = ctypes.c_void_p
+        hwnd = ctypes.c_void_p(win.winfo_id())
+        dc = ctypes.c_void_p(u.GetDC(hwnd))
+        mem = ctypes.c_void_p(g.CreateCompatibleDC(dc))
+        bmp = ctypes.c_void_p(g.CreateCompatibleBitmap(dc, w, h))
+        g.SelectObject(mem, bmp)
+        ok = u.PrintWindow(hwnd, mem, 3)          # client area, with everything composited
+
+        class Header(ctypes.Structure):
+            _fields_ = [("size", wt.DWORD), ("w", wt.LONG), ("h", wt.LONG), ("planes", wt.WORD), ("bits", wt.WORD),
+                        ("rest", wt.DWORD * 6)]
+        head = Header(40, w, -h, 1, 32)
+        buf = ctypes.create_string_buffer(w * h * 4)
+        g.GetDIBits(mem, bmp, 0, h, buf, ctypes.byref(head), 0)
+        g.DeleteObject(bmp)
+        g.DeleteDC(mem)
+        u.ReleaseDC(hwnd, dc)
+        assert ok, "PrintWindow failed"
+        return Image.frombuffer("RGB", (w, h), buf, "raw", "BGRX", 0, 1)
+
     def grab(win, name):
         win.update()
         time.sleep(0.2)
@@ -195,6 +221,9 @@ def one(out, size, th):
         x, y = win.winfo_rootx(), win.winfo_rooty()
         w, h = win.winfo_width(), win.winfo_height()
         p = os.path.join(out, f"{tag}-{name}.png")
+        if sys.platform == "win32":
+            window_picture(win, w, h).save(p)
+            return print("saved", p, flush=True)
         try:
             from PIL import ImageGrab
             if sys.platform.startswith("linux"):
@@ -404,6 +433,136 @@ def one(out, size, th):
         assert ok is False
         app.show_tab("home")
 
+    def pause(ms):
+        t0 = time.time()
+        while time.time() - t0 < ms / 1000:
+            r.update()
+            time.sleep(0.005)
+
+    def controls():
+        """The song list, the search box and the switches, worked with real mouse and key events."""
+        import dpi
+
+        def click(cv, x, y, n=1):
+            for ev in ["<Motion>"] + ["<ButtonPress-1>", "<ButtonRelease-1>"] * n:
+                cv.event_generate(ev, x=x, y=y)
+            r.update()
+
+        def want(ok, what):
+            if not ok:
+                errors.append(what)
+                print("EMBER ERROR:", what, file=sys.stderr, flush=True)
+        app.close_side()
+        app._npf_away()
+        app.playlists["Long one"] = [track(i, "x") for i in range(400)]
+        app.show_tab("library")
+        app.lib_open_key("pl:Long one")
+        pause(500)
+        lst = app.coll_list
+        cv = lst.canvas
+        want(len(lst.items) == 400 and len(lst.rows) < 40, f"list: {len(lst.rows)} rows drawn for 400 songs")
+        row = lst.top_h + 2 * lst.row_h + lst.row_h // 2
+        x = cv.winfo_width() // 2
+        # a double-click plays that song, once
+        played = []
+        real_play = app.play_list
+        app.play_list = lambda tracks, i=0, shuffle=False: played.append(i)
+        if row < cv.winfo_height():
+            click(cv, x, row)
+            want(lst.selected() == 2 and not played, "list: one click selects a song and doesn't play it")
+            pause(450)
+            click(cv, lst.pad + 5, row)
+            want(played == [2], f"list: a click on the cover plays it (got {played})")
+        lst.see(300)
+        r.update()
+        want(any(i == 300 for i in lst.rows), "list: see() shows a song far down")
+        want(app._coll_bar_on and app.coll_bar.winfo_ismapped(), "playlist: the slim bar shows once the header is gone")
+        at = cv.canvasy(0)
+        lst.select(300)
+        app._coll_render(keep=True)
+        want(abs(cv.canvasy(0) - at) < 2 and lst.selected() == 300, "list: a refresh keeps the place and the selection")
+        lst.focus()
+        cv.event_generate("<Key-Down>")
+        r.update()
+        if r.focus_get() is cv:         # a headless machine may not give the window the keyboard
+            want(lst.selected() == 301, "list: Down selects the next song")
+            cv.event_generate("<Key-Home>")
+            r.update()
+            want(lst.selected() == 0, "list: Home selects the first song")
+        lst.see(0)
+        cv.yview_moveto(0)
+        r.update()
+        want(not app._coll_bar_on, "playlist: the slim bar goes away at the top")
+        app.play_list = real_play
+        app.playlists.pop("Long one")
+
+        # Up next: drag a song, and the menu acts on the row it was opened on
+        app.show_tab("home")
+        app.queue = list(T[2:14])
+        app.index, app.current = 1, app.queue[1]
+        app._refresh_queue()
+        if r.winfo_width() >= dpi.px(900):
+            app.open_side("queue")
+            pause(400)
+            q, moved = app.q_list, app.queue[3]
+            y = lambda i: int(q.tops[i] - q.canvas.canvasy(0) + q.row_h // 2)  # noqa: E731
+            q.see(0)
+            r.update()
+            q.canvas.event_generate("<ButtonPress-1>", x=120, y=y(3))
+            for i in (2, 1, 0):
+                q.canvas.event_generate("<B1-Motion>", x=120, y=y(i))
+            q.canvas.event_generate("<ButtonRelease-1>", x=120, y=y(0))
+            r.update()
+            want(app.queue[0] is moved and app.queue[app.index] is app.current, "queue: a song can be dragged up")
+            app.close_side()
+        gone = app.queue[5]
+        app.q_list.select(0)
+        app.remove(5)
+        want(gone not in app.queue and len(app.queue) == 11, "queue: Remove takes out the row it was asked for")
+
+        # search: the cross clears the box and brings the moods back; a suggestion can be picked
+        app.show_tab("search")
+        app.search_var.set("lil")
+        app._sugg_show(["lil peep", "lil tracy"])
+        r.update()
+        app._sugg_move(1)
+        app._sugg_move(1)
+        app._sugg_pick()
+        want(app.search_var.get() == "lil tracy", "search: Down, Down, Enter picks the second suggestion")
+        pause(300)
+        box = app.search_box
+        click(box, box.winfo_width() - dpi.px(25), dpi.px(24))
+        want(app.search_var.get() == "" and app.browse.winfo_ismapped(), "search: the cross clears the box")
+
+        # settings: a click on the line flips its switch, and it is saved
+        from widgets import IconButton, Switch
+        app.show_settings()
+        pause(300)
+        found = []
+
+        def walk(w):
+            for c in w.winfo_children():
+                found.append(c)
+                walk(c)
+        walk(app._settings_win)
+        switches = [w for w in found if isinstance(w, Switch)]
+        want(len(switches) == 5, f"settings: {len(switches)} switches")
+        was = app.settings["normalize"]
+        switches[0].flip()
+        want(app.settings["normalize"] is not was, "settings: the first switch turns volume levelling")
+        switches[0].flip()
+        app.settings["offline_cap_mb"] = 900
+        less, more = [w for w in found if isinstance(w, IconButton)]
+        seen = []
+        for b in (more, more, less, less, less):
+            b.command()
+            seen.append(app.settings["offline_cap_mb"])
+        want(seen == [1000, 1500, 1000, 900, 800], f"settings: storage steps {seen}")
+        win = app._settings_win
+        want(win.winfo_rooty() + win.winfo_height() <= win.winfo_screenheight(), "settings: the window fits the screen")
+        win.destroy()
+        app.show_tab("home")
+
     def go(v):
         if v == "home":
             app.show_tab("home")
@@ -467,6 +626,7 @@ def one(out, size, th):
         elif v == "actions":
             app._help.destroy()
             actions()
+            controls()
 
     def run(i=0):
         if i == 0:
