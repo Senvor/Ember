@@ -508,19 +508,19 @@ class PagesMixin:
                 # The song keeps playing; it may have moved on while the radio loaded.
                 cur = self.current.get("id")
                 self.queue = self.queue[:self.index + 1] + [x for x in more if x["id"] != cur]
-                self._new_list_order(self.index + 1)
+                self._new_list_order()
                 self._refresh_queue()
                 self.status(f"Radio from {t['title']}: {library.songs(len(more))} up next")
             else:
                 self.queue = [t] + more
-                self._new_list_order(1)
+                self._new_list_order()
                 self.play_index(0)
 
         def fail(_e):
             self.status("Couldn't start a radio. Check your connection.")
         self.run_bg(self.ytm.radio, (t["id"],), done=done, fail=fail)
 
-    def _new_list_order(self, frm):
+    def _new_list_order(self):
         """A radio plays in its own order (like the phone app): shuffle goes off."""
         self._orig = None
         if getattr(self, "shuffle", False):

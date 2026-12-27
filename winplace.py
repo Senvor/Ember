@@ -95,7 +95,7 @@ def _win_monitors():
     proc = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HMONITOR, wintypes.HDC,
                               ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
 
-    def cb(hmon, hdc, rect, data):
+    def cb(hmon, _hdc, _rect, _data):
         nonlocal primary
         mi = MONITORINFO()
         mi.cbSize = ctypes.sizeof(MONITORINFO)

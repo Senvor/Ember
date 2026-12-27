@@ -962,7 +962,7 @@ def radio_keeps_current():
             self.ytm = types.SimpleNamespace(radio=radio)
 
         def status(self, m): self.msgs.append(m)
-        def _new_list_order(self, frm): self._orig = None
+        def _new_list_order(self): self._orig = None
         def _refresh_queue(self): self.refreshed += 1
         def play_index(self, i, **k): self.played.append(i); self.index = i; self.current = self.queue[i]
 
