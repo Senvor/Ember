@@ -34,9 +34,9 @@ The YouTube Music website is way too heavy for a low-end PC. I wanted a player t
 
 - **Search YouTube Music**: songs with title, artist and length.
 - **Audio only streaming**: no video is ever downloaded, so it's light on CPU and data.
-- **Queue**: add, remove, reorder and clear songs. The **Up next** panel slides up under Now Playing. Double-click to jump, drag a song to move it, press Delete to remove it.
-- **Synced lyrics**: the **Lyrics** panel shows karaoke-style lyrics that follow the song (from LRCLIB, with YouTube Music's lyrics as a fallback). Click a line to jump there. Lyrics are cached, so they show offline too.
-- **Liked Songs**: press the heart on the playing song (or **Like** on any result). Likes have their own tab and count extra in your Daily Mix.
+- **Queue**: add, remove, reorder and clear songs. **Up next** opens in a panel on the side (Ctrl + Q). Double-click to jump, drag a song to move it, press Delete to remove it.
+- **Synced lyrics**: **Lyrics** opens on the side too (Ctrl + L), with karaoke-style lyrics that follow the song (from LRCLIB, with YouTube Music's lyrics as a fallback). Click a line to jump there. Lyrics are cached, so they show offline too.
+- **Liked Songs**: press the heart on the playing song, or right-click any song. They're pinned on top of your Library and count extra in your Daily Mix.
 - **Even volume**: loudness normalisation uses YouTube's own loudness number for each song, so nothing is suddenly loud or quiet (on by default, in Settings).
 - **Gapless and crossfade**: songs run straight into each other, or fade into the next over 1-8 seconds (Settings, off by default).
 - **Shuffle and repeat**: shuffle mixes up what's next in the queue, and repeat goes through the queue again or loops one song.
@@ -44,7 +44,7 @@ The YouTube Music website is way too heavy for a low-end PC. I wanted a player t
 - **Auto play**: when the queue runs out, it pulls related songs from YouTube Music.
 - **Radio**: start a radio from any song and it keeps playing that song while Ember fills Up next with similar ones. Your current song never restarts, shuffle switches off so the radio plays in order, and if the radio can't load, your queue stays exactly as it was.
 - **Faster starts**: the next song's link is fetched while the current one plays, so skipping is quick.
-- **Full-window Now Playing**: click the cover or title in Now Playing (or the empty part of the player bar, or the **▴** button, or Ctrl + N) and a big cover slides up over the window. Drag it down, press Esc or **Close** to slide it away. You can also drag the cover up to open it.
+- **Full-window Now Playing**: click the cover or title in Now Playing (or the empty part of the player bar, or the **▴** button, or Ctrl + N) and a big cover slides up over the window. Drag it down, or press Esc or **▾**, to slide it away. You can also drag the cover up to open it.
 
 ### Mixes and your taste
 
@@ -60,7 +60,7 @@ The YouTube Music website is way too heavy for a low-end PC. I wanted a player t
 - **Playlists in a file**: export one playlist or all of them, and import the file on another PC or on Android (Library → ⋯).
 - **Import from Spotify**: paste a public Spotify playlist or album link and Ember finds each song on YouTube Music and saves it as a playlist. No Spotify account needed (up to about 100 songs per link).
 - **Smart offline**: optionally keeps today's Daily Mix and your On repeat songs downloaded, within a size cap you choose, and cleans up old ones (Settings).
-- **Goes offline gracefully**: Ember checks the connection every ~17 seconds (and right after a network error). If it drops while you're on Search or a mix, it switches to **Library → Downloaded** and shows a "You're offline" banner with your saved songs. Next skips songs that aren't saved and Auto play pauses until you're back. When the connection returns you see "Back online" and stay where you are.
+- **Goes offline gracefully**: Ember checks the connection every ~17 seconds (and right after a network error). If it drops while you're on Home or Search, it switches to **Library → Downloaded** and shows a "You're offline" banner with your saved songs. Next skips songs that aren't saved and Auto play pauses until you're back. When the connection returns you see "Back online" and stay where you are.
 
 ### Extras
 
@@ -68,16 +68,16 @@ The YouTube Music website is way too heavy for a low-end PC. I wanted a player t
   - Your Last.fm API secret and session key are kept in your OS keychain (Windows Credential Manager, macOS Keychain, or Secret Service on Linux) through the `keyring` package. If no keychain is available (Android, or a Linux desktop without one), they fall back to `lastfm.json` in Ember's data folder, so keep that folder private. Your password is never stored.
 - **Discord Rich Presence**: shows "Listening to Ember" with the song and artist while Discord is open (toggle in Settings).
 - **Media controls**: the song, its cover and the buttons show in the system's own media controls (the Windows volume overlay, Linux desktops through MPRIS, the Mac's Now Playing), and your keyboard's media keys work even when Ember is in the background.
-- **Updates itself**: Ember checks for a new release on launch and shows an Update button. One click downloads the new installer, checks it against the release's SHA-256 checksum (`SHA256SUMS.txt`), updates quietly and restarts. A release without a checksum opens the Releases page instead.
-- **Help built in**: press **Help** (or F1) for shortcuts, a Report a problem button and your log file.
+- **Updates itself**: Ember checks for a new release on launch, downloads it in the background and checks it against the release's SHA-256 checksum (`SHA256SUMS.txt`). Then one click on **Restart to update** installs it. If the checksum is missing or doesn't match, the button opens the Releases page instead.
+- **Help built in**: press F1 for all the shortcuts. **Report a problem** and your log file are in Settings > About.
 - **Remembers stuff**: volume, last queue and window size are saved between launches.
 - **Keeps your data in AppData**: settings, playlists and history go in `%APPDATA%\Ember`, and downloaded songs go in `%LOCALAPPDATA%\Ember\Songs`, so updating Ember never touches them. On macOS that's `~/Library/Application Support/Ember`, and on Linux it's `~/.local/share/Ember`. Files from older versions move over on first launch.
 - **Never freezes**: all network work runs in the background.
 
 ### The look
 
-- **New look**: a layered near-black palette (Spotify / YouTube Music style) with white text, light-grey secondary text, Ember orange for actions, and pill tabs that turn white when selected. Every text colour meets WCAG AA contrast.
-- **Glass look**: the current song's cover is blurred behind frosted panels that take on its colour. The blur runs on a tiny image, so it stays light on old PCs, and the Glass button turns it off.
+- **New look**: a layered near-black palette (Spotify / YouTube Music style) with white text, light-grey secondary text, Ember orange for actions, and pills that turn white when selected. Every text colour meets WCAG AA contrast.
+- **Glass look**: the current song's cover is blurred behind frosted panels that take on its colour. The blur runs on a tiny image, so it stays light on old PCs. If you don't want it, pick **Dark** as the theme in Settings.
 - **Dark theme** with a fire orange accent.
 - **Album art**: sharp cached covers.
 - **Clean fonts**: Space Grotesk for the interface and JetBrains Mono for times, bundled and loaded just for Ember, so nothing gets installed on your PC.
@@ -117,15 +117,19 @@ The Android app (in `android/`) shares Ember's Python code for search, mixes, ly
 | **Ctrl + S** | Shuffle on / off |
 | **Ctrl + R** | Repeat: off, all, one |
 | **Ctrl + F** | Jump to search |
+| **Ctrl + 1 / 2 / 3** | Home / Search / Library |
+| **Ctrl + Q** | Open / close Up next |
+| **Ctrl + L** | Open / close the lyrics |
 | **Ctrl + N** | Open / close the full-window Now Playing |
 | **Ctrl + T** | Sleep timer |
 | **F11** | Fullscreen on / off (Ctrl + Cmd + F on a Mac) |
-| **Esc** | Close the full-window Now Playing, then leave fullscreen |
-| **F1** | Help |
+| **Esc** | Close the full-window Now Playing, then leave fullscreen, then close the side panel |
+| **Backspace** | Go back |
+| **F1** | All the shortcuts |
 | **Media keys** | Play / pause, next, previous |
 | **Enter / double click** | Play the selected song |
 
-The tabs at the top switch between **Search**, **Daily Mix** and **New Finds**. **Play all** puts the whole list into the queue. Before you've played anything, the mixes start from popular songs (UK charts).
+The tabs at the top switch between **Home**, **Search** and **Library**. Daily Mix, New Finds and the other mixes are on Home, and **Play all** puts the whole list into the queue. Before you've played anything, the mixes start from popular songs (UK charts).
 
 ## Getting Started
 
@@ -191,7 +195,7 @@ The app ends up in `dist/Ember`. GitHub Actions does the same thing on every pus
 - "YouTube blocked the stream" or songs stop playing? YouTube changes things a lot. The desktop app fetches a newer yt-dlp by itself when there is one, so restart Ember when it says so. From source, run `update.bat`.
 - Ember won't start from source (libmpv error)? `libmpv-2.dll` has to be next to `main.py`. Use the plain `x86_64` build, not `v3`.
 - Auto play stopped? Related songs couldn't load. Pick another song and it starts again.
-- Something else broke? Open **Help** in Ember and press **Report a problem**. Attach your log (Help > Open log) so it can be fixed quickly. You can also [open an issue](https://github.com/Senvor/Ember/issues/new/choose) here.
+- Something else broke? Open Settings > About in Ember and press **Report a problem**. Attach your log (**Open log** is right next to it) so it can be fixed quickly. You can also [open an issue](https://github.com/Senvor/Ember/issues/new/choose) here.
 
 ### FAQ
 
@@ -207,7 +211,16 @@ The app ends up in `dist/Ember`. GitHub Actions does the same thing on every pus
 
 ### Privacy
 
-Ember has no account, no analytics and no tracking. Your listening history, playlists and settings are saved only on your PC. Ember talks to YouTube Music to search and play songs, and to GitHub to check for updates. When there's a newer yt-dlp, the desktop app downloads it from PyPI. Nothing else is sent anywhere. The log file (`ember.log`) stays on your PC unless you choose to share it.
+Ember has no account, no analytics and no tracking. Your listening history, playlists and settings are saved only on your PC. Ember only talks to the services it needs:
+
+- **YouTube and YouTube Music** to search and play songs.
+- **GitHub** to check for updates and get the Senvor's Picks list. When there's a newer yt-dlp, the desktop app downloads it from PyPI.
+- **LRCLIB** while Lyrics is open. It gets the song's title, artist and length, so it can find the lyrics.
+- **Spotify**, only when you import a playlist or album link.
+- **Last.fm**, only if you connect it. It gets the songs you play.
+- **Discord**, if it's open on your PC. It shows the song and artist, and you can turn that off in Settings.
+
+To know if you're online, the desktop app also tries to connect to YouTube Music every ~17 seconds, or to `1.1.1.1` and `8.8.8.8` if that doesn't answer. The log file (`ember.log`) stays on your PC unless you choose to share it.
 
 ## Tech Stack
 
