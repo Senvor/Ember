@@ -296,10 +296,6 @@ Ember/
 - Building a Daily Mix from what you actually play, all saved on your own PC
 - Building for Windows, macOS, Linux and Android with GitHub Actions
 
-## AI Usage
-
-<!-- TODO: one or two lines on how you used AI here -->
-
 ## Credits
 
 Ember wouldn't exist without these projects:
