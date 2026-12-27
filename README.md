@@ -318,5 +318,3 @@ Ember isn't affiliated with, endorsed by or connected to YouTube or Google. YouT
 ## License
 
 This project is licensed under the [GNU GPL v3.0](LICENSE). You're free to use, modify, and share it, as long as modified versions stay open source under GPL-3.0. Ember moved from MIT to GPL-3.0 in December 2026, because the Android app builds on NewPipe Extractor, which is GPL-3.0.
-
-Copyright (C) 2026 Senvor (Adarsh Kushwaha)
