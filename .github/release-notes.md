@@ -1,8 +1,4 @@
-## What's new in v1.3.22
+## What's new in v1.3.23
 
-A small tidy-up.
-
-- Cleared out a little unused code in the desktop app. Nothing changes in how Ember looks or plays.
-- Songs still stream and download in Opus, from v1.3.21.
-
-The Android app has no changes in this version.
+- Back to the m4a audio stream. YouTube started blocking the Opus stream from v1.3.21, so songs wouldn't play or download for some people. Everything plays again.
+- Both the desktop and Android apps get this fix.

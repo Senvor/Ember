@@ -128,7 +128,7 @@ class YTM:
         self._loud_lock = threading.Lock()
         self._ydl_lock = threading.Lock()
         self._ydl = yt_dlp.YoutubeDL(_with_js({
-            "format": "bestaudio[acodec=opus]/bestaudio[ext=m4a]/bestaudio",
+            "format": "bestaudio[ext=m4a]/bestaudio[acodec=opus]/bestaudio",
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
@@ -475,7 +475,7 @@ class YTM:
     def download(self, video_id, folder, progress=None):
         """Save a song's audio to folder and return the file path.
 
-        Takes the audio exactly as YouTube sends it (Opus in webm, or m4a), so no
+        Takes the audio exactly as YouTube sends it (m4a or webm), so no
         ffmpeg is needed and nothing is re-encoded.
         """
         def hook(d):
@@ -484,7 +484,7 @@ class YTM:
                 if total:
                     progress(d.get("downloaded_bytes", 0) / total)
         opts = {
-            "format": "bestaudio[acodec=opus]/bestaudio[ext=m4a]/bestaudio",
+            "format": "bestaudio[ext=m4a]/bestaudio[acodec=opus]/bestaudio",
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,

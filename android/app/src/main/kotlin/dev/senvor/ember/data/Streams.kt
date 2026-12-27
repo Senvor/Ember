@@ -45,10 +45,9 @@ object Streams {
     }
 
     private fun choose(streams: List<AudioStream>, lowData: Boolean): AudioStream {
-        // Opus (webm) is the best audio YouTube gives without Premium and sounds
-        // better than its m4a at the same size. m4a is only the fallback.
-        val opus = streams.filter { it.format?.suffix == "webm" }.ifEmpty { streams }
-        val byRate = opus.sortedBy { it.averageBitrate }
+        // m4a plays everywhere and downloads into a file every phone can open.
+        val m4a = streams.filter { it.format?.suffix == "m4a" }.ifEmpty { streams }
+        val byRate = m4a.sortedBy { it.averageBitrate }
         return if (lowData) byRate.first() else byRate.last()
     }
 
