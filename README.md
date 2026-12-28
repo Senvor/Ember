@@ -309,10 +309,6 @@ Ember/
 - Building a Daily Mix from what you actually play, all saved on your own PC
 - Building for Windows, macOS, Linux and Android with GitHub Actions
 
-## AI Usage
-
-Ember is my idea and I built it for my own old PC. I used AI coding tools throughout to help write, refactor and debug parts of the Python desktop app and the Kotlin Android app. I also used an AI assistant for this README (it wrote the Why I Built It and What I Learned sections in my voice from what I told it), the GitHub preview image, and repo chores like badges and CI reruns. I tested it myself and decided what went in.
-
 ## Credits
 
 Ember wouldn't exist without these projects:
