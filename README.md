@@ -47,6 +47,19 @@ My PC is a Celeron dual core with 4 GB of DDR2, and the YouTube Music website wa
   <i>The Android app, with today's Daily Mix on Home.</i>
 </div>
 
+## Built for Old PCs
+
+Ember was made on and for a Celeron dual core with 4 GB of DDR2. If it runs well there, it runs well anywhere.
+
+- **RAM:** about 60-120 MB while playing
+- **Data:** about 1 MB per minute of music
+- **Disk:** around 150 MB, plus any songs you save
+- **CPU:** almost nothing while it's minimised
+
+## Privacy
+
+No account, no analytics, no tracking. Your history, playlists and settings stay on your PC. Ember only talks to YouTube Music to play songs, GitHub to check for updates, and LRCLIB for lyrics. Last.fm, Discord and Spotify only if you use them.
+
 ## Controls
 
 - **Space** - play / pause
