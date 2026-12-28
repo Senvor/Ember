@@ -140,6 +140,10 @@ jobs:
             --osx-bundle-identifier dev.senvor.ember \
             --hidden-import PIL._tkinter_finder --collect-data ytmusicapi --collect-data yt_dlp_ejs main.py
           mkdir -p out && ditto -c -k --keepParent dist/Ember.app out/Ember-macos-arm64.zip
+      - name: DMG (drag to Applications)
+        run: |
+          mkdir -p dmg && cp -R dist/Ember.app dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname Ember -srcfolder dmg -ov -format UDZO out/Ember-macos-arm64.dmg
       - name: Smoke test
         run: |
           # macOS has no timeout command: start it, and pass if still running after 15 s
@@ -149,7 +153,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Ember-macos-arm64
-          path: out/Ember-macos-arm64.zip
+          path: |
+            out/Ember-macos-arm64.zip
+            out/Ember-macos-arm64.dmg
 
   android:
     runs-on: ubuntu-latest
@@ -202,7 +208,7 @@ jobs:
         working-directory: out
         run: |
           sha256sum Ember-Setup-x64.exe Ember-portable-x64.zip Ember-linux-x64.tar.gz \
-            Ember-macos-arm64.zip Ember-android.apk > SHA256SUMS.txt
+            Ember-macos-arm64.zip Ember-macos-arm64.dmg Ember-android.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - uses: actions/checkout@v4   # for the release notes
         with:
@@ -216,4 +222,5 @@ jobs:
             out/Ember-portable-x64.zip
             out/Ember-linux-x64.tar.gz
             out/Ember-macos-arm64.zip
+            out/Ember-macos-arm64.dmg
             out/Ember-android.apk
