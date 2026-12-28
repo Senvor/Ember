@@ -82,7 +82,7 @@ No account, no analytics, no tracking. Your history, playlists and settings stay
 
 ### Installing
 
-Download it from **[ember.senvor.dev](https://ember.senvor.dev)** or the [Releases](https://github.com/Senvor/Ember/releases) page. The Windows installer needs no admin password. There's also a portable `.zip`, a Linux `.tar.gz`, a macOS `.zip` and an Android `.apk`.
+Download it from **[ember.senvor.dev](https://ember.senvor.dev)** or the [Releases](https://github.com/Senvor/Ember/releases) page. The Windows installer needs no admin password. There's also a portable `.zip`, a Linux `.tar.gz`, a macOS `.dmg` (or `.zip`) and an Android `.apk`.
 
 Or clone it:
 
@@ -106,7 +106,7 @@ On Linux, install `libmpv2` and `python3-tk` first.
 ## Help
 
 - "Windows protected your PC"? Ember isn't code-signed yet. Click **More info**, then **Run anyway**.
-- macOS says it can't be opened? Right-click `Ember.app` and choose **Open**.
+- macOS says it can't be opened? Ember isn't signed yet. Right-click `Ember.app` and choose **Open**, or go to System Settings > Privacy & Security > **Open Anyway**.
 - Songs stopped playing? YouTube changes things a lot. Update Ember when it asks.
 - Something else broke? Settings > About > **Report a problem**, or [open an issue](https://github.com/Senvor/Ember/issues/new/choose).
 
