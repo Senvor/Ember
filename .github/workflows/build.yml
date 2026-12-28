@@ -139,7 +139,21 @@ jobs:
             --add-data "assets:assets" --add-binary "bin/qjs:bin" \
             --osx-bundle-identifier dev.senvor.ember \
             --hidden-import PIL._tkinter_finder --collect-data ytmusicapi --collect-data yt_dlp_ejs main.py
-          mkdir -p out && ditto -c -k --keepParent dist/Ember.app out/Ember-macos-arm64.zip
+      - name: Set app version in Info.plist
+        run: |
+          V=$(python -c "from version import VERSION; print(VERSION)")
+          P=dist/Ember.app/Contents/Info.plist
+          plutil -replace CFBundleShortVersionString -string "$V" "$P"
+          plutil -replace CFBundleVersion -string "$V" "$P"
+          plutil -replace CFBundleName -string Ember "$P"
+          plutil -replace CFBundleDisplayName -string Ember "$P"
+          plutil -replace CFBundleIdentifier -string dev.senvor.ember "$P"
+          # the plist edit breaks PyInstaller's ad-hoc signature, so sign again
+          codesign --force --deep --sign - dist/Ember.app
+          codesign --verify --deep --strict dist/Ember.app
+          plutil -p "$P"
+      - name: Zip
+        run: mkdir -p out && ditto -c -k --keepParent dist/Ember.app out/Ember-macos-arm64.zip
       - name: DMG (drag to Applications)
         run: |
           mkdir -p dmg && cp -R dist/Ember.app dmg/ && ln -s /Applications dmg/Applications
