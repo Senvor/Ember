@@ -1,4 +1,4 @@
-## What's new in v1.3.23
+## What's new in v1.3.24
 
-- Back to the m4a audio stream. YouTube started blocking the Opus stream from v1.3.21, so songs wouldn't play or download for some people. Everything plays again.
-- Both the desktop and Android apps get this fix.
+- The Mac download is now a .dmg. Open it and drag Ember to Applications.
+- On a Mac, Ember now shows its real version number in Finder and About.
