@@ -75,7 +75,8 @@ li.off{opacity:.4}
 .playing .eq u:nth-child(3){animation-delay:-.25s}
 @keyframes eq{to{transform:scaleY(1)}}
 .tabs{display:flex;gap:6px;padding:12px}
-.tabs button{padding:6px 14px;border-radius:99px;background:rgba(255,255,255,.09);font-weight:700;font-size:13px}
+.tabs button{position:relative;padding:6px 14px;border-radius:99px;background:rgba(255,255,255,.09);font-weight:700;font-size:13px}
+.tabs button:after{content:"";position:absolute;inset:-7px -3px}
 .tabs button[aria-pressed=true]{background:#fff;color:#000}
 .scroll{overflow:auto;flex:1;position:relative;padding:0 8px 12px}
 .lyr button{display:block;width:100%;text-align:left;font-weight:700;font-size:19px;line-height:1.25;padding:7px 10px;color:rgba(255,255,255,.62)}
@@ -92,7 +93,7 @@ li.off{opacity:.4}
 .ctl .rnd{width:40px;height:40px}
 .seek{display:flex;align-items:center;gap:10px;margin-top:2px}
 .ex{display:flex;justify-content:flex-end;align-items:center;gap:2px}
-.ex input{width:84px;margin-left:4px}
+.ex input[type=range]{width:96px;margin-left:4px}
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;height:18px;background:none;cursor:pointer;--v:0%}
 input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--ember) var(--v),rgba(255,255,255,.28) var(--v))}
 input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:rgba(255,255,255,.28)}
@@ -179,7 +180,7 @@ footer a{margin-right:20px}
   .wrap{padding:0 16px}
   nav{gap:18px;font-size:15px}
   nav .hide{display:none}
-  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:430px auto;padding:8px;gap:8px}
+  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:386px auto;padding:8px;gap:8px}
   .side{display:none}
   .showside .side{display:flex}
   .showside .album{display:none}
@@ -190,7 +191,10 @@ footer a{margin-right:20px}
   .mid{grid-column:1/-1;grid-row:2}
   .ex input,.vol{display:none}
   .toast{white-space:normal;text-align:center;width:max-content}
-  .ib{width:40px;height:40px}
+  .ib{width:44px;height:44px}
+  input[type=range]{height:32px}
+  input[type=range]::-webkit-slider-thumb{width:16px;height:16px;margin-top:-6px}
+  input[type=range]::-moz-range-thumb{width:16px;height:16px}
   .ctl .rnd{width:46px;height:46px}
   .sides{padding-top:80px}
   .sidebox{grid-template-columns:1fr;padding-bottom:50px}
