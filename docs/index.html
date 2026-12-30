@@ -18,250 +18,229 @@
 <meta name="twitter:title" content="Ember - YouTube Music for old PCs">
 <meta name="twitter:description" content="Free and open source. No browser, no account, about 100 MB of RAM.">
 <meta name="twitter:image" content="https://ember.senvor.dev/img/og.jpg?v=20261228">
-<meta name="theme-color" content="#161412">
-<style>
-@font-face{font-family:"Space Grotesk";src:url(fonts/SpaceGrotesk-Medium.woff2) format("woff2");font-weight:500;font-display:swap}
-@font-face{font-family:"Space Grotesk";src:url(fonts/SpaceGrotesk-Bold.woff2) format("woff2");font-weight:700;font-display:swap}
-@font-face{font-family:"JetBrains Mono";src:url(fonts/JetBrainsMono-Medium.woff2) format("woff2");font-weight:500;font-display:swap}
-:root{--bg:#121010;--panel:#1c1917;--card:#26221f;--line:#34302c;--fg:#ece8e4;--dim:#9c958e;--accent:#ff6a1a;--accent2:#ffb020}
-*{box-sizing:border-box;margin:0;padding:0}
-html{scroll-behavior:smooth}
-body{background:var(--bg);color:var(--fg);font:500 17px/1.6 "Space Grotesk",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-body:before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(900px 500px at 75% -10%,rgba(255,106,26,.18),transparent 60%),radial-gradient(700px 400px at 0% 30%,rgba(255,176,32,.07),transparent 60%)}
-a{color:var(--accent);text-decoration:none}
-a:hover{text-decoration:underline}
-.wrap{max-width:1080px;margin:0 auto;padding:0 24px}
-code,.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.86em}
-nav{display:flex;align-items:center;justify-content:space-between;padding:22px 0}
-.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:22px;color:var(--fg)}
-.brand img{width:30px;height:30px}
-.brand:hover{text-decoration:none}
-nav .links{display:flex;gap:24px;font-size:15px}
-nav .links a{color:var(--dim)}
-nav .links a:hover{color:var(--fg);text-decoration:none}
-.hero{padding:56px 0 40px;text-align:center}
-.tag{display:inline-block;font-family:"JetBrains Mono",monospace;font-size:13px;color:var(--accent);border:1px solid rgba(255,106,26,.4);padding:4px 12px;margin-bottom:22px;letter-spacing:.04em}
-h1{font-size:clamp(38px,6vw,64px);line-height:1.05;font-weight:700;letter-spacing:-.02em;max-width:820px;margin:0 auto}
-h1 span{background:linear-gradient(90deg,var(--accent2),var(--accent));-webkit-background-clip:text;background-clip:text;color:transparent}
-.lead{color:var(--dim);font-size:19px;max-width:620px;margin:20px auto 34px}
-.btn{display:inline-flex;align-items:center;gap:10px;background:var(--accent);color:#0c0a09;font-weight:700;padding:15px 26px;font-size:17px;border:0;cursor:pointer;transition:background .15s,transform .15s}
-.btn:hover{background:#ff8a3d;text-decoration:none;transform:translateY(-1px)}
-.btn.ghost{background:var(--card);color:var(--fg);border:1px solid var(--line)}
-.btn.ghost:hover{background:#302b27}
-.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
-.sub{color:var(--dim);font-size:14px;margin-top:14px}
-.sub a{color:var(--dim);text-decoration:underline}
-.shot{margin:54px auto 0;max-width:1000px;border:1px solid var(--line);box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,106,26,.08),0 -1px 40px rgba(255,106,26,.12)}
-.shot img{display:block;width:100%;height:auto}
-.shot.phone{max-width:280px;border-radius:22px;overflow:hidden}
-section{padding:80px 0 10px}
-h2{font-size:34px;font-weight:700;letter-spacing:-.01em;margin-bottom:10px}
-.kicker{font-family:"JetBrains Mono",monospace;color:var(--accent);font-size:13px;letter-spacing:.08em;text-transform:uppercase;margin-bottom:8px}
-.intro{color:var(--dim);max-width:640px;margin-bottom:34px}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
-.card{background:var(--panel);border:1px solid var(--line);padding:22px}
-.card h3{font-size:18px;margin-bottom:6px}
-.card p{color:var(--dim);font-size:15px;line-height:1.55}
-.card .ic{font-family:"JetBrains Mono",monospace;color:var(--accent);font-size:14px;margin-bottom:12px;display:block}
-.dl{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
-.dl .card{position:relative}
-.dl .card.on{order:-1}
-.dl .card.on::before{content:"Recommended for you";position:absolute;top:-11px;left:16px;background:var(--accent);color:#000;font-size:12px;font-weight:600;padding:2px 8px;letter-spacing:.02em}
-.note[data-for]{display:none}
-.note[data-for].on{display:block}
-@media (max-width:1100px){.dl{grid-template-columns:1fr 1fr}}
-.dl .card{display:flex;flex-direction:column}
-.dl .card.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
-.dl .card p{flex:1;margin-bottom:16px}
-.dl .btn{justify-content:center;padding:12px 18px;font-size:15px}
-.btn.soon{opacity:.45;pointer-events:none;cursor:default}
-.dl .alt{font-size:14px;margin-top:10px;color:var(--dim)}
-.note{background:var(--panel);border-left:3px solid var(--accent);padding:16px 20px;margin-top:18px;color:var(--dim);font-size:15px}
-.note b{color:var(--fg)}
-.os{display:grid;grid-template-columns:1.2fr 1fr;gap:28px;align-items:center;background:var(--panel);border:1px solid var(--line);padding:36px}
-.os p{color:var(--dim);margin-bottom:20px}
-.term{background:#0c0b0a;border:1px solid var(--line);padding:18px;font-family:"JetBrains Mono",monospace;font-size:13.5px;color:var(--dim);line-height:1.8;overflow-x:auto}
-.term .c{color:var(--accent)}
-.spec{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
-.spec .card b{display:block;font-size:22px;margin-bottom:2px}
-details{background:var(--panel);border:1px solid var(--line);padding:16px 20px;margin-bottom:10px}
-summary{cursor:pointer;font-weight:700;list-style:none}
-summary::-webkit-details-marker{display:none}
-summary:after{content:"+";float:right;color:var(--accent);font-family:"JetBrains Mono",monospace}
-details[open] summary:after{content:"-"}
-details p{color:var(--dim);margin-top:10px;font-size:15.5px}
-footer{margin-top:90px;border-top:1px solid var(--line);padding:30px 0 50px;color:var(--dim);font-size:14px}
-footer .row{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
-footer a{color:var(--dim);text-decoration:underline}
-@media (max-width:820px){.grid,.dl,.spec{grid-template-columns:1fr 1fr}.os{grid-template-columns:1fr;padding:24px}nav .links a:not(.gh){display:none}}
-@media (max-width:540px){.grid,.dl,.spec{grid-template-columns:1fr}body{font-size:16px}}
-</style>
+<meta name="theme-color" content="#ff6a1a">
+<link rel="preload" href="fonts/SpaceGrotesk-Bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
 </head>
 <body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="play" viewBox="0 0 24 24"><path class="f" d="M8 5v14l12-7z"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path class="f" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></symbol>
+  <symbol id="next" viewBox="0 0 24 24"><path class="f" d="M6 6v12l9-6z"/><path d="M17.5 6.5v11"/></symbol>
+  <symbol id="prev" viewBox="0 0 24 24"><path class="f" d="M18 6v12l-9-6z"/><path d="M6.5 6.5v11"/></symbol>
+  <symbol id="shuffle" viewBox="0 0 24 24"><path d="M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.8 0 3-1.3 4-3M13.5 10c1-1.7 2.2-3 4-3H21M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5"/></symbol>
+  <symbol id="repeat" viewBox="0 0 24 24"><path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H20M17.5 3.5 20 6l-2.5 2.5M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H4M6.5 20.5 4 18l2.5-2.5"/></symbol>
+  <symbol id="repeat1" viewBox="0 0 24 24"><path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H20M17.5 3.5 20 6l-2.5 2.5M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H4M6.5 20.5 4 18l2.5-2.5M11 10.5l1.3-.8v4.6"/></symbol>
+  <symbol id="heart" viewBox="0 0 24 24"><path d="M12 20S4 15 4 9.3A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 8 2.3C20 15 12 20 12 20z"/></symbol>
+  <symbol id="heartf" viewBox="0 0 24 24"><path class="f" d="M12 21S3 15.5 3 9.3A5.2 5.2 0 0 1 12 6a5.2 5.2 0 0 1 9 3.3C21 15.5 12 21 12 21z"/></symbol>
+  <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></symbol>
+  <symbol id="queue" viewBox="0 0 24 24"><path d="M4 6h16M4 11h16M4 16h8"/><path class="f" d="M15.5 14v7l5.5-3.5z"/></symbol>
+  <symbol id="vol" viewBox="0 0 24 24"><path class="f" d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></symbol>
+  <symbol id="mute" viewBox="0 0 24 24"><path class="f" d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M5.5 12.5l4.2 4.2L18.5 8"/></symbol>
+  <symbol id="grip" viewBox="0 0 24 24"><path d="M6 9.5h12M6 14.5h12"/></symbol>
+</svg>
+
 <div class="wrap">
   <nav>
-    <a class="brand" href="#"><img src="img/logo.png" alt="">Ember</a>
-    <div class="links">
-      <a href="#features">Features</a>
-      <a href="#download">Download</a>
-      <a href="#faq">FAQ</a>
-      <a class="gh" href="https://github.com/Senvor/Ember">GitHub</a>
-    </div>
+    <a class="brand" href="#top">Ember</a>
+    <a class="hide" href="#tracklist">What it does</a>
+    <a class="hide" href="#questions">Questions</a>
+    <a href="#download">Download</a>
+    <a href="https://github.com/Senvor/Ember">GitHub</a>
   </nav>
 
-  <header class="hero">
-    <div class="tag">FREE &middot; OPEN SOURCE &middot; <span id="ver">V1.3.24</span></div>
-    <h1>YouTube Music, <span>without the heavy browser.</span></h1>
-    <p class="lead" id="lead">Ember is a small desktop music player that streams YouTube Music straight to mpv. It runs smoothly on old PCs, uses about 100 MB of RAM, and needs no account.</p>
-    <div class="cta">
-      <a class="btn" id="main-dl" href="https://github.com/Senvor/Ember/releases/latest/download/Ember-Setup-x64.exe">Download for Windows</a>
-      <a class="btn ghost" href="https://github.com/Senvor/Ember">View the code on GitHub</a>
-      <a class="btn ghost" href="https://youtube.com/shorts/w7bz8mSom6Y">Watch the 20s tour</a>
+  <header class="top" id="top">
+    <h1>YouTube Music for old PCs.</h1>
+    <div>
+      <p id="lead">Ember is a small music player that skips the browser and only grabs the audio. It uses about 60 to 120 MB of RAM. There are no ads, and you don't need an account.</p>
+      <div class="get">
+        <a class="btn" id="main-dl" href="https://github.com/Senvor/Ember/releases/latest/download/Ember-Setup-x64.exe">Download for Windows</a>
+        <span class="small" id="main-sub">Windows 10 and 11, 64-bit. <a href="#download">Linux, macOS and Android</a></span>
+      </div>
     </div>
-    <p class="sub" id="main-sub">Windows 10 and 11, 64-bit &middot; <a href="#download">Linux, macOS and Android</a></p>
-    <div class="shot" id="shot"><img src="img/screenshot.webp" width="1366" height="705" alt="Ember for desktop: a mix with a song playing, and Up next on the right"></div>
   </header>
 
-  <section id="features">
-    <div class="kicker">Features</div>
-    <h2>Everything you need, nothing that slows you down</h2>
-    <p class="intro">Made on and for a Celeron dual core with 4 GB of RAM. If Ember runs well there, it runs well anywhere.</p>
-    <div class="grid">
-      <div class="card"><span class="ic">01</span><h3>Audio-only streaming</h3><p>No video is ever downloaded, so it's light on your CPU and your data plan.</p></div>
-      <div class="card"><span class="ic">02</span><h3>Daily Mix &amp; New Finds</h3><p>Fresh mixes built from what you actually play, plus new artists that match your taste.</p></div>
-      <div class="card"><span class="ic">03</span><h3>Download for offline</h3><p>Save any song with one click. Saved songs play from disk with no internet.</p></div>
-      <div class="card"><span class="ic">04</span><h3>Queue, shuffle, repeat</h3><p>Reorder the queue, shuffle what's next, repeat everything or one song. Auto play keeps going when it runs out.</p></div>
-      <div class="card"><span class="ic">05</span><h3>Media keys</h3><p>Your keyboard's play/pause, next and previous keys work even when Ember is in the background.</p></div>
-      <div class="card"><span class="ic">06</span><h3>Playlists</h3><p>Save the queue as a playlist and load it any time.</p></div>
-      <div class="card"><span class="ic">07</span><h3>Glass look</h3><p>The current song's cover is blurred behind frosted panels, tinted to match. One click turns it off.</p></div>
-      <div class="card"><span class="ic">08</span><h3>Updates itself</h3><p>When a new version is out, one click downloads it, installs it and restarts Ember.</p></div>
-      <div class="card"><span class="ic">09</span><h3>Private by design</h3><p>No account, no ads, no tracking. Your history and playlists never leave your PC.</p></div>
-    </div>
-  </section>
-
-  <section id="new">
-    <div class="kicker">New in v1.3.23</div>
-    <h2>A new look, and nothing gets lost</h2>
-    <p class="intro">Take your playlists to another device, fall asleep to music, and get a fresh desktop look. Updates are checked before they install, and v1.3.23 gets every song playing again.</p>
-    <div class="grid">
-      <div class="card"><span class="ic">01</span><h3>Playlists in a file</h3><p>Export one playlist or all of them, then import the file on another PC or on your phone. Importing never changes a playlist you already have.</p></div>
-      <div class="card"><span class="ic">02</span><h3>Sleep timer</h3><p>Stop the music after 15 to 60 minutes, or at the end of the song. Click the moon in the full player or press Ctrl + T. Desktop only.</p></div>
-      <div class="card"><span class="ic">03</span><h3>System media controls</h3><p>The song, its cover and the play and skip buttons show in the Windows media overlay, in Linux desktops like GNOME and KDE, and in Now Playing on the Mac.</p></div>
-      <div class="card"><span class="ic">04</span><h3>A fresh desktop look</h3><p>New icons and round panels, a Daily Mix card and Browse by mood on Home, search that suggests as you type, and drag to reorder Up next.</p></div>
-      <div class="card"><span class="ic">05</span><h3>Checked updates</h3><p>On Windows, every new installer is checked against its SHA-256 checksum before it runs. On Android, an update that didn't download completely is thrown away.</p></div>
-      <div class="card"><span class="ic">06</span><h3>Nothing gets lost</h3><p>A damaged settings, playlists or history file falls back to its backup instead of being wiped, and your queue and volume are saved while Ember runs.</p></div>
-    </div>
-  </section>
-
-  <section id="download">
-    <div class="kicker">Download</div>
-    <h2>Get Ember</h2>
-    <p class="intro">Free forever. Every download is built straight from the public source code by GitHub Actions.</p>
-    <div class="dl">
-      <div class="card" data-os="win">
-        <h3>Windows</h3>
-        <p>Windows 10 or 11, 64-bit. Installs just for you, no admin needed, and adds Ember to the Start menu.</p>
-        <a class="btn" href="https://github.com/Senvor/Ember/releases/latest/download/Ember-Setup-x64.exe">Installer (.exe)</a>
-        <div class="alt">or the <a href="https://github.com/Senvor/Ember/releases/latest/download/Ember-portable-x64.zip">portable .zip</a>, no install needed</div>
+  <section class="stage" id="player" aria-label="A small working copy of Ember">
+    <div class="obi"><b>Ember</b><span>Version <span class="ver">1.3.24</span></span><span>Free, GPL-3.0</span></div>
+    <div class="app" id="app">
+      <div class="pane album">
+        <div class="head" id="head">
+          <span class="cv" id="hcv"></span>
+          <div><strong>Low Spec EP</strong><span class="dim">6 songs that don't exist</span></div>
+          <button class="rnd" id="playall" aria-label="Play the EP"><svg class="i"><use href="#play"/></svg></button>
+        </div>
+        <ol class="songs" id="songs"></ol>
       </div>
-      <div class="card" data-os="linux">
-        <h3>Linux</h3>
-        <p>64-bit. Extract it and run <code>Ember/Ember</code>. Tells you when an update is out.</p>
-        <a class="btn" href="https://github.com/Senvor/Ember/releases/latest/download/Ember-linux-x64.tar.gz">Download .tar.gz</a>
-        <div class="alt">Ubuntu 22.04 or newer works best</div>
+      <div class="pane side">
+        <div class="tabs">
+          <button id="t-next" aria-pressed="false">Up next</button>
+          <button id="t-lyr" aria-pressed="true">Lyrics</button>
+        </div>
+        <div class="scroll" id="sidebody"></div>
       </div>
-      <div class="card" data-os="mac">
-        <h3>macOS</h3>
-        <p>Apple Silicon (M1 and newer). Open the .dmg and drag Ember to Applications.</p>
-        <a class="btn" href="https://github.com/Senvor/Ember/releases/latest/download/Ember-macos-arm64.dmg">Download .dmg</a>
-        <div class="alt">First time: right-click Ember, then Open (or Privacy &amp; Security, Open Anyway)</div>
-      </div>
-      <div class="card" data-os="android">
-        <h3>Android</h3>
-        <p>Android 8 or newer. A native app with background playback, lock-screen controls and one-tap updates.</p>
-        <a class="btn" href="https://github.com/Senvor/Ember/releases/latest/download/Ember-android.apk">Download .apk</a>
-        <div class="alt">First time: allow your browser to install apps</div>
-      </div>
-    </div>
-    <div class="note" data-for="win"><b>Seeing "Windows protected your PC"?</b> Ember isn't code-signed yet, so Windows doesn't recognise the publisher. Click <b>More info</b>, then <b>Run anyway</b>. The full source is on GitHub if you want to check it first.</div>
-    <div class="note" data-for="android"><b>Seeing "For your security, your phone can't install unknown apps"?</b> Ember isn't on the Play Store yet. Tap <b>Settings</b>, turn on <b>Allow from this source</b>, then go back and tap <b>Install</b>. After that, Ember updates itself from inside the app.</div>
-    <div class="note" data-for="ios"><b>On an iPhone or iPad?</b> There's no iOS app yet. Send this page to your computer or Android phone to get Ember there.</div>
-  </section>
-
-  <section id="open-source">
-    <div class="os">
-      <div>
-        <div class="kicker">Open source</div>
-        <h2>Read every line of it</h2>
-        <p>Ember is open source under the GPL-3.0 license. You can read the code, see exactly what it does, build it yourself, report bugs or suggest features. The downloads above come from the same code, built in public on GitHub.</p>
-        <div class="cta" style="justify-content:flex-start">
-          <a class="btn" href="https://github.com/Senvor/Ember">View on GitHub</a>
-          <a class="btn ghost" href="https://github.com/Senvor/Ember/releases">All releases</a>
+      <div class="pane bar">
+        <div class="now">
+          <span class="cv" id="bcv"></span>
+          <span class="tx"><b id="bt"></b><i id="ba"></i></span>
+          <button class="ib" id="like" aria-label="Like this song" aria-pressed="false"><svg class="i"><use href="#heart"/></svg></button>
+        </div>
+        <div class="mid">
+          <div class="ctl">
+            <button class="ib" id="shuf" aria-label="Shuffle" aria-pressed="false"><svg class="i"><use href="#shuffle"/></svg></button>
+            <button class="ib" id="prevb" aria-label="Previous song"><svg class="i"><use href="#prev"/></svg></button>
+            <button class="rnd" id="pp" aria-label="Play"><svg class="i"><use href="#play"/></svg></button>
+            <button class="ib" id="nextb" aria-label="Next song"><svg class="i"><use href="#next"/></svg></button>
+            <button class="ib" id="rep" aria-label="Repeat: off" aria-pressed="false"><svg class="i"><use href="#repeat"/></svg></button>
+          </div>
+          <div class="seek"><span class="time" id="t0">0:00</span><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the song"><span class="time" id="t1">0:00</span></div>
+        </div>
+        <div class="ex">
+          <button class="ib" id="lyrb" aria-label="Lyrics" aria-pressed="true"><svg class="i"><use href="#mic"/></svg></button>
+          <button class="ib" id="qb" aria-label="Up next" aria-pressed="false"><svg class="i"><use href="#queue"/></svg></button>
+          <button class="ib vol" id="mute" aria-label="Mute" aria-pressed="false"><svg class="i"><use href="#vol"/></svg></button>
+          <input type="range" id="vol" min="0" max="100" value="60" aria-label="Volume">
         </div>
       </div>
-      <div class="term">
-        <span class="c">$</span> git clone https://github.com/Senvor/Ember<br>
-        <span class="c">$</span> cd Ember<br>
-        <span class="c">$</span> pip install -r requirements.txt<br>
-        <span class="c">$</span> python main.py
+      <div class="toast" id="toast" role="status"></div>
+    </div>
+  </section>
+  <div class="under">
+    <p>This is a small copy of Ember you can use right here. The songs are made up, and your browser plays them note by note. Pick another one and the page changes colour with it.</p>
+    <button class="cable" id="cable" aria-pressed="false">Pull the internet cable</button>
+  </div>
+  <noscript><p style="padding-top:16px">The player needs JavaScript. The downloads further down work without it.</p></noscript>
+
+  <section class="sides" id="tracklist">
+    <div class="sidebox">
+      <div class="letter" aria-hidden="true">A</div>
+      <div>
+        <h2>Side A: try these in the player above</h2>
+        <div class="trk"><span class="no">A1</span><h3>Lyrics that follow the song</h3><div class="r"><kbd>Ctrl + L</kbd><button data-show="lyrics">Show me</button></div><p>Click a line to jump to it. The lyrics come from LRCLIB, and Ember keeps them, so they show up offline too.</p></div>
+        <div class="trk"><span class="no">A2</span><h3>Up next</h3><div class="r"><kbd>Ctrl + Q</kbd><button data-show="queue">Show me</button></div><p>Drag songs into the order you want. When the queue runs out, Auto play carries on with similar songs.</p></div>
+        <div class="trk"><span class="no">A3</span><h3>Colours from the cover</h3><div class="r"><button data-show="colour">Show me</button></div><p>The window takes on the colours of whatever's playing. If that's not your thing, one click in Settings turns it off.</p></div>
+        <div class="trk"><span class="no">A4</span><h3>Music without internet</h3><div class="r"><button data-show="offline">Show me</button></div><p>Download one song or a whole playlist. If your connection drops, Ember tells you and skips the songs that aren't saved.</p></div>
+        <div class="trk"><span class="no">A5</span><h3>A fair shuffle</h3><div class="r"><kbd>Ctrl + S</kbd><button data-show="shuffle">Show me</button></div><p>Every song plays once before any of them repeats. Turn shuffle off and your old order comes back.</p></div>
+      </div>
+    </div>
+    <div class="sidebox">
+      <div class="letter" aria-hidden="true">B</div>
+      <div>
+        <h2>Side B: you need the real one for these</h2>
+        <div class="trk"><span class="no">B1</span><h3>Daily Mix and New Finds</h3><p>Mixes made from what you play and what you skip, plus artists you haven't heard yet. Your history stays on your device.</p></div>
+        <div class="trk"><span class="no">B2</span><h3>Radio from any song</h3><p>The song you're on keeps playing while Ember fills Up next with similar ones.</p></div>
+        <div class="trk"><span class="no">B3</span><h3>Bring your playlists</h3><p>Paste a public Spotify playlist or album link and Ember finds the songs, up to about 100 per link. You don't need a Spotify account. You can also save your playlists to a file and open it on another PC or your phone.</p></div>
+        <div class="trk"><span class="no">B4</span><h3>Sleep timer</h3><div class="r"><kbd>Ctrl + T</kbd></div><p>Stops the music after 15 to 60 minutes, or when the song ends. This one is only on desktop.</p></div>
+        <div class="trk"><span class="no">B5</span><h3>Media keys</h3><p>Play, pause and skip from your keyboard, even when Ember is in the background.</p></div>
+        <div class="trk"><span class="no">B6</span><h3>Last.fm and Discord</h3><p>Connect Last.fm if you want to scrobble. Discord can show what you're listening to, and you can switch that off in Settings.</p></div>
       </div>
     </div>
   </section>
 
-  <section id="specs">
-    <div class="kicker">Requirements</div>
-    <h2>Runs on almost anything</h2>
-    <p class="intro">Ember was built for old hardware, not just tested on it.</p>
-    <div class="spec">
-      <div class="card"><b>Dual core</b><p>any CPU, made for an Intel Celeron</p></div>
-      <div class="card"><b>4 GB RAM</b><p>Ember itself uses about 60-120 MB</p></div>
-      <div class="card"><b>~150 MB</b><p>of disk space, plus any songs you save</p></div>
-      <div class="card"><b>Internet</b><p>to stream; saved songs play offline</p></div>
-    </div>
+  <section class="real" aria-label="Pictures of the real app">
+    <figure class="pc"><img src="img/screenshot.webp" width="1366" height="705" loading="lazy" alt="Ember on Windows: a mix is open with a song playing, and Up next is on the right"><figcaption>The real one on Windows. There's also a <a href="https://youtube.com/shorts/w7bz8mSom6Y">20-second video tour</a>.</figcaption></figure>
+    <figure class="ph"><img src="img/android.webp" width="320" height="640" loading="lazy" alt="Ember on Android: the Home screen with today's Daily Mix"></figure>
   </section>
 
-  <section id="faq">
-    <div class="kicker">FAQ</div>
-    <h2>Questions</h2>
-    <details><summary>Is Ember really free?</summary><p>Yes. No ads, no account, no subscription, no premium tier.</p></details>
-    <details><summary>Do I need a YouTube or Google account?</summary><p>No. Ember searches and plays without signing in.</p></details>
-    <details><summary>Is it safe to install?</summary><p>The full source code is public on GitHub, and every download is built from it automatically by GitHub Actions. Since v1.3.16 the Windows app checks each update against the release's SHA-256 checksum before installing it, and installs nothing if it doesn't match. Windows shows a warning only because Ember isn't code-signed, which costs money every year.</p></details>
-    <details><summary>Does it work offline?</summary><p>Songs you've downloaded play with no internet. Searching and streaming need a connection.</p></details>
-    <details><summary>Songs stopped playing. What do I do?</summary><p>YouTube changes things often. Update Ember when it offers, since fixes usually ship quickly. If it still breaks, open Help in Ember and press Report a problem.</p></details>
-    <details><summary>How do I uninstall it?</summary><p>On Windows go to Settings, Apps, Installed apps, Ember, Uninstall. Your settings stay in <code>%APPDATA%\Ember</code> and saved songs in <code>%LOCALAPPDATA%\Ember\Songs</code>, so delete those too if you want everything gone. On Linux and macOS, just delete the app. On Android, long-press Ember and tap Uninstall.</p></details>
-    <details><summary>What does Ember collect about me?</summary><p>Nothing. It talks to YouTube Music to search and play, and to GitHub once per launch to check for updates. Your history, playlists and settings stay on your device.</p></details>
-  </section>
-
-  <footer>
-    <div class="row">
-      <div>Made by <a href="https://senvor.dev">Senvor</a> &middot; <a href="https://github.com/Senvor/Ember">Source code</a> &middot; <a href="https://github.com/Senvor/Ember/issues/new/choose">Report a problem</a> &middot; <a href="https://github.com/Senvor/Ember/blob/main/LICENSE">GPL-3.0 license</a></div>
-      <div>Not affiliated with YouTube or Google.</div>
+  <section class="notes">
+    <div class="story">
+      <h2>Why I made it</h2>
+      <p>I was looking for an open-source music player for my old PC, and I couldn't find one that worked for me.</p>
+      <p>That PC is a Celeron dual core with 4 GB of DDR2 RAM. The YouTube Music website was way too heavy for it, because it needs a whole browser just to play a song.</p>
+      <p>So I built my own. Ember leaves out the browser and the video and only plays the music. I made it for my PC, but if you have an old one too, it's for you as well.</p>
+      <p><a href="https://senvor.dev">Senvor</a></p>
     </div>
-  </footer>
+    <dl class="credits">
+      <div><dt>Made on</dt><dd>Celeron dual core, 4 GB DDR2</dd></div>
+      <div><dt>Memory while playing</dt><dd>About 60 to 120 MB</dd></div>
+      <div><dt>Data</dt><dd>About 1 MB per minute of music</dd></div>
+      <div><dt>Disk</dt><dd>Around 150 MB, plus songs you save</dd></div>
+      <div><dt>Written in</dt><dd>Python, and Kotlin on Android</dd></div>
+    </dl>
+  </section>
 </div>
+
+<div class="back">
+  <div class="wrap">
+    <section id="download">
+      <h2>Get Ember</h2>
+      <div class="dl">
+        <div class="os" data-os="win"><h3>Windows</h3><p>Windows 10 or 11, 64-bit. No admin password needed. There's also a <a href="https://github.com/Senvor/Ember/releases/latest/download/Ember-portable-x64.zip">portable .zip</a> you can run without installing.</p><a class="btn" href="https://github.com/Senvor/Ember/releases/latest/download/Ember-Setup-x64.exe">Installer (.exe)</a></div>
+        <div class="os" data-os="linux"><h3>Linux</h3><p>64-bit. Extract it and run <code>Ember/Ember</code>. Ubuntu 22.04 or newer works best.</p><a class="btn" href="https://github.com/Senvor/Ember/releases/latest/download/Ember-linux-x64.tar.gz">Download .tar.gz</a></div>
+        <div class="os" data-os="mac"><h3>macOS</h3><p>Apple Silicon, M1 or newer. Open the .dmg and drag Ember to Applications. The first time, right-click Ember and choose Open. If that doesn't work, use Open Anyway in Privacy &amp; Security.</p><a class="btn" href="https://github.com/Senvor/Ember/releases/latest/download/Ember-macos-arm64.dmg">Download .dmg</a></div>
+        <div class="os" data-os="android"><h3>Android</h3><p>Android 8 or newer. Plays in the background, with lock-screen controls. The first time, allow your browser to install apps.</p><a class="btn" href="https://github.com/Senvor/Ember/releases/latest/download/Ember-android.apk">Download .apk</a></div>
+      </div>
+      <div class="note" data-for="win"><b>Seeing "Windows protected your PC"?</b> Ember isn't code-signed yet, so Windows doesn't know who made it. Click <b>More info</b>, then <b>Run anyway</b>. You can read the source on GitHub first if you'd like to check it.</div>
+      <div class="note" data-for="android"><b>Seeing "For your security, your phone can't install unknown apps"?</b> Ember isn't on the Play Store. Tap <b>Settings</b>, turn on <b>Allow from this source</b>, then go back and tap <b>Install</b>. After that, Ember updates itself from inside the app.</div>
+      <div class="note" data-for="ios"><b>On an iPhone or iPad?</b> There's no iOS app. Send this page to your computer or an Android phone to get Ember there.</div>
+    </section>
+
+    <div class="pair">
+      <section class="new">
+        <h2>New in <span class="ver">1.3.24</span></h2>
+        <ul id="changes">
+          <li>The Mac download is now a .dmg. Open it and drag Ember to Applications.</li>
+          <li>On a Mac, Ember now shows its real version number in Finder and About.</li>
+        </ul>
+        <p><a href="https://github.com/Senvor/Ember/releases">Every version so far</a></p>
+      </section>
+      <section id="questions">
+        <h2>Questions</h2>
+        <details><summary>Is it really free?</summary><p>Yes. There are no ads, no subscription and no paid version.</p></details>
+        <details><summary>Do I need a YouTube or Google account?</summary><p>No. Ember searches and plays without signing in.</p></details>
+        <details><summary>Is it safe to install?</summary><p>All the code is public, and GitHub builds every download straight from it. On Windows, Ember checks each update against its SHA-256 checksum and won't install it if the two don't match. Windows shows a warning because Ember isn't code-signed, and a signing certificate costs money every year.</p></details>
+        <details><summary>Does it work offline?</summary><p>Songs you've downloaded do. Searching and streaming need a connection.</p></details>
+        <details><summary>A song won't play. What do I do?</summary><p>YouTube changes things a lot, so update Ember when it asks. If it's still broken, open Settings, then About, and press Report a problem.</p></details>
+        <details><summary>What does Ember send, and to whom?</summary><p>There's no tracking, and your history, playlists and settings stay on your device. Ember talks to YouTube Music to search and play, GitHub to check for updates, PyPI when yt-dlp (the part that fetches songs) needs an update, and LRCLIB for lyrics. It uses Spotify when you import a link, Last.fm if you connect it, and Discord if it's open on your PC. You can turn Discord off in Settings.</p></details>
+        <details><summary>How do I uninstall it?</summary><p>On Windows, go to Settings, Apps, Installed apps, Ember, Uninstall. Your settings stay in <code>%APPDATA%\Ember</code> and your songs in <code>%LOCALAPPDATA%\Ember\Songs</code>, so delete those folders too if you want everything gone. On Linux and macOS, delete the app. On Android, long-press Ember and tap Uninstall.</p></details>
+      </section>
+    </div>
+
+    <section class="src">
+      <p>Ember is open source under GPL-3.0. Read it, change it, or <a href="https://github.com/Senvor/Ember/issues/new/choose">tell me what's broken</a>. The <a href="https://github.com/Senvor/Ember#getting-started">README</a> has the details on running it from source.</p>
+      <pre tabindex="0" aria-label="Commands to get the source">git clone https://github.com/Senvor/Ember.git
+cd Ember
+pip install -r requirements.txt
+python main.py</pre>
+    </section>
+
+    <footer>
+      <div><a href="https://senvor.dev">Made by Senvor</a><a href="https://github.com/Senvor/Ember">Source code</a><a href="https://github.com/Senvor/Ember/blob/main/LICENSE">License</a></div>
+      <div>Not affiliated with YouTube or Google.</div>
+    </footer>
+  </div>
+</div>
+
+<script src="player.js"></script>
 <script>
+/* The right download for this device, and the newest version's notes from GitHub. */
 (function(){
   var ua=navigator.userAgent, touchMac=/Macintosh/.test(ua)&&navigator.maxTouchPoints>1;
   var os=/Android/.test(ua)?"android":/iPhone|iPad|iPod/.test(ua)||touchMac?"ios":/Mac/.test(ua)?"mac":/Linux|CrOS/.test(ua)?"linux":"win";
+  var base="https://github.com/Senvor/Ember/releases/latest/download/";
   var map={
-    win:["Download for Windows","https://github.com/Senvor/Ember/releases/latest/download/Ember-Setup-x64.exe",'Windows 10 and 11, 64-bit &middot; <a href="#download">Linux, macOS and Android</a>'],
-    linux:["Download for Linux","https://github.com/Senvor/Ember/releases/latest/download/Ember-linux-x64.tar.gz",'64-bit &middot; <a href="#download">Windows, macOS and Android</a>'],
-    mac:["Download for macOS","https://github.com/Senvor/Ember/releases/latest/download/Ember-macos-arm64.dmg",'Apple Silicon &middot; <a href="#download">Windows, Linux and Android</a>'],
-    android:["Download for Android","https://github.com/Senvor/Ember/releases/latest/download/Ember-android.apk",'Android 8 or newer &middot; <a href="#download">Windows, Linux and macOS</a>'],
-    ios:["See all downloads","#download",'No iPhone app yet &middot; Ember runs on Android, Windows, Linux and macOS']
+    win:["Download for Windows",base+"Ember-Setup-x64.exe",'Windows 10 and 11, 64-bit. <a href="#download">Linux, macOS and Android</a>'],
+    linux:["Download for Linux",base+"Ember-linux-x64.tar.gz",'64-bit. <a href="#download">Windows, macOS and Android</a>'],
+    mac:["Download for macOS",base+"Ember-macos-arm64.dmg",'Apple Silicon. <a href="#download">Windows, Linux and Android</a>'],
+    android:["Download for Android",base+"Ember-android.apk",'Android 8 or newer. <a href="#download">Windows, Linux and macOS</a>'],
+    ios:["See all downloads","#download","There's no iPhone app. Ember runs on Android, Windows, Linux and macOS."]
   }[os];
   var b=document.getElementById("main-dl"); b.textContent=map[0]; b.href=map[1];
   document.getElementById("main-sub").innerHTML=map[2];
-  if(os==="android"){
-    document.getElementById("lead").textContent="Ember streams YouTube Music on your phone with no ads, no account and no Google app. Background play, lock-screen controls and saved songs for offline.";
-    var sh=document.getElementById("shot"); sh.classList.add("phone");
-    sh.innerHTML='<img src="img/android.webp" width="320" height="640" alt="Ember for Android home screen with the daily mix and a Play all button on Picks">';
-  }
+  if(os==="android") document.getElementById("lead").textContent="Ember plays YouTube Music on your phone with no ads and no account. It keeps going in the background, has lock-screen controls, and saves songs for offline.";
   var c=document.querySelector('[data-os="'+os+'"]'); if(c) c.classList.add("on");
   var n=document.querySelector('.note[data-for="'+os+'"]'); if(n) n.classList.add("on");
   fetch("https://api.github.com/repos/Senvor/Ember/releases/latest").then(function(r){return r.json()}).then(function(d){
-    if(d&&d.tag_name) document.getElementById("ver").textContent=d.tag_name.toUpperCase();
-    if(!d||!d.assets) return;
+    if(!d||!d.tag_name) return;
+    document.querySelectorAll(".ver").forEach(function(v){v.textContent=d.tag_name.replace(/^v/,"")});
+    var news=(d.body||"").split(/^## Downloads/m)[0].split("\n").filter(function(l){return /^[-*] /.test(l)}).slice(0,6);
+    if(news.length){
+      var ul=document.getElementById("changes"); ul.textContent="";
+      news.forEach(function(l){var li=document.createElement("li"); li.textContent=l.slice(2).replace(/\*\*|`/g,"").trim(); ul.appendChild(li)});
+    }
+    if(!d.assets) return;
     var have={}; d.assets.forEach(function(x){have[x.name]=1});
     document.querySelectorAll('a[href*="/releases/latest/download/"]').forEach(function(el){
       var f=el.getAttribute("href").split("/").pop(); if(have[f]) return;
