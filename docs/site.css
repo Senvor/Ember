@@ -51,11 +51,9 @@ h1{font-size:clamp(50px,8.4vw,112px);line-height:.88;letter-spacing:-.055em;font
 .print{mix-blend-mode:multiply}
 .print *{mix-blend-mode:multiply}
 .rnd{width:46px;height:46px;border-radius:50%;background:var(--ember);color:#000;display:grid;place-items:center;flex:none}
-.rnd:hover{background:#ff8a3d}
 .songs{padding:0 8px 8px;overflow:auto;flex:1}
 .songs li,.next li{display:flex;align-items:center;border-radius:8px}
 .songs li{padding-right:12px}
-.songs li:hover,.next li:hover{background:rgba(255,255,255,.06)}
 .songs li.on{background:var(--sel)}
 li.off{opacity:.4}
 .pick{display:flex;align-items:center;gap:12px;flex:1;min-width:0;text-align:left;padding:4px 10px;min-height:46px}
@@ -66,7 +64,6 @@ li.off{opacity:.4}
 .on .pick b{color:var(--hot)}
 .time{font-family:"JetBrains Mono",monospace;font-size:12.5px;color:#cfcac5}
 .ib{width:36px;height:36px;display:grid;place-items:center;border-radius:50%;color:#dcd7d2;flex:none}
-.ib:hover{background:rgba(255,255,255,.1);color:#fff}
 .ib[aria-pressed=true]{color:var(--hot)}
 .ib svg.i{width:18px;height:18px}
 .eq{position:absolute;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;gap:3px}
@@ -213,6 +210,12 @@ footer a{display:inline-block;padding:12px 0;margin-right:20px}
   .pair,.src{grid-template-columns:minmax(0,1fr);gap:44px}
   .src{gap:16px}
   .src pre{font-size:12px}
+}
+/* hover looks only where there is a mouse, so a tapped button on a phone doesn't stay lit */
+@media (hover:hover){
+  .rnd:hover{background:#ff8a3d}
+  .songs li:hover,.next li:hover{background:rgba(255,255,255,.06)}
+  .ib:hover{background:rgba(255,255,255,.1);color:#fff}
 }
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
