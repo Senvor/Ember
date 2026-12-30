@@ -189,6 +189,7 @@ footer a{margin-right:20px}
   .bar{grid-template-columns:minmax(0,1fr) auto;gap:6px 8px}
   .mid{grid-column:1/-1;grid-row:2}
   .ex input,.vol{display:none}
+  .toast{white-space:normal;text-align:center;width:max-content}
   .ib{width:40px;height:40px}
   .ctl .rnd{width:46px;height:46px}
   .sides{padding-top:80px}

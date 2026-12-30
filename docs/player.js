@@ -358,8 +358,8 @@
   $("cable").onclick = function () { setOffline(!offline); };
   $("seek").oninput = function () { held = true; fill(this, this.value / 1000); $("t0").textContent = clockText(this.value / 1000 * cur.len); };
   $("seek").onchange = function () { held = false; seek(Math.min(this.value / 1000 * cur.len, cur.len - 0.3)); };
-  $("vol").oninput = function () { volume = this.value / 100; muted = false; fill(this, volume); press($("mute"), false); icon($("mute"), volume ? "vol" : "mute"); loud(); };
-  $("mute").onclick = function () { muted = !muted; press(this, muted); icon(this, muted ? "mute" : "vol"); loud(); };
+  $("volume").oninput = function () { volume = this.value / 100; muted = false; fill(this, volume); press($("muteb"), false); icon($("muteb"), volume ? "vol" : "mute"); loud(); };
+  $("muteb").onclick = function () { muted = !muted; press(this, muted); icon(this, muted ? "mute" : "vol"); loud(); };
   [].forEach.call(document.querySelectorAll("[data-show]"), function (b) {
     b.onclick = function () {
       var what = b.getAttribute("data-show");
@@ -372,6 +372,6 @@
     };
   });
 
-  fill($("vol"), volume);
+  fill($("volume"), volume);
   dress(); panel();
 })();
