@@ -18,8 +18,8 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .f{fill:currentColor;stroke:none}
 
 /* top */
-nav{display:flex;align-items:center;gap:28px;padding:20px 0;font-size:16px}
-nav a{text-decoration:none}
+nav{display:flex;align-items:center;gap:28px;padding:8px 0;font-size:16px}
+nav a{text-decoration:none;padding:12px 0}
 nav a:hover{text-decoration:underline;text-decoration-thickness:2px}
 .brand{font-weight:700;font-size:21px;margin-right:auto}
 .top{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(280px,1fr);gap:20px 48px;align-items:end;padding:14px 0 34px}
@@ -119,8 +119,9 @@ h2{font-size:clamp(38px,5.4vw,70px);line-height:.95;letter-spacing:-.045em;font-
 .trk h3{font-size:clamp(23px,2.7vw,34px);line-height:1.08;letter-spacing:-.03em}
 .trk p{grid-column:2;max-width:38em}
 .trk .r{font-size:15px;text-align:right}
-.trk .r button{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.18em;font-weight:700}
+.trk .r button{position:relative;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.18em;font-weight:700}
 .trk .r button:hover{text-decoration-thickness:4px}
+.trk .r button:after{content:"";position:absolute;inset:-12px -8px}
 kbd{border:1.5px solid var(--ink);padding:2px 7px;white-space:nowrap}
 kbd+button{margin-left:14px}
 
@@ -163,8 +164,8 @@ details[open] summary:after{content:"\2212"}
 details p{color:#d9d2c6;padding-bottom:18px;max-width:42em;font-size:17px;overflow-wrap:anywhere}
 .src{margin-top:90px;border-top:1px solid #57504a;padding-top:26px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:20px 72px}
 .src pre{font:500 14px/1.8 "JetBrains Mono",ui-monospace,monospace;overflow-x:auto}
-footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 28px;padding-top:60px;font-size:15px;color:#d9d2c6}
-footer a{margin-right:20px}
+footer{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 28px;padding-top:48px;font-size:15px;color:#d9d2c6}
+footer a{display:inline-block;padding:12px 0;margin-right:20px}
 
 @media (max-width:1000px){
   .obi{display:none}
