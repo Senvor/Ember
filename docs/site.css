@@ -203,7 +203,7 @@ footer a{display:inline-block;padding:12px 0;margin-right:20px}
   .trk{grid-template-columns:34px minmax(0,1fr)}
   .trk .r{grid-column:2;text-align:left;padding-top:4px}
   .pc{width:100%}
-  .ph{position:static;width:62%;margin:26px 0 0 auto}
+  .ph{position:static;width:62%;margin:26px auto 0}
   .real{margin-bottom:0}
   .os{grid-template-columns:1fr}
   .os .btn{justify-self:start;margin-top:8px}
