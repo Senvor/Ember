@@ -87,8 +87,7 @@ def write_ico(path, images):
 if __name__ == "__main__":
     import os; os.chdir(os.path.join(os.path.dirname(__file__), "..", "assets"))
     os.makedirs("icons",exist_ok=True)
-    big=render(1024); big.save("logo.png")
-    render(256).save("logo-256.png"); render(64).save("logo-64.png")
+    render(256).save("logo-256.png")
     # every size Windows asks for at 100-200% scaling, so it never rescales
     SIZES=(16,20,24,32,40,48,64,96,128,256)
     for s in SIZES: render(s, core=s>=24).save(f"icons/icon-{s}.png")
