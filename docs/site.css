@@ -134,10 +134,6 @@ kbd+button{margin-left:14px}
 .ph{position:absolute;right:0;bottom:-40px;width:20%}
 .ph img{border-radius:22px}
 .real figcaption{padding-top:14px;font-size:var(--fs-sm)}
-/* a small rise when the page opens; switched off by the reduced-motion rule below */
-.pc,.ph{animation:rise .7s cubic-bezier(.2,.7,.2,1) both}
-.ph{animation-delay:.15s}
-@keyframes rise{from{opacity:0;transform:translateY(24px)}}
 
 .notes{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:48px 80px;padding:var(--sec-sm) 0 var(--sec);margin-top:var(--sec);border-top:2px solid var(--ink)}
 .notes h2{margin-bottom:32px}
@@ -234,39 +230,81 @@ footer a{display:inline-block;padding:12px 0;margin-right:20px}
   .songs li:hover,.next li:hover{background:rgba(255,255,255,.06)}
   .ib:hover{background:rgba(255,255,255,.1);color:#fff}
 }
-/* ---------- animations (anim.js); the reduced-motion rule below switches them all off ---------- */
-/* fade up as a part scrolls in; .js-anim is only set when motion is fine, so nothing hides without it */
-.js-anim .rv{opacity:0;translate:0 22px;transition:opacity .7s cubic-bezier(.2,.7,.2,1) var(--d,0s),translate .7s cubic-bezier(.2,.7,.2,1) var(--d,0s),transform .25s,border-color .2s,background-color .2s,box-shadow .25s}
-.js-anim .rv.in{opacity:1;translate:none}
-.js-anim .os.rv{translate:0 30px}
-.js-anim .os.rv.in{translate:none}
+/* ---------- motion (motion.js). Everything here is either decoration added by the script or
+   a state the script sets; with no script, or with reduced motion, the page is plain and complete. ---------- */
 section[id],header[id]{scroll-margin-top:12px}
+body{background:var(--bg,var(--paper))}
+.motion body{transition:none}
 
-/* the equalizer and glow in the player bar, moving only while a song plays */
-.bar-eq{display:flex;align-items:flex-end;gap:2px;height:14px;flex:none;opacity:0;transition:opacity .3s}
-.bar-eq u{width:3px;height:100%;background:var(--hot);border-radius:1px;transform:scaleY(.2);transform-origin:50% 100%}
-.app.playing .bar-eq{opacity:1}
-.app.playing .bar-eq u{animation:eq .8s ease-in-out infinite alternate}
-.app.playing .bar-eq u:nth-child(2){animation-duration:.62s;animation-delay:-.3s}
-.app.playing .bar-eq u:nth-child(3){animation-duration:.95s;animation-delay:-.55s}
-.app.playing .bar-eq u:nth-child(4){animation-duration:.7s;animation-delay:-.15s}
-#bcv{transition:box-shadow .4s}
-.app.playing #bcv{animation:glow 2.4s ease-in-out infinite alternate}
-@keyframes glow{from{box-shadow:0 0 0 1px var(--hot),0 0 8px -2px var(--hot)}to{box-shadow:0 0 0 2px var(--hot),0 0 20px 1px var(--hot)}}
+/* hero: the Windows shot settles out of the desk in 3D, the phone swings in after it */
+.real{perspective:1700px;perspective-origin:50% 0}
+.pc,.ph{transform-origin:50% 100%;will-change:transform}
+.motion .pc img{animation:settle 1.5s cubic-bezier(.16,1,.3,1) .1s backwards}
+.motion .ph img{animation:swing 1.3s cubic-bezier(.34,1.32,.5,1) .5s backwards}
+@keyframes settle{from{transform:perspective(1400px) translate3d(0,90px,-120px) rotateX(24deg);opacity:0}40%{opacity:1}}
+@keyframes swing{from{transform:translate3d(55%,60px,0) rotate(14deg);opacity:0}30%{opacity:1}}
 
-/* a gentle lift on hover, only where there is a mouse */
+/* headings split into letters, each inside a mask; motion.js moves the letters */
+.w{display:inline-block;overflow:hidden;vertical-align:top;padding:0 .06em .16em;margin:0 -.06em -.16em}
+.ch{display:inline-block;transform-origin:0 100%;white-space:pre}
+.motion h1:not(.split){visibility:hidden;animation:unhide 0s 1.2s forwards} /* shows anyway if motion.js never runs */
+@keyframes unhide{to{visibility:visible}}
+
+/* the page recolours from the cover: a disc of the new colour grows out of the playing cover */
+.wipe{position:fixed;border-radius:50%;pointer-events:none;z-index:-1;will-change:transform}
+
+/* the cassette beside Side A and Side B */
+.lcol{min-width:0}
+.deck{position:sticky;top:calc(50vh - 70px);margin-top:118px;width:180px;perspective:900px}
+.tape{position:relative;transform-style:preserve-3d;aspect-ratio:200/128}
+.tape .face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.tape .back{transform:rotateY(180deg)}
+.tape svg{display:block;width:100%;height:100%;filter:drop-shadow(0 14px 14px rgba(20,18,16,.35))}
+.lbl{fill:var(--paper);transition:fill .5s}
+
+/* the system monitor under the stats */
+.credits .mon{display:flex;gap:6px;margin-top:10px;height:30px;align-items:stretch;padding:0;border:0}
+.mon svg{flex:1;min-width:0;height:100%;display:block;border-radius:3px;background:var(--ink)}
+.mon .gl{stroke:var(--paper);stroke-opacity:.22;stroke-width:1}
+.mon .ln{fill:none;stroke:var(--paper);stroke-width:1.6;stroke-linejoin:round}
+.mon .ar{fill:var(--paper);fill-opacity:.18}
+.ram{display:flex;gap:2px;flex:1;background:var(--ink);border-radius:3px;padding:5px}
+.ram i{flex:1;background:var(--paper);opacity:.16;border-radius:1px}
+.ram i.on{opacity:1}.ram i.pk{opacity:.7}
+.mon b{font:500 12px/30px "JetBrains Mono",monospace;background:var(--ink);color:var(--paper);border-radius:3px;padding:0 8px;min-width:68px;text-align:right}
+.frag{display:grid;grid-template-columns:repeat(30,1fr);grid-auto-rows:1fr;gap:2px;flex:1;background:var(--ink);border-radius:3px;padding:4px}
+.frag i{background:var(--paper);opacity:.14;border-radius:1px}
+.frag i.u{opacity:1}.frag i.mv{background:#f6f1e7;opacity:1}
+
+/* the equalizer in the player bar, driven by the real sound when motion.js can hear it */
+.bar-eq{display:flex;align-items:flex-end;gap:2px;height:16px;flex:none}
+.bar-eq u{width:3px;height:100%;background:var(--hot);border-radius:1px;transform:scaleY(.12);transform-origin:50% 100%}
+.app.playing:not(.live) .bar-eq u{animation:eq .8s ease-in-out infinite alternate}
+.app.playing:not(.live) .bar-eq u:nth-child(2n){animation-duration:.62s;animation-delay:-.3s}
+.app.playing:not(.live) .bar-eq u:nth-child(3n){animation-duration:.95s;animation-delay:-.55s}
+.app.live .eq u{animation:none!important;transform-origin:50% 100%}
+#bcv{box-shadow:0 0 0 calc(var(--lv,0)*2px) var(--hot),0 0 calc(var(--lv,0)*24px) calc(var(--lv,0)*2px) var(--hot)}
+
+/* springy hovers, only where there is a mouse */
+.btn,.cable{will-change:transform}
 @media (hover:hover){
-  .btn:hover,.cable:hover{transform:translateY(-2px);box-shadow:0 10px 18px -10px rgba(0,0,0,.55)}
-  .btn:active,.cable:active{transform:none;box-shadow:none}
-  .cable{transition:background-color .2s,color .2s,transform .2s,box-shadow .2s}
-  .rnd{transition:background-color .2s,transform .2s}
-  .rnd:hover{transform:scale(1.06)}
-  .os:hover{transform:translateY(-4px);box-shadow:0 18px 30px -18px rgba(0,0,0,.8)}
-  .real img{transition:transform .35s cubic-bezier(.2,.7,.2,1),box-shadow .35s}
-  .real figure:hover img{transform:translateY(-3px)}
+  .rnd{transition:background-color .2s,transform .45s cubic-bezier(.34,1.56,.64,1)}
+  .rnd:hover{transform:scale(1.08)}
+  .rnd:active{transform:scale(.94);transition-duration:.1s}
+  .os{transition:border-color .2s,transform .55s cubic-bezier(.34,1.56,.64,1),box-shadow .55s}
+  .os:hover{transform:translateY(-5px);box-shadow:0 22px 34px -20px rgba(0,0,0,.85)}
+}
+@media (max-width:1000px){.deck{width:100px;margin-top:64px;top:calc(50vh - 40px)}}
+@media (max-width:720px){
+  .lcol{display:flex;justify-content:space-between;align-items:flex-start}
+  .deck{position:relative;top:auto;margin:6px 0 0;width:116px}
+  .motion .pc img{animation-name:settle-s}
+  @keyframes settle-s{from{transform:perspective(900px) translate3d(0,24px,-60px) rotateX(18deg);opacity:0}40%{opacity:1}}
+  .credits .mon{height:26px}.mon b{line-height:26px;font-size:11px;min-width:58px}
 }
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+  .pc,.ph,.ch,.tape{transform:none!important}
 }
 
 /* Keyboard shortcuts only apply on desktop; hide them on touch screens and phones */

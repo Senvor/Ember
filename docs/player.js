@@ -95,6 +95,8 @@
     out.gain.value = muted ? 0 : volume * volume;
     var comp = ctx.createDynamicsCompressor();
     out.connect(comp); comp.connect(ctx.destination);
+    /* motion.js listens for this to drive the equalizer from the real sound */
+    try { window.dispatchEvent(new CustomEvent("ember:audio", { detail: { ctx: ctx, out: out } })); } catch (e) {}
     noise = ctx.createBuffer(1, ctx.sampleRate / 4, ctx.sampleRate);
     var d = noise.getChannelData(0);
     for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
