@@ -234,6 +234,37 @@ footer a{display:inline-block;padding:12px 0;margin-right:20px}
   .songs li:hover,.next li:hover{background:rgba(255,255,255,.06)}
   .ib:hover{background:rgba(255,255,255,.1);color:#fff}
 }
+/* ---------- animations (anim.js); the reduced-motion rule below switches them all off ---------- */
+/* fade up as a part scrolls in; .js-anim is only set when motion is fine, so nothing hides without it */
+.js-anim .rv{opacity:0;translate:0 22px;transition:opacity .7s cubic-bezier(.2,.7,.2,1) var(--d,0s),translate .7s cubic-bezier(.2,.7,.2,1) var(--d,0s),transform .25s,border-color .2s,background-color .2s,box-shadow .25s}
+.js-anim .rv.in{opacity:1;translate:none}
+.js-anim .os.rv{translate:0 30px}
+.js-anim .os.rv.in{translate:none}
+section[id],header[id]{scroll-margin-top:12px}
+
+/* the equalizer and glow in the player bar, moving only while a song plays */
+.bar-eq{display:flex;align-items:flex-end;gap:2px;height:14px;flex:none;opacity:0;transition:opacity .3s}
+.bar-eq u{width:3px;height:100%;background:var(--hot);border-radius:1px;transform:scaleY(.2);transform-origin:50% 100%}
+.app.playing .bar-eq{opacity:1}
+.app.playing .bar-eq u{animation:eq .8s ease-in-out infinite alternate}
+.app.playing .bar-eq u:nth-child(2){animation-duration:.62s;animation-delay:-.3s}
+.app.playing .bar-eq u:nth-child(3){animation-duration:.95s;animation-delay:-.55s}
+.app.playing .bar-eq u:nth-child(4){animation-duration:.7s;animation-delay:-.15s}
+#bcv{transition:box-shadow .4s}
+.app.playing #bcv{animation:glow 2.4s ease-in-out infinite alternate}
+@keyframes glow{from{box-shadow:0 0 0 1px var(--hot),0 0 8px -2px var(--hot)}to{box-shadow:0 0 0 2px var(--hot),0 0 20px 1px var(--hot)}}
+
+/* a gentle lift on hover, only where there is a mouse */
+@media (hover:hover){
+  .btn:hover,.cable:hover{transform:translateY(-2px);box-shadow:0 10px 18px -10px rgba(0,0,0,.55)}
+  .btn:active,.cable:active{transform:none;box-shadow:none}
+  .cable{transition:background-color .2s,color .2s,transform .2s,box-shadow .2s}
+  .rnd{transition:background-color .2s,transform .2s}
+  .rnd:hover{transform:scale(1.06)}
+  .os:hover{transform:translateY(-4px);box-shadow:0 18px 30px -18px rgba(0,0,0,.8)}
+  .real img{transition:transform .35s cubic-bezier(.2,.7,.2,1),box-shadow .35s}
+  .real figure:hover img{transform:translateY(-3px)}
+}
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
 }
